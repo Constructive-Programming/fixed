@@ -111,6 +111,24 @@ fn main() -> () with Console = Console.printLine(go().show())
 42
 => yes | yes
 
+## row handles an operation that the library's fold performs, and resumes twice
+@lib
+pub multishot effect Fun:
+    fn fun(n: u64) -> u64
+
+pub fn inner(n: u64) -> String with Fun =
+    [10, n].fold("a", (a: String, x: u64) -> a.concat(Fun.fun(x).show()))
+@app
+use std.io.Console
+use lib.{inner, Fun}
+fn main() -> () with Console =
+    let v = handle inner(1):
+        Fun.fun(o) => resume(o).concat(resume(2))
+    Console.printLine(v)
+@out
+a101a102a21a22
+=> yes | yes
+
 ## row the same, generic
 @lib
 pub linear effect Ask:

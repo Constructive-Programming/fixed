@@ -276,7 +276,7 @@ object Backend:
     * versions, lends its result, nor one that builds it in its caller's area.
     */
   private[backend] def counted(p: Lending.Prepared, exported: Set[String]): Lending.Prepared =
-    val fns = Aborts(CurrentHandlers.restored(p.placed.fns), p.a.arithmetic.isDefined)
+    val fns = Aborts(CurrentHandlers.restored(p.placed.fns, p.a.pkg.nonEmpty), p.a.arithmetic.isDefined)
     val unseen = Results.unseen(fns) ++ exported
     val owning = (f: String) =>
       unseen(f) || p.placed.takes(f) || Consume.fip(p.a, p.placed.origin(f)) || Consume.fip(p.a, p.version(f))
@@ -339,7 +339,7 @@ object Backend:
         Yields.yieldingFunctions(inlined, lower.yieldSites.toMap)
       else Set.empty[String]
       val rested = YieldRests.Mover(inlined, yielding, f => inFip(f) || Forks.lane(f), tracked, copyMeta).run()
-      val cleaned = CurrentHandlers.stripUnusedEvidence(rested)
+      val cleaned = if unit.packageName.nonEmpty then rested else CurrentHandlers.stripUnusedEvidence(rested)
       val fns =
         Yields(
           cleaned,

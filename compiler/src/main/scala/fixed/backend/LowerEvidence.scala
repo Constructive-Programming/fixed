@@ -120,7 +120,8 @@ private[backend] trait LowerEvidence:
   private[backend] def isRowVariable(e: fixed.core.EffectBound): Boolean = symbols(e.sym).kind == SymKind.TypeParam
 
   /** Whether any function value's effect row needs evidence of a handler installed at run time. False in programs
-    * whose function values only perform abortive or linear operations, so capturing handlers need no evidence stack. */
+    * whose function values only perform abortive or linear operations, so capturing handlers need no evidence stack.
+    * What a package calls, or is called by, may have such function values. */
   private[backend] lazy val evidenceNeeded: Boolean =
     def effectNeeds(e: fixed.core.EffectBound): Boolean =
       if isRowVariable(e) then true
@@ -149,7 +150,7 @@ private[backend] trait LowerEvidence:
         Trees.children(id).exists(walk(_, value = true))
       case other =>
         (value && unit.typeOf(other).exists(typeNeeds)) || Trees.children(other).exists(walk(_, value = true))
-    unit.tree.exists {
+    unit.packageName.nonEmpty || unit.tree.exists {
       case f: Trees.FnDecl => f.body.exists(walk(_, value = true))
       case t               => walk(t, value = true)
     }

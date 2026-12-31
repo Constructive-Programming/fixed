@@ -7,11 +7,11 @@ private[backend] object CurrentHandlers:
 
   def runtime(f: String, args: List[Atom]): Rhs = Rhs.Call(f, args, runtime = true)
 
-  /** `fns` with the current handlers of before each `Catch` restored after it, if any function sets them. */
-  def restored(fns: List[Fn]): List[Fn] =
-    val used =
-      Core.calls(fns, "fx_ev_enter")
-    if !used then fns
+  /** `fns` with the current handlers of before each `Catch` restored after it, if any function sets them. Of a package
+    * (`isPackage`) one that it calls may.
+    */
+  def restored(fns: List[Fn], isPackage: Boolean): List[Fn] =
+    if !isPackage && !Core.calls(fns, "fx_ev_enter") then fns
     else
       val ids = Iterator.from(1)
       fns.map(f => f.copy(body = go(f.body, ids)))
@@ -53,7 +53,8 @@ private[backend] object CurrentHandlers:
 
   /** Remove evidence-stack plumbing that no remaining handler can observe.  If no function enters or puts a handler,
     * or reads the stack, capturing handlers need neither snapshots nor restores; `fx_ev_leave` is an unused unit let,
-    * and any snapshot value still passed to code that never reads it becomes a static empty cell. */
+    * and any snapshot value still passed to code that never reads it becomes a static empty cell. For a whole program:
+    * what a package calls may read the stack. */
   def stripUnusedEvidence(fns: List[Fn]): List[Fn] =
     def calls(rhs: Rhs): Boolean = rhs match
       case Rhs.Call(f, _, true) => f == "fx_ev_enter" || f == "fx_ev_put" || f == "fx_ev_get" || f == "fx_ev_rest"
