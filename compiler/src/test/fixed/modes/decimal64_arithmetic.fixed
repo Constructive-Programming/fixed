@@ -1,0 +1,27 @@
+// The arithmetic of the prelude's `Decimal64` (spec/stdlib.md §4.19): rounded to sixteen digits, with `Overflow` and
+// `DivideByZero` in place of infinities; its members without effects; and generic code over `Numeric`.
+use std.io.Console
+
+fn d(text: String) -> Decimal64 with Rounding = match Decimal64.parse(text):
+    Parsed.Ok(v) => v
+    Parsed.Err(_) => Decimal64.fromI64(0)
+
+fn opt(o: is Optional of Decimal64) -> String = o.fold((v) -> v.show(), () -> "none")
+
+fn total(xs: List of (T is Numeric), zero: T) -> T with Arithmetic = xs.fold(zero, (acc: T, x: T) -> acc + x)
+
+fn mean(a: T is Numeric, b: T) -> T with Overflow + Arithmetic = (a + b) / 2
+
+fn line(parts: List of String) -> () with Console = Console.printLine(join(parts, " "))
+
+fn main() -> () with Console + Arithmetic =
+    let (a, b) = (d("0.1"), d("0.2"))
+    let c = d("0.3")
+    line([(a + b).show(), (a + b == c).show(), (c - a).show(), (a * b).show()])
+    let (p, q) = (d("19.99"), d("3"))
+    line([(p * q).show(), (p / q).show(), (p % q).show(), (-p % q).show(), (p - p).show(), (-p * d("0")).show()])
+    line([(d("1") / d("3")).show(), (d("2") / d("3")).show(), (d("1e-398") / d("2")).show(), (d("3e-398") / d("2")).show()])
+    let big = Decimal64.max
+    line([opt(big.checkedAdd(big)), opt(big.checkedMul(d("10"))), opt(p.checkedDiv(d("0"))), opt(p.checkedRem(d("0")))])
+    line([big.saturatingAdd(big).show(), Decimal64.min.wrappingSub(big).show(), (big - d("1e368")).show()])
+    line([total([d("19.99"), d("0.01"), d("5")], d("0")).show(), mean(d("1"), d("2")).show(), mean(7, 8).show(), (5 is Decimal64).show()])

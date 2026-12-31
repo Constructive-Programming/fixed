@@ -1766,7 +1766,7 @@ and `wrappingRem` is `rem`. The `checked…` members are the defaults of §4.9. 
 
 **Rule S4.19.d (Order).** `compare` is by value: by sign, then by magnitude with the exponents
 aligned; `-1 < 0`, `0.1 < 0.25`, `1e384 < 9.999999999999999e384`. The laws of §4.8 are written
-`assume prop` in the satisfaction, and `modes/decimal64` checks them over every triple of
+`assume prop` in the satisfaction, and `modes/decimal64_order` checks them over every triple of
 seventeen values: both encodings, zero written two ways, the least and the greatest magnitude. For the prover a `Decimal64` comparison is uninterpreted.
 
 **Rule S4.19.e (Floats).** `toF64` is the `f64` nearest the value, ties to even: the value of
@@ -1790,7 +1790,8 @@ are `some` only for an integer in the type's range (`1e19` is `none` as `i64` an
 for a trailing zero by a multiplication and a rotation, and multiplied in limbs of eight digits;
 `/` is a long division in steps of up to nineteen digits; `toF64` takes the exact path of Clinger
 where coefficient and exponent allow it. `parse` reads the bytes of the text once and `show` writes
-bytes that are `ascii()`. The test is `modes/decimal64`. State and measurements:
+bytes that are `ascii()`. The tests are `modes/decimal64_text`, `decimal64_arithmetic`,
+`decimal64_convert` and `decimal64_order`. State and measurements:
 `docs/plans/implementation-plan.md`, Phase 4.2, item 60.
 
 ## 5. Prelude satisfactions

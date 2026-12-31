@@ -1,0 +1,21 @@
+// The text of the prelude's `Decimal64` (spec/stdlib.md §4.19): read as an ECMA-404 number and shown, rounded to sixteen
+// digits, the even of two as near; and generic code over `Decimal`, beside `BigDecimal`.
+use std.io.Console
+
+fn read(text: String) -> String with Rounding = match Decimal64.parse(text):
+    Parsed.Ok(v) => v.show()
+    Parsed.Err(e) => e.show()
+
+// The same text through `Decimal` at two satisfiers: `Decimal64` keeps sixteen digits, `BigDecimal` every one.
+fn digits(_x: T is Decimal + Show, text: String) -> String with Rounding = match T.parse(text):
+    Parsed.Ok(v) => v.show()
+    Parsed.Err(e) => e.show()
+
+fn line(parts: List of String) -> () with Console = Console.printLine(join(parts, " "))
+
+fn main() -> () with Console + Rounding =
+    line(["1.0", "0.1", "-0", "1e-7", "0.000001", "1e21", "-12.50", "007"].map(read))
+    line(["123456789012345678", "1234567890123456.5", "1234567890123457.5", "1234567890123456.5000001"].map(read))
+    line(["9.999999999999999e384", "1e385", "1e-398", "6e-399", "5e-399", "1e-500", "x", "1.", "1e+5"].map(read))
+    let (one, small) = (BigDecimal.fromI64(1), Decimal64.fromI64(1))
+    line([digits(small, "0.12345678901234567890"), digits(one, "0.12345678901234567890"), digits(small, "1e400")])
