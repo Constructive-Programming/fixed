@@ -30,15 +30,18 @@ laika.excludeFromNavigation = false
 
 ## See Fixed in 30 seconds
 
-<div class="fx-showcase" data-fx-tabs>
+<div class="fx-showcase">
+  <input class="fx-tab-radio" type="radio" name="fx-showcase" id="fx-tab-capabilities" checked />
+  <input class="fx-tab-radio" type="radio" name="fx-showcase" id="fx-tab-proofs" />
+  <input class="fx-tab-radio" type="radio" name="fx-showcase" id="fx-tab-effects" />
+  <input class="fx-tab-radio" type="radio" name="fx-showcase" id="fx-tab-checks" />
   <div class="fx-tab-bar" role="tablist" aria-label="Fixed language highlights">
-    <button type="button" class="fx-tab is-active" role="tab" aria-selected="true" data-tab="capabilities">Capabilities</button>
-    <button type="button" class="fx-tab" role="tab" aria-selected="false" data-tab="proofs">Proved Laws</button>
-    <button type="button" class="fx-tab" role="tab" aria-selected="false" data-tab="effects">Algebraic Effects</button>
-    <button type="button" class="fx-tab" role="tab" aria-selected="false" data-tab="checks">Zero-Cost Checks</button>
+    <label class="fx-tab" for="fx-tab-capabilities" role="tab">Capabilities</label>
+    <label class="fx-tab" for="fx-tab-proofs" role="tab">Proved Laws</label>
+    <label class="fx-tab" for="fx-tab-effects" role="tab">Algebraic Effects</label>
+    <label class="fx-tab" for="fx-tab-checks" role="tab">Zero-Cost Checks</label>
   </div>
-
-  <div class="fx-tab-panel is-active" role="tabpanel" data-panel="capabilities">
+  <div class="fx-tab-panel" role="tabpanel" data-panel="capabilities">
     <p class="fx-panel-caption">
       Ask for what a value can <em>do</em>, never which container holds it.
       <code>total</code> folds any collection of any number type &mdash; specialized at compile time with zero boxing.
@@ -56,7 +59,6 @@ fn main() -&gt; () with Console + Arithmetic =
       <a class="fx-panel-try" href="playground.html#example=capabilities">Run in Playground &rarr;</a>
     </div>
   </div>
-
   <div class="fx-tab-panel" role="tabpanel" data-panel="proofs">
     <p class="fx-panel-caption">
       State invariants right beside your code. The compiler proves them by induction &mdash; or hands you a concrete counterexample at compile time.
@@ -78,7 +80,6 @@ prop swap: forall (front: Train, back: Train) -&gt; couple(front, back) == coupl
       <a class="fx-panel-try" href="playground.html#example=proofs">Run in Playground &rarr;</a>
     </div>
   </div>
-
   <div class="fx-tab-panel" role="tabpanel" data-panel="effects">
     <p class="fx-panel-caption">
       I/O, failure, and custom control flow live in the type &mdash; no monad stacks, no separate <code>tryMap</code>. Linear effects compile to direct calls.
@@ -100,7 +101,6 @@ fn main() -&gt; () with Console =
       <a class="fx-panel-try" href="playground.html#example=effects">Run in Playground &rarr;</a>
     </div>
   </div>
-
   <div class="fx-tab-panel" role="tabpanel" data-panel="checks">
     <p class="fx-panel-caption">
       Division by zero, overflow, and bounds are tracked effects. When the prover sees a check can never fail, both the effect and the runtime check vanish.
