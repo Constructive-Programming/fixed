@@ -609,19 +609,31 @@ object Versions:
         ".mapLoop["
       )
     val lets = fns.groupMap(_.name)(f => Core.lets(f.body)).view.mapValues(_.flatten).toMap
-    def from(f: String, k: Int, seen: Set[String]): Map[String, Int] =
-      val own = lets.getOrElse(f, Nil)
+
+    /** What the code of `f` leads to, last first, and how many steps deeper. */
+    val inner = lets.map { (f, own) =>
       val steps = own.collect {
         case (_, Rhs.Call(g, as, false)) if loops.exists(g.contains) => as.flatMap(Core.refsVar).map(_.name)
       }.flatten.toSet
-      own.collect {
-        case (x, Rhs.Closure(code, _, _)) if !seen(code) =>
-          from(code, k + (if steps(x.name) then 1 else 0), seen + code)
-        case (_, Rhs.Call(h, _, false)) if Steps.isExplicit(h) && !seen(h) =>
-          from(h, k + (if loops.exists(f.contains) then 1 else 0), seen + h)
-        case (_, Rhs.Call(g, _, false)) if Fusion.loop(g, f) && !FirstStep.isLater(g) && !seen(g) =>
-          from(g, if g.startsWith(s"$f.") || Steps.origin(g) == Steps.origin(f) then k else k + 1, seen + g)
-      }.foldLeft(Map(f -> k))(_ ++ _)
+      f -> own.collect {
+        case (x, Rhs.Closure(code, _, _))                      => code -> (if steps(x.name) then 1 else 0)
+        case (_, Rhs.Call(h, _, false)) if Steps.isExplicit(h) => h -> (if loops.exists(f.contains) then 1 else 0)
+        case (_, Rhs.Call(g, _, false)) if Fusion.loop(g, f) && !FirstStep.isLater(g) =>
+          g -> (if g.startsWith(s"$f.") || Steps.origin(g) == Steps.origin(f) then 0 else 1)
+      }.reverse
+    }
+
+    /** Adds the depths of `left` and of all they lead to, each function visited once. Of several ways to a function, the
+      * one that is last in the code counts, so the last is gone first.
+      */
+    @annotation.tailrec
+    def visited(left: List[(String, Int)], depth: Map[String, Int]): Map[String, Int] =
+      left match
+        case Nil                                 => depth
+        case (f, _) :: rest if depth.contains(f) => visited(rest, depth)
+        case (f, k) :: rest                      =>
+          visited(inner.getOrElse(f, Nil).map((g, d) => g -> (k + d)) ::: rest, depth.updated(f, k))
+
     val closures = lets.iterator.flatMap((f, own) =>
       own.collect {
         case (_, Rhs.Closure(code, _, _))                    => code
@@ -633,6 +645,6 @@ object Versions:
     val copies =
       (closures.map(c => Steps.direct(c) -> c) ++ explicit.map(h => h -> Steps.origin(h)) ++
         later.map(h => h -> FirstStep.loop(h))).toMap
-    val code = fns.map(_.name).filterNot(f => closures(f) || copies.contains(f) || explicit(f))
-      .foldLeft(Map.empty[String, Int])((m, f) => m ++ from(f, 0, Set(f)))
+    val roots = fns.map(_.name).filterNot(f => closures(f) || copies.contains(f) || explicit(f))
+    val code = visited(roots.reverse.map(_ -> 0), Map.empty)
     copies.flatMap((d, c) => code.get(c).map(d -> _)) ++ code

@@ -38,6 +38,7 @@ cause of noise, the alignment of the code, and not over others, such as the orde
 | [Bounds for the counts of `registration` and the sum of `temps`](#checks-that-stay) | any gain from their checks at all | refused: no gain seen with the checks taken out |
 | [Other vector settings](#vector-settings) | a setting that no kernel loses by | refused: each setting costs some kernel 3% to 12% |
 | [One store of proofs per compile](#one-store-of-proofs-per-compile) | a check after an edit at least 20% faster, a first check no slower | kept: 31.8% faster on `mri_sense` |
+| [One visit of each function for its depth](#one-visit-of-each-function-for-its-depth) | the two packages that did not finish compile, no other code changes | kept: over 600 s to 15 s, and over 45 s to 20 s |
 | [Proofs kept between compiles](#one-store-of-proofs-per-compile) | the same | not built: no process lives longer than a compile |
 
 ## Digits at the end of a text
@@ -466,6 +467,22 @@ of the program before the edit. Messages and locks were equal in every run.
 A check with the lock still decides goals that only an early round of typing has, since the lock holds those of the last
 round. A store that outlives a compile would answer them, but the compiler has no process that does, and to record them
 in `props.lock` would fill a reviewed file with goals of no final program. Neither was built.
+
+## One visit of each function for its depth
+
+The weight of a clone request grows with the number of loops about its caller (`spec/compilation_model.md` Rule CM5.4).
+`Versions.depths` found that number by following every path from a function through the closures and the loops in its
+code. Where closures share code the number of paths is exponential, so two packages did not finish:
+
+| Package | before | after, s |
+|---|---:|---:|
+| `modes/std_stream.fixed`, with `std.stream` as a package of its own | stopped after 600 s | 15.1 |
+| `modes/bit_set.fixed`, as a package | stopped after 45 s | 20.5 |
+
+Of several paths to a function the last in the code gave its depth. A search that takes the last way first, and each
+function once, comes upon that path: what it has visited before cannot lead to the function without what it is now in.
+So the depths, and with them the clones, are as before. `DepthsSuite` compares them with the old search on 20,000 small
+graphs, with cycles and shared closures.
 
 ## All changes together
 
