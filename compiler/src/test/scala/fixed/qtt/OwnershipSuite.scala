@@ -80,6 +80,48 @@ class OwnershipSuite extends munit.FunSuite:
     val later = "fn later(x: T) -> (() -> bool) =\n    let f = () -> seen(x)\n    f\nfn seen(_x: T) -> bool = true\n"
     assertEquals(modes(compile(later), "later"), List(ParamMode.Duplicate))
 
+  test("a closure that reads an owner is not used after the owner moved, nor taken out of its scope by an abort"):
+    val types = "data Kept:\n    Kept(run: () -> u64)\n" +
+      "effect Stop:\n    fn stop(f: () -> u64) -> !\n" +
+      "fn eat(consume h: Handle) -> () with Console = h.release()\n" +
+      "fn both(f: () -> u64, consume h: Handle) -> u64 with Console =\n    h.release()\n    f()\n" +
+      "fn raise(x: T) -> u64 with Fail of T = Fail.fail(x)\n"
+    def run(row: String)(body: String) = errors(compile(
+      types + s"fn run() -> u64 with Console$row =\n    let h = Handle.Handle(3)\n" +
+        body.linesIterator.map("    " + _).mkString("\n") + "\n"
+    ))
+    val read = "let f = () -> h.n\n"
+    val caught = "handle Fail.fail(() -> h.n):\n    Fail.fail(g) => g"
+    val moved = List(
+      s"${read}h.release()\nf()",
+      s"${read}eat(h)\nf()",
+      s"${read}let b = Box.Box(h)\nf()",
+      s"${read}if h.n == 3: h.release() else: ()\nf()",
+      s"${read}let g = () -> f()\nh.release()\ng()",
+      s"${read}both(f, h)",
+      "fn f() -> u64 = h.n\nh.release()\nf()",
+      "let k = Kept.Kept(() -> h.n)\nh.release()\n(k.run)()",
+      s"let f = $caught\nh.release()\nf()"
+    )
+    moved.foreach(body => assertEquals(run("")(body), List(DiagCode.E072), body))
+    val aborted = List(
+      " + Fail of (() -> u64)" -> "Fail.fail(() -> h.n)",
+      " + Fail of (() -> u64)" -> s"${read}Fail.fail(f)",
+      " + Fail of (() -> u64)" -> "raise(() -> h.n)",
+      " + Stop" -> "Stop.stop(() -> h.n)"
+    )
+    aborted.foreach((row, body) => assertEquals(run(row)(body), List(DiagCode.E085), body))
+
+    /** The clause that catches the closure is inside the scope of the owner, or nothing reads a moved one. */
+    val valid = List(
+      "" -> s"${read}let n = f()\nh.release()\nn",
+      "" -> s"${read}if f() == 3:\n    h.release()\n    0\nelse: f()",
+      "" -> "let n = handle Fail.fail(() -> h.n):\n    Fail.fail(g) => g()\nh.release()\nn",
+      "" -> s"${read}h.release()\nlet k = Handle.Handle(4)\nlet f = () -> k.n\nf()",
+      " + Fail of String" -> s"${read}if f() == 3: Fail.fail(\"no\") else: f()"
+    )
+    valid.foreach((row, body) => assertEquals(run(row)(body), Nil, body))
+
   test("an explicit release on an open Resource row infers Cleanup of T; a closed row does not"):
     val open = "fn close(consume x: T is Resource of E) -> () with E = x.release()\n" +
       "fn closed(consume x: T is Resource of Console) -> () with Console = x.release()\n" +

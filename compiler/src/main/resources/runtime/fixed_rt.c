@@ -490,8 +490,8 @@ __attribute__((noreturn, cold)) void fx_panic_message(fx_string *message) {
    A frame cell from `fx_frame_alloc` has the header of every cell, its count word holding Rule
    PR3.1's immortal sentinel, as a static cell's does, so `fx_dup`, `fx_drop`, `fx_reuse` and the
    drop of a parent leave it alone, and code that does not know a value's class cannot free or count
-   it. Only `fx_reuse_excl` must never see one: the compiler takes no reuse token from a frame
-   value, and FX_CHECK_EXCL stops on one. A cell from `fx_frame_alloc_bare` has the descriptor and
+   it. `fx_reuse_excl` takes one as it takes a cell of count 1, and `fx_alloc_at` leaves the count
+   word of the token, so the new cell is a frame cell in the same place. A cell from `fx_frame_alloc_bare` has the descriptor and
    no count word (Rule MM3.1): 8 bytes, then the payload. The compiler asks for one only where
    every use of the cell is code compiled for that layout, which counts nothing.
 

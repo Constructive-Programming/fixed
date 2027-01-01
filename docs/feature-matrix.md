@@ -178,7 +178,7 @@ pattern, and the refined parameter of a lambda.
 |---|---|---|
 | rebuild a list | 1000 of 1000 cells reused, no test | reused after a test; 1000 more heap cells |
 | rebuild a tree | 511 of 511, no test | 511 of 511 after a test |
-| fold a list made by a call | its spine is in the frame | 1000 more heap cells |
+| fold a list made by a call | all of it is in the frame, turned round in place (2027-01-01; before, its spine) | 1000 more heap cells |
 | `a.set` in a recursion | in place, no copy, no test; the list it walks is in the frame | in place; 2000 more heap cells |
 | `dup`s | 0 | 0 |
 

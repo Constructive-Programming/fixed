@@ -223,9 +223,14 @@ final private[qtt] class Walk(
     unit.typing.flatMap(_.types.expanded(t)).getOrElse(t) match
       case i @ Trees.Ident(n, _) =>
         env.get(n) match
-          case Some(Bound.Var(b))        => use(b, pos, i)
-          case Some(Bound.LocalFn(d, s)) => localSummary(d).foreach(fnValue(s, _, i))
+          case Some(Bound.Var(b)) =>
+            kept.get(b.tree).foreach(readable(_, i))
+            use(b, pos, i)
+          case Some(Bound.LocalFn(d, s)) =>
+            kept.get(d).foreach(readable(_, i))
+            localSummary(d).foreach(fnValue(s, _, i))
           case Some(Bound.Plain)         => ()
+          case Some(Bound.Keeper(reads)) => readable(reads, i)
           case Some(Bound.Entry(_))      => ()
           case Some(Bound.Borrowed(b))   => if pos != Pos.Borrow then borrowedUse(b, i)
           case None                      =>
@@ -248,7 +253,9 @@ final private[qtt] class Walk(
       case s: Trees.StaticCall                     =>
         unit.qualified(s) match
           case Some(m) => methodCall(m, pos, env)
-          case None    => staticCall(s, env); temp(t, pos)
+          case None    =>
+            together(s.args.getOrElse(Nil), env)(staticCall(s, env))
+            temp(t, pos)
       case Trees.TupleExpr(es, _)                 => built(t, es, pos, env)
       case Trees.ListExpr(es, _)                  => built(t, es, pos, env)
       case Trees.StructLit(_, fs, _)              => built(t, fs.map(_._2), pos, env)
@@ -271,13 +278,14 @@ final private[qtt] class Walk(
 
   /** A call `t` of `f` with `args`, in position `pos`. */
   private def applied(t: Tree, f: Tree, args: List[Tree], pos: Pos, env: Env): Unit =
-    call(t, f, args, env)
+    together(f :: args, env)(call(t, f, args, env))
+    carried(args, rowEffects(typeOf(Trees.bare(f))), env)
     delivers(t, args)
     temp(t, pos)
 
   /** A built value `t` with elements `es`; elements of a value built in an escaping position escape too. */
   private def built(t: Tree, es: List[Tree], pos: Pos, env: Env): Unit =
-    operands(es)((e, _) => expr(e, if pos == Pos.Escape then Pos.Escape else Pos.Move, env))(())
+    together(es, env)(operands(es)((e, _) => expr(e, if pos == Pos.Escape then Pos.Escape else Pos.Move, env))(()))
     temp(t, pos)
 
   /** A block: statements in order, the last in `pos`; the others dropped. Live `let`s are cleaned at its end. */
@@ -292,6 +300,7 @@ final private[qtt] class Walk(
         case f: Trees.FnDecl =>
           val sym = unit.resolutionOf(f).collect { case Resolution.NestedFn(id) => id }
           val inner = env + (f.name -> Bound.LocalFn(f, sym))
+          kept(f) = capturedBy(f, env)
           localFn(f, inner)
           inner
         case e if i == stmts.size - 1 => expr(e, pos, env); env
@@ -316,13 +325,15 @@ final private[qtt] class Walk(
       expr(init, if owned.nonEmpty || bs.isEmpty then Pos.Move else Pos.Borrow, env)
       wildcards(p, typeOf(init), s)
     val from = moveLog.drop(mark).toSet ++ lending.map(_.tree)
+    val reads = keptBy(init, env)
     bs.foldLeft(env) { case (inner, (b, tp)) =>
       if types.tracked(tp) then
         val x = Binder(b, nameOf(b), tp, depth)
         origins(b) = from
         introduced += x
+        kept(b) = reads
         bind(x, inner)
-      else inner + (nameOf(b) -> Bound.Plain)
+      else inner + (nameOf(b) -> plain(b, reads))
     }
 
   /** A non-final statement `e` of a block: its owned value is dropped. */
@@ -352,7 +363,8 @@ final private[qtt] class Walk(
       (
         c.body,
         () => {
-          val (inner, parts) = bindAll(patternBinders(c.pattern, typeOf(m.scrutinee)), env, Some(Set(from.tree)))
+          val (inner, parts) =
+            bindAll(patternBinders(c.pattern, typeOf(m.scrutinee)), env, Some(Set(from.tree)), keptBy(m.scrutinee, env))
           lent ++= parts.map(_.tree)
           caseBody(c, pos, inner)
           closeScope(c, c.span, parts)
@@ -368,6 +380,7 @@ final private[qtt] class Walk(
     val mark = moveLog.size
     if scrutBinder.isEmpty then expr(m.scrutinee, if bindsOwned.exists(identity) then Pos.Move else Pos.Borrow, env)
     val from = moveLog.drop(mark).toSet ++ scrutBinder.map(_.tree)
+    val reads = keptBy(m.scrutinee, env)
     alternatives(m.cases.zip(bindsOwned).map { (c, owned) =>
       (
         c.body,
@@ -377,7 +390,7 @@ final private[qtt] class Walk(
             wildcards(c.pattern, st, c)
           else if tempOwned && bindsOwned.exists(identity) then
             st.foreach(tp => branchItem(c.body, Binder(m.scrutinee, "", tp, depth)))
-          val (inner, introduced) = bindAll(patternBinders(c.pattern, st), env, Some(from))
+          val (inner, introduced) = bindAll(patternBinders(c.pattern, st), env, Some(from), reads)
           caseBody(c, pos, inner)
           closeScope(c, c.span, introduced)
         }
@@ -385,16 +398,22 @@ final private[qtt] class Walk(
     })
 
   /** Bind `bindings` in order over `env`: owned ones as tracked binders (whose obligations came from `from`, when
-    * given), the others as plain values.
+    * given), the others as plain values. They are parts of a value that keeps `reads`.
     */
-  private def bindAll(bindings: List[(Trees.BinderPat, Type)], env: Env, from: Option[Set[Tree]]): (Env, List[Binder]) =
+  private def bindAll(
+      bindings: List[(Trees.BinderPat, Type)],
+      env: Env,
+      from: Option[Set[Tree]],
+      reads: Keeping.Reads
+  ): (Env, List[Binder]) =
     val (inner, introduced) = bindings.foldLeft((env, List.empty[Binder])) { case ((acc, bs), (b, tp)) =>
       if types.tracked(tp) then
         val x = Binder(b, b.name, tp, depth)
         val next = bind(x, acc)
         from.foreach(origins(b) = _)
+        kept(b) = reads
         (next, x :: bs)
-      else (acc + (b.name -> Bound.Plain), bs)
+      else (acc + (b.name -> plain(b, reads)), bs)
     }
     (inner, introduced.reverse)
 
@@ -408,7 +427,11 @@ final private[qtt] class Walk(
     val raising = mutable.LinkedHashSet.empty[EffectBound]
     val entered = live.collect { case (b, true) => b }.toSet
     val escapes = analysis.escapingHandler(h)
-    val frame = HandleFrame(effects, entered, escapes)
+    val caught = h.operationClauses.flatMap(c => unit.typing.flatMap(_.types.clauseOf(c))).collect {
+      case i if Members.abortive(symbols, i.effect, i.op) => EffectBound(i.effect, i.args.map(zonk))
+    }.toSet
+    val frame = HandleFrame(effects, entered, escapes, caught = caught, depth = depth)
+    val handed = keptWithin(h.subject, env)
     within(s =>
       s.copy(
         handled = s.handled ++ effects,
@@ -425,19 +448,16 @@ final private[qtt] class Walk(
       else if frame.escaping then
         val _ = multishotContinuationEscapes.getOrElseUpdate(b, at)
     }
-    val caught = h.operationClauses.flatMap(c => unit.typing.flatMap(_.types.clauseOf(c))).collect {
-      case i if Members.abortive(symbols, i.effect, i.op) => EffectBound(i.effect, i.args.map(zonk))
-    }.toSet
     val escaping = raising.filterNot(caught)
     current.raising.head ++= escaping
     if escaping.nonEmpty then raised.foreach((e, t) => note(e, t))
     val resultPos = if pos == Pos.Escape then Pos.Escape else Pos.Move
     h.operationClauses.foreach { c =>
       val abortiveOp = clauseEffect(c).exists(e => Members.abortive(symbols, e, c.op))
-      clause(c, c.params, c.body, env, raised, abortiveOp, abortiveOp, resultPos)
+      clause(c, c.params, c.body, env, handed, raised, abortiveOp, abortiveOp, resultPos)
     }
     h.returnClause.foreach { r =>
-      clause(r, List(r.param), r.body, env, raised, owning = true, receiving = false, resultPos)
+      clause(r, List(r.param), r.body, env, keptBy(h.subject, env), raised, owning = true, receiving = false, resultPos)
       temp(h, pos)
     }
 
@@ -453,6 +473,7 @@ final private[qtt] class Walk(
       params: List[Tree],
       body: Tree,
       env: Env,
+      handed: Keeping.Reads,
       raised: mutable.LinkedHashMap[EffectBound, Type],
       owning: Boolean,
       receiving: Boolean,
@@ -460,14 +481,17 @@ final private[qtt] class Walk(
   ): Unit =
     nested {
       val bindings = params.flatMap(patternBinders(_, None))
-      val outerEnv = env -- bindings.map(_._1.name)
+      val outerEnv = env -- bindings.map(_._1.name) ++ bindings.map(_._1).map(b => b.name -> plain(b, handed)).collect {
+        case (n, k: Bound.Keeper) => n -> k
+      }
       if owning then
         params.foreach {
           case w: Trees.WildcardPat => typeOf(w).filter(types.tracked).foreach(tp => discard(w, w, "", tp))
           case p                    => wildcards(p, typeOf(p), c)
         }
       val (inner, introduced) =
-        if owning then bindAll(bindings.filter((_, tp) => types.tracked(tp)), outerEnv, None) else (outerEnv, Nil)
+        if owning then bindAll(bindings.filter((_, tp) => types.tracked(tp)), outerEnv, None, handed)
+        else (outerEnv, Nil)
       within(s => if receiving then s.copy(receiving = Some(depth)) else s)(expr(body, resultPos, inner))
       if receiving && raised.nonEmpty then
         val owed = raised.toList
@@ -529,6 +553,11 @@ final private[qtt] class Walk(
 
   private def localSummary(d: Tree): Option[FnSummary] = Option(analysis.localSummaries.get(d))
 
+  /** The local function that `f` names. */
+  private def varFn(f: Tree, env: Env): Option[Tree] = Trees.bare(f) match
+    case i: Trees.Ident => env.get(i.name).collect { case Bound.LocalFn(d, _) => d }
+    case _              => None
+
   private def calleeOf(f: Tree, env: Env): Option[(Option[SymbolId], FnSummary)] = Trees.bare(f) match
     case i: Trees.Ident =>
       env.get(i.name) match
@@ -569,6 +598,7 @@ final private[qtt] class Walk(
           performed(typeOf(Trees.bare(f)), t.span)
         }
       case Some((sym, s)) =>
+        varFn(f, env).flatMap(kept.get).foreach(readable(_, f))
         val inst = typeOf(Trees.bare(f))
         val by = instantiationAt(sym, f)
         projectingCall(s, by, t)
@@ -714,7 +744,8 @@ final private[qtt] class Walk(
       val static = member.exists(symbols(_).kind == SymKind.StaticMethod)
       val consumes = member.fold(Nil)(analysis.consumes)
       val shares = member.exists(handsBack(m, _))
-      operands(m.receiver :: m.args.toList.flatten) { (a, i) =>
+      val parts = m.receiver :: m.args.toList.flatten
+      together(parts, env)(operands(parts) { (a, i) =>
         val pos = if i == 0 then partsTo(m)
         else if static || consumes.lift(i - 1).contains(true) then Pos.Move
         else Pos.Borrow
@@ -725,7 +756,8 @@ final private[qtt] class Walk(
       } {
         member.foreach(handsOn(m, _))
         performed(signature(m), m.span, cleansFor(m, typeOf(m.receiver)))
-      }
+      })
+      carried(parts, rowEffects(signature(m)), env)
       temp(m, pos)
 
   private def signature(m: Trees.MemberCall): Option[Type] = unit.typing.flatMap(_.types.methodSignature(m))
@@ -902,10 +934,14 @@ final private[qtt] class Walk(
       operands(args)((a, i) =>
         expr(a, if abortive.isDefined || consumes.lift(i).contains(true) then Pos.Move else Pos.Borrow, env)
       ) {
-        abortive.foreach(q => abortPoint(List(Some(q)), s.span))
+        abortive.foreach { q =>
+          abortPoint(List(Some(q)), s.span)
+          carried(args, List(EffectBound(q, args.flatMap(typeOf))), env)
+        }
         if abortive.isEmpty && effect.exists(q => analysis.isMultishotOp(q, s.method)) then
           multishotPoint(effect.toSet, s.span)
       }
     else
       val of = scope.get(s.qualifier).flatMap(symbols.dataType)
       operands(args)((a, _) => expr(a, Pos.Move, env))(performed(signature(s), s.span, cleansFor(s, of)))
+      carried(args, rowEffects(signature(s)), env)
