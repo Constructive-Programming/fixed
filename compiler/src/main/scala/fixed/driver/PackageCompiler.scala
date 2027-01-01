@@ -4,7 +4,7 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
 
 import fixed.ast.{Tree, Trees}
-import fixed.backend.{Analysed, Backend, Constants, Mode}
+import fixed.backend.{Analysed, Backend, Constants, Mode, Relink}
 import fixed.diagnostics.*
 import fixed.json.ArtifactJson
 import fixed.packages.*
@@ -12,6 +12,7 @@ import fixed.parsing.Parser
 import fixed.prover.{PropsLock, Prover}
 import fixed.source.{SourceFile, Span}
 import fixed.specificity.SpecificityMode
+import fixed.stack.Deep
 
 /** Result of a successful package compilation. */
 final case class CompiledPackage(
@@ -80,7 +81,8 @@ object PackageCompiler:
         else Right(())
       backendRes <- runBackend(recorded, manifest.name, mode, emitLlvm)
       (analysed, llvmIr, backendWarnings) = backendRes
-      rawArtifact = PackageAnalysis.buildArtifact(manifest, recorded, analysed, llvmIr, deps, sourceHashes)
+      rawArtifact =
+        PackageAnalysis.buildArtifact(manifest, recorded, analysed, llvmIr, deps, sourceHashes, mode == Mode.Default)
       written <- PackageCodec.writePackage(outDir, rawArtifact)
     yield CompiledPackage(manifest, recorded, written, recorded.diagnostics ++ backendWarnings, budget)
 
@@ -166,3 +168,18 @@ object PackageCompiler:
             Backend.emit(a, mode.frames, mode.internal, exports = exports, parallel = mode.parallel) match
               case Right(ir) => Right((Some(a), Some(ir), Constants.warnings(unit, a)))
               case Left(ds)  => Left(PackageError.CompilationFailed(ds, Diagnostic.exitCode(ds)))
+
+  /** The program of the packages in `dirs` compiled from the Core they ship ([[Backend.relinked]], Rule CM8.7): only
+    * where each has one for that, made with the LLVM IR it has now. Core that is there and not valid is an error.
+    */
+  def relinked(dirs: List[Path], internal: Boolean): Either[PackageError, Option[String]] =
+    Deep.run {
+      dirs.foldLeft[Either[PackageError, Option[List[Relink.Part]]]](Right(Some(Nil))) { (acc, dir) =>
+        for
+          parts <- acc
+          p <- PackageCodec.readPackage(dir)
+        yield
+          for ps <- parts; b <- p.body; l <- b.link; ir <- p.llvmIr if ArtifactJson.sha256(ir) == l.llvmHash
+          yield ps :+ Relink.Part(b.pkg, b.bodies.map(f => f.symbol -> f.fn), l.origins)
+      }.map(_.flatMap(Backend.relinked(_, internal)))
+    }

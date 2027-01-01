@@ -553,6 +553,11 @@ final class Versions(
 
 object Versions:
 
+  /** Whether function `name` is a clone for an argument that is exclusive in more than its own cell: in parts that are
+    * told apart by the types that hold them.
+    */
+  def byParts(name: String): Boolean = Kept.origin(name).split("#x\\[", 2).drop(1).exists(_.contains('#'))
+
   /** The reference clone budget of Rule CM5.3, in Core `let`s. */
   val budget: Int = 512
 

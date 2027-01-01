@@ -120,7 +120,8 @@ library, that proves properties of small models of Fixed.
   they can reach (`loan_live_spared`). It also lives across lanes that run in
   between (`loan_join`), and a lane cannot take
   it over (`lane_refuses`). The compiler makes such cells only in a program it
-  compiles whole, not in a package. That it keeps to the conditions is checked
+  compiles whole: from source, or from packages that a release link compiles
+  again together. That it keeps to the conditions is checked
   on the counted code of every test program, not proved.
 
 - **Reading a tree without owning it.** A function that only reads a tree may

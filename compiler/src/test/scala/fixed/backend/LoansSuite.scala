@@ -127,15 +127,24 @@ class LoansSuite extends munit.FunSuite, EmitHarness:
     val p = Backend.analyse(u).fold(ds => fail(s"lowering failed: $ds"), Lending(_, frames = true, loans = false))
     assertEquals(lending(p), 0)
 
-  test("Rule CM8.7: `fixed link` lends in a source program as `fixed ship` does, and not with `--dev`"):
-    val dir = Files.createTempDirectory("loans")
-    val file = Files.writeString(dir.resolve("a.fixed"), program(f(cells, "sum(t).wrappingAdd(most(t))")))
-    def ir(command: String, flags: String*): String =
-      val out = dir.resolve("a.ll")
-      val args = List(command, file.toString, "-o", out.toString, "--lock", dir.resolve("lock").toString) ++ flags
-      assertEquals(Console.withErr(java.io.OutputStream.nullOutputStream)(Commands.run(args.toArray)), 0)
-      Files.readString(out)
-    val (release, dev) = (ir("link"), ir("link", "--dev"))
-    assertEquals(release, ir("ship"))
-    assertEquals(dev, ir("ship", "--dev"))
-    assertNotEquals(release, dev)
+  private val temporary = FunFixture[Path](
+    _ => Files.createTempDirectory("fixed-loans"),
+    d => Files.walk(d).sorted(java.util.Comparator.reverseOrder()).forEach(Files.delete(_))
+  )
+
+  temporary.test("Rule CM8.7: `fixed link` lends in a source program as `fixed ship` does, and not with `--dev`"):
+    dir =>
+      val file = Files.writeString(dir.resolve("a.fixed"), program(f(cells, "sum(t).wrappingAdd(most(t))")))
+      def ir(command: String, flags: String*): String =
+        val out = dir.resolve("a.ll")
+        val args = List(command, file.toString, "-o", out.toString, "--lock", dir.resolve("lock").toString) ++ flags
+        assertEquals(Console.withErr(java.io.OutputStream.nullOutputStream)(Commands.run(args.toArray)), 0)
+        Files.readString(out)
+      val (release, dev) = (ir("link"), ir("link", "--dev"))
+      assertEquals(release, ir("ship"))
+      assertEquals(dev, ir("ship", "--dev"))
+      assertNotEquals(release, dev)
+      val twice = Console.withErr(java.io.OutputStream.nullOutputStream)(
+        Commands.run(Array("link", file.toString, "-o", dir.resolve("b.ll").toString, "--dev", "--dev"))
+      )
+      assertEquals((twice, Files.exists(dir.resolve("b.ll"))), (2, false))

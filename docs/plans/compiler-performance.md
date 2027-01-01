@@ -179,6 +179,8 @@ with the merge with `main` (`6073fd21`) as the baseline:
 | `rint`: recursion, `u64` | 1 | 2,000,000 | 0 | 7.51 to 7.49 |
 | `rstr`: recursion, `String` | 2,000,002 | 0 | 2,000,000 | 15.77 to 15.86 |
 
+`rstr` has changed [since](#borrowed-fields-in-a-whole-program).
+
 The same holds for lists of 1 to 5 cells read 1 to 3 times. Before, each of these 15 programs took one allocation for
 each cell and each read.
 
@@ -208,10 +210,9 @@ allocation sites:
 
 These count places in the programs, not allocations. None of the following was changed. Each needs a design of its own:
 
-- A frame cell that holds a borrowed heap reference (F2 in `docs/decisions/P6-resolution-round-2026-11-20.md`). It
-  would put `rstr`, and folds of lists that come from elsewhere, on frames. It changes what a reset of a frame may
-  forget, which the counted checker rules out today. Frame cells reused in place (F3) are built since 2027-01-01; see
-  "Frame cells reused in place" below.
+- Frame cells that the callee rebuilds and returns (the rest of F3 in `docs/decisions/P6-resolution-round-2026-11-20.md`).
+  A frame cell that holds a borrowed heap reference (F2) is now [built](#borrowed-fields-in-a-whole-program), and so are
+  [frame cells reused in place](#frame-cells-reused-in-place) (F3).
 - A bounded copy to the heap at the end of a scope (F4), and with it `W110`. A [census](#a-census-for-the-bounded-copy)
   found no program here that it would help.
 - A value that a loop carries is always long-lived (`spec/memory_management.md` Rules MM5.1 and MM5.2), also where each
@@ -221,7 +222,7 @@ These count places in the programs, not allocations. None of the following was c
 `spec/memory_management.md` now says of each of these and of growable stacks, blobs, `fip(n)` and `W087` that it is not
 built.
 
-### Why the borrowed fields experiment stays out
+### Why the first borrowed fields experiment stayed out
 
 A second experiment based on `3a2af4a1` let a frame cell borrow a heap reference until its last use. The owner
 had to remain in scope. To limit retention, the prototype asked whether *some* caller kept the owner or *some*
@@ -340,6 +341,38 @@ still reset between two lists, so it holds the largest only.
 
 Not covered: a list that the callee rebuilds and returns (`onto(xs, acc)` in `modes/frame_reuse`), and code that reuses
 after a test. Both stay on the heap.
+
+### Borrowed fields in a whole program
+
+The second attempt (2027-01-01) is in the compiler ([`backend/Loans.scala`](../../compiler/src/main/scala/fixed/backend/Loans.scala)).
+It differs from the first in what it asks for and where it runs:
+
+- **Every caller and every path.** The owner has a later use on each path after the last use of the cell, or is itself
+  borrowed by the function. One path without such a use is enough to refuse.
+- **Only a whole program.** `fixed ship` and `fixed link` of a source do it, and a release link of packages where their
+  shipped bodies suffice (`spec/compilation_model.md` Rule CM8.7). A package compiled alone and a `--dev` build do not.
+- **Nothing new at run time.** A lending cell is an ordinary frame cell, and the compiler emits no count for what it
+  borrows. The runtime is unchanged, so the other frame cells pay nothing.
+- **A proof and a checker first.** `formal/Fixed/Memory/Runtime/Lent.lean` proves for the model that what is lent lives as
+  long as its owner. The checker of counted code accepts such a cell only while each owner lives, and refuses an owner
+  that is dropped early and a loan that escapes.
+
+Over the 56 programs of `bench` the code of two changes: `rstr` and, by one cell of 1,164, `mri_sense`. In no other
+program, and in none of the scans but that one, does a frame cell meet a heap reference that its owner outlives. The
+gain is therefore real for the pattern and absent from today's programs.
+
+| `rstr` | Before | After |
+|---|---:|---:|
+| Heap / frame cells | 2,000,002 / 0 | 2 / 2,000,000 |
+| Duplications | 2,000,000 | 0 |
+| Instructions | 200.4 M | 115.4 M (-42%) |
+| Time, ms | 15.8 | 8.1 |
+
+**Packages.** A release link used to join the `package.ll` files and nothing else. It now compiles the packages again
+together if each ships what that needs and the program then has a cell that borrows. Handlers, closures and capability
+tables are not taken, so any program that reads a number with `u64.parse` is linked as before. In a warm process the
+new step took 21 ms of a link of 199 ms where it was used, 18 of 229 where it found nothing to gain, and 110 of 1,977
+for the largest package of the tests that it reads. The part `link` adds 0.3% to the size of the package directories.
 
 ## Fields of a one-word record
 

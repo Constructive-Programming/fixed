@@ -342,8 +342,20 @@ object InterfaceTier:
 /** One function in the optional body tier (Rule CM7.3), keyed by `bodyHash` for link-time clone caching (CM8.7). */
 final case class ShippedBody(name: String, symbol: String, isPublic: Boolean, bodyHash: String, fn: Fn)
 
-/** Optional body tier (`spec/compilation_model.md` Rule CM7.3). */
-final case class BodyTier(pkg: String, interfaceHash: String, bodies: List[ShippedBody])
+/** What a link needs, besides the bodies, to compile a package again with its callers (Rule CM8.7): the clones that the
+  * bodies call, each with the function it was made from, and the hash of the LLVM IR that the bodies stand for.
+  */
+final case class RelinkTier(origins: Map[String, String], llvmHash: String)
+
+/** Optional body tier (`spec/compilation_model.md` Rule CM7.3). Without `link`, a link does not compile the package
+  * again.
+  */
+final case class BodyTier(
+    pkg: String,
+    interfaceHash: String,
+    bodies: List[ShippedBody],
+    link: Option[RelinkTier] = None
+)
 
 /** Complete compiled package artifact. */
 final case class PackageArtifact(interface: InterfaceTier, body: Option[BodyTier], llvmIr: Option[String])

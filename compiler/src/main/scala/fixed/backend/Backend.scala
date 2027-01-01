@@ -460,12 +460,33 @@ object Backend:
       )
   }
 
-  /** Hand-built Core with no source types (tests): its versions, demands and memory facts. */
-  def analyseCore(fns: List[Fn], fips: Map[String, fixed.ast.Trees.Fip] = Map.empty): Analysed = Deep.run {
-    val demands = Demands.untyped(fns)
+  /** LLVM IR for the program of packages `parts` compiled as one ([[Relink]]), if that can be and lets a cell borrow
+    * ([[Loans]]); without `loans` none does, for comparison. No part forks, so this may not either.
+    */
+  def relinked(parts: List[Relink.Part], internal: Boolean, loans: Boolean = true): Option[String] = Deep.run {
+    for
+      program <- Relink(parts)
+      a = analyseCore(program.fns, kept = true, reused = program.reused).copy(flat = true)
+      if Lending(a, frames = true).placed.borrowing.values.exists(_.nonEmpty)
+      ir <- emitted(a, frames = true, None, parallel = true, loans = loans).toOption.map(_(internal))
+      if !Relink.forks(ir)
+    yield ir
+  }
+
+  /** Core with no source types (tests, [[Relink]]): its versions, demands and memory facts, and, if `kept`, the copies
+    * of [[Kept]]. `reused`: as for [[Demands.untyped]].
+    */
+  def analyseCore(
+      fns: List[Fn],
+      fips: Map[String, fixed.ast.Trees.Fip] = Map.empty,
+      kept: Boolean = false,
+      reused: Map[(String, String), String] = Map.empty
+  ): Analysed = Deep.run {
+    val demands = Demands.untyped(fns, reused)
     val table = demands.run()
     val versions = Versions(demands, table, fns, fips.contains, Versions.budget)
-    val all = versions.run()
+    val versioned = versions.run()
+    val all = if kept then Kept(versioned, fips.contains, table, lanesOnly = false) else versioned
     val closures = Dispatch.closures(all, fips.keys)
     val memory = Memory(all, table, _ => Span.NoSpan, closures.built).run()
     Analysed(all, versions.candidates, table, memory, fips, _ => Span.NoSpan, closures = closures)
