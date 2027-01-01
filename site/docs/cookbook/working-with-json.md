@@ -177,7 +177,8 @@ fn main() -> () with Console + Arithmetic =
 
 A literal with a point or an exponent (`2.5e-7`) takes the type its place asks
 for, `f64` where nothing does, and at `Decimal64` or `BigDecimal` it is the
-decimal written: `0.1` there is 0.1, and was never a float. Such a literal calls
+decimal written: `0.1` there is 0.1, and was never a float. It may have any
+number of digits, and `BigDecimal` keeps them all. Such a literal calls
 `fromDecimal` of `FromDecimal`, so generic code that writes one asks for it, and
 a type of your own may satisfy it ([`stdlib.md` §4.9](../stdlib.md)):
 

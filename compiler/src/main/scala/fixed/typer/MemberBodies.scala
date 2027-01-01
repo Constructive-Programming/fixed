@@ -48,20 +48,28 @@ object MemberBodies:
     * one (`spec/stdlib.md` §4.9), and its arguments. The sign before a literal is a part of it, but before zero it is
     * a negation, whose result is `-0.0` at a type that has it.
     */
-  final case class Literal(cap: String, member: String, args: List[Trees.IntLit])
+  final case class Literal(cap: String, member: String, args: List[Trees.IntLit | Trees.StringLit])
 
   def literal(t: Tree): Option[Literal] = t match
-    case lit: Trees.IntLit     => Some(Literal("FromInteger", "fromI64", List(lit)))
-    case Trees.FloatLit(v, at) =>
-      val d = v.bigDecimal.stripTrailingZeros
-      val args = List(BigInt(d.unscaledValue), -BigInt(d.scale))
-      Some(Literal("FromDecimal", "fromDecimal", args.map(Trees.IntLit(_, at))))
-    case Trees.UnaryOp(Trees.UnaryOperator.Neg, lit: (Trees.IntLit | Trees.FloatLit), _) =>
-      literal(lit).collect {
-        case l @ Literal(_, _, n :: rest) if n.value != 0 =>
-          l.copy(args = Trees.IntLit(-n.value, n.span) :: rest)
-      }
-    case _ => None
+    case Trees.IntLit(v, at) if v.isValidLong => Some(Literal("FromInteger", "fromI64", List(Trees.IntLit(v, at))))
+    case Trees.IntLit(v, at)                  => Some(decimal(BigDecimal(v), at))
+    case Trees.FloatLit(v, at)                => Some(decimal(v, at))
+    case Trees.UnaryOp(Trees.UnaryOperator.Neg, Trees.IntLit(v, at), _) if v != 0   => literal(Trees.IntLit(-v, at))
+    case Trees.UnaryOp(Trees.UnaryOperator.Neg, Trees.FloatLit(v, at), _) if v != 0 => literal(Trees.FloatLit(-v, at))
+    case _                                                                          => None
+
+  /** `v` by its digits and its power of ten, or where an `i64` does not hold its digits, by its text, and by the first 17
+    * of them and a 1 for the others, the last of which is not 0.
+    */
+  private def decimal(v: BigDecimal, at: Span): Literal =
+    val d = v.bigDecimal.stripTrailingZeros
+    val (digits, power) = (BigInt(d.unscaledValue), -BigInt(d.scale))
+    def integers(ns: BigInt*) = ns.toList.map(Trees.IntLit(_, at))
+    if digits.isValidLong then Literal("FromDecimal", "fromDecimal", integers(digits, power))
+    else
+      val cut = digits.abs.toString.length - 17
+      val first = digits / BigInt(10).pow(cut) * 10 + digits.signum
+      Literal("FromDecimal", "fromText", Trees.StringLit(s"${digits}e$power", at) :: integers(first, power + cut - 1))
 
   /** The member of `Numeric` that each arithmetic operator runs. */
   val operators: Map[Trees.BinOperator, String] =

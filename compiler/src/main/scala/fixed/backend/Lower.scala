@@ -486,8 +486,8 @@ final class Lower(
 
   private def written(t: Tree, sc: Scope)(k: K): Expr =
     t match
-      case l: Trees.IntLit         => intLit(l.value, l, sc)(k)
-      case l: Trees.FloatLit       => floatLit(l.value, l, l, sc)(k)
+      case l: Trees.IntLit         => numberLit(BigDecimal(l.value), l, l, sc)(k)
+      case l: Trees.FloatLit       => numberLit(l.value, l, l, sc)(k)
       case Trees.BoolLit(v, _)     => k(Atom.BoolC(v))
       case Trees.CharLit(c, _)     => k(Atom.IntC(BigInt(c.toInt), CType.Int(32, signed = false)))
       case Trees.StringLit(s, _)   => k(Atom.StrC(s))
@@ -505,9 +505,10 @@ final class Lower(
       case Trees.Ascribed(e, _, _)             =>
         declared(t).foreach(fits(typeOf(e, sc), _, sc, t.span))
         expr(e, sc)(k)
-      case Trees.UnaryOp(Trees.UnaryOperator.Neg, l: Trees.IntLit, _) if l.value != 0   => intLit(-l.value, l, sc)(k)
+      case Trees.UnaryOp(Trees.UnaryOperator.Neg, l: Trees.IntLit, _) if l.value != 0 =>
+        numberLit(BigDecimal(-l.value), t, l, sc)(k)
       case Trees.UnaryOp(Trees.UnaryOperator.Neg, l: Trees.FloatLit, _) if l.value != 0 =>
-        floatLit(-l.value, t, l, sc)(k)
+        numberLit(-l.value, t, l, sc)(k)
       case u: Trees.UnaryOp            => unaryOp(u, sc)(k)
       case i: Trees.IfExpr if taken(i) => expr(i.thenBranch, sc)(k)
       case i: Trees.IfExpr             =>

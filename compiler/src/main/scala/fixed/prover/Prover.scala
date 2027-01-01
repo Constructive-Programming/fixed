@@ -68,7 +68,7 @@ object Prover:
     * a range goal is asked ([[Products]], [[Laws]], `GoalProof`) or what a status means changes); part of the key of a
     * recorded status (Rule P7.1.b).
     */
-  val version: String = "princess-2026-05-20+33"
+  val version: String = "princess-2026-05-20+34"
 
   /** The default budget in steps (Rule P7.1.a). */
   val defaultBudget: Long = 100000

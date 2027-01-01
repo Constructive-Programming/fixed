@@ -283,7 +283,7 @@ class PropsSuite extends munit.FunSuite:
     )
     val rejected = List(
       "prop unsignedNeg: forall (x: u8) -> -x <= 0" -> DiagCode.E103,
-      "prop product: forall (x: u8, y: u8) -> x < 16 && y < 16 implies x * y >= 0" -> DiagCode.E103,
+      "prop product: forall (x: u8, y: u8) -> x < 17 && y < 17 implies x * y >= 0" -> DiagCode.E103,
       "prop mixed: forall (x: u8, y: i8) -> x + y >= 0" -> DiagCode.T002,
       "prop wide: forall (x: u8) -> x <= 300" -> DiagCode.T023,
       "prop free: forall (x: u8) -> x <= limit" -> DiagCode.T001

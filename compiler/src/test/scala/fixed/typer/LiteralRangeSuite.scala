@@ -44,7 +44,7 @@ class LiteralRangeSuite extends munit.FunSuite, TyperTestSupport:
     val code = "fn a() -> String = 99999999999999999999\n"
     assertEquals(diags(code), List((DiagCode.T002, code.indexOf("9"))))
 
-  test("a literal with a point calls `fromDecimal`: T010 where its type has none, T023 where its digits are too many"):
+  test("a literal with a point calls `fromDecimal`: T010 where its type has none; it has any number of digits"):
     val none = "fn f(x: N is Numeric) -> N with Arithmetic = x * 0.5\n"
     assertEquals(
       typedUnit(none).diags.map(d => (d.code, d.span.start, d.message)),
@@ -56,14 +56,21 @@ class LiteralRangeSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(diags(whole), List((DiagCode.T010, whole.lastIndexOf("x)"))))
     val most = "fn f() -> Decimal64 = -922337203685477580.700\nfn g() -> f64 = 1.23456789012345678901234567890\n"
     assertEquals(diags(most), Nil)
-    val more = "fn f() -> Decimal64 = 922337203685477580.8\n"
-    assertEquals(diags(more), List((DiagCode.T023, more.indexOf("92"))))
-    assertEquals(diags("fn f() -> Decimal64 = -922337203685477580.8\n"), Nil)
+    val more = List(
+      "fn f() -> Decimal64 = 922337203685477580.8\n",
+      "fn f() -> Decimal64 = -1234567890123456789012\n",
+      "fn f() -> BigDecimal = 12345678901234567891e-3\n",
+      "fn f(x: D is FromDecimal) -> D with Overflow + Rounding = if true: x else: 12345678901234567890123\n"
+    )
+    more.foreach(code => assertEquals(diags(code), Nil, code))
 
   test("a literal at a type that only `FromInteger` reaches has no operator, and is no pattern"):
     val good = List(
       "fn f() -> BigDecimal = 7\n",
       "fn f() -> BigDecimal = -1.25e-400\n",
+      "fn f() -> BigDecimal = -0\n",
+      "fn f() -> BigDecimal =\n    let x = -0.0\n    x\n",
+      "fn f(x: D is Decimal) -> D with Overflow + Rounding = if x.isInteger(): x else: -0\n",
       "fn f(x: BigDecimal) -> bool = x < 3 || 0.5 == x\n",
       "fn f() -> BigDecimal =\n    let x = 1e3\n    x\n",
       "fn f(x: D is Decimal) -> D with Overflow + Rounding = if x.isInteger(): 2 else: -3\n"
@@ -73,7 +80,8 @@ class LiteralRangeSuite extends munit.FunSuite, TyperTestSupport:
       "fn f(x: BigDecimal) -> BigDecimal = x + 1\n" -> "x + 1",
       "fn f(x: BigDecimal) -> BigDecimal = 1 + x\n" -> "1 + x",
       "fn f() -> BigDecimal = 1 + 2\n" -> "1 + 2",
-      "fn f() -> BigDecimal = -0\n" -> "0",
+      "fn f() -> BigDecimal = -(-5)\n" -> "-5",
+      "fn f() -> String = -0\n" -> "0",
       "fn f() -> BigDecimal =\n    let x = 1 + 2\n    x\n" -> "x\n",
       "fn f(x: BigDecimal) -> u64 = match x:\n    3 => 1\n    _ => 2\n" -> "3 =>",
       "fn f() -> String = 1e3\n" -> "1e3",
@@ -85,8 +93,7 @@ class LiteralRangeSuite extends munit.FunSuite, TyperTestSupport:
     val bad = List(
       "fn f() -> f64 = 1e309\n" -> "1e",
       "fn f() -> f32 = -3.5e38\n" -> "3.5",
-      "fn f() -> f32 =\n    let x = 1e39\n    x\n" -> "1e",
-      "fn f() -> BigDecimal = 12345678901234567891e-3\n" -> "1234"
+      "fn f() -> f32 =\n    let x = 1e39\n    x\n" -> "1e"
     )
     bad.foreach((code, at) => assertEquals(diags(code), List((DiagCode.T023, code.indexOf(at))), code))
     val good =

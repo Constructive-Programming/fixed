@@ -211,7 +211,7 @@ object Typer:
         (Ranges.operation(s1.record(t.operand, ty), t, ty), ty)
       case Trees.UnaryOperator.Neg =>
         val (s1, ty) = typedExpr(s, t.operand, pt)
-        (Ranges.operation(numeric(s1, t.operand.span, ty), t, ty), ty)
+        (LiteralChecks.unsigned(s1, t, ty).getOrElse(Ranges.operation(numeric(s1, t.operand.span, ty), t, ty)), ty)
       case Trees.UnaryOperator.Not =>
         Negation(typedExpr(s, t.operand, Negation.proto(s, pt)), t, Negation.proto(s, pt))
 

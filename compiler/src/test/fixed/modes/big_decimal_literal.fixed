@@ -16,6 +16,16 @@ fn shown(j: Json) -> String = match j:
 
 fn line(parts: List of BigDecimal) -> () with Console = Console.printLine(join(parts.map((d) -> d.show()), " "))
 
+// More digits than an `i64` has: all of them at `BigDecimal`, and the nearest value at a type of fewer.
+fn long() -> BigDecimal = -123456789012345678901234567890.123456789
+
+fn third(x: D is FromDecimal + Show) -> String with Overflow + Rounding =
+    let third = if true: 0.3333333333333333333333333333 else: x
+    third.show()
+
+// Zero has no sign at a type without `negate`.
+fn zero(x: D is FromDecimal) -> D with Overflow + Rounding = if true: -0.0 else: x
+
 fn main() -> () with Console + Arithmetic =
     line([7, 1.5, -7, -1.25, 0, 0.000, 120e3, 1.20, 100.00, -9223372036854775808, 9223372036854775807e0])
     line([1e18, 1e19, 922337203685477580.7, 1e400, -2.5E-400, 1e999999999, 0e5, 6.02214076e+23])
@@ -23,6 +33,10 @@ fn main() -> () with Console + Arithmetic =
     line([cents(5 is BigDecimal), cents(0.5 is BigDecimal)])
     Console.printLine(s"${free(0.001)} ${free(3)} ${free(-1e-9)} ${isThree(3 is BigDecimal)} ${isThree(3.5 is Decimal64)}")
     Console.printLine(s"${shown(price(true))} ${shown(price(false))}")
+    line([long(), 10000000000000000000000000, -0, -0.0, zero(1 is BigDecimal)])
+    Console.printLine(s"${third(1 is BigDecimal)} ${third(1 is Decimal64)} ${third(1.0)} ${third(1 is f32)} ${zero(1.0)}")
+    // The seventeenth digit is a five: what follows it decides.
+    Console.printLine(s"${1234567890123456.5000000000000000001 is Decimal64} ${1234567890123456.5000000000000000000 is Decimal64}")
     handle BigDecimal.fromDecimal(1, i64.max).show():
         Overflow.overflow() => Console.printLine("an exponent out of range")
         return(v) => Console.printLine(v)

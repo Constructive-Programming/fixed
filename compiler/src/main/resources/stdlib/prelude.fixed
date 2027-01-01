@@ -318,6 +318,10 @@ cap FromInteger:
 // an integer type has no such value.
 cap FromDecimal extends FromInteger:
     Self.fn fromDecimal(digits: i64, exponent: i64) -> Self with Overflow + Rounding
+    // The member that a literal of more digits than an `i64` has calls: `text` has all of them, and the other two are the
+    // first 17, a 1 after these, and the exponent that gives the 18 their place: enough for a type of at most 16 digits.
+    Self.fn fromText(text: String, digits: i64, exponent: i64) -> Self with Overflow + Rounding =
+        Self.fromDecimal(digits, exponent)
 
 // Arithmetic only (owner's decision of 2026-11-27, "Equality", item 7): it extends only `FromInteger`. The
 // integer types satisfy `Ord` besides (below); `f32` and `f64` satisfy `Numeric` only.
@@ -1736,6 +1740,10 @@ BigDecimal satisfies ExactDecimal:
 BigDecimal satisfies FromDecimal:
     Self.fn fromDecimal(digits: i64, exponent: i64) =
         if exponent > 9223372036854775788: Overflow.overflow() else: $decimalOf(digits < 0, $magnitude(digits), exponent)
+    Self.fn fromText(text: String, digits: i64, exponent: i64) =
+        match $parsedDecimal(text):
+            Parsed.Ok(d) => d
+            Parsed.Err(_) => BigDecimal.fromDecimal(digits, exponent)
 BigDecimal satisfies Show:
     fn show = match self:
         BigDecimal.SimpleInt(n) => n.show()
@@ -1790,6 +1798,7 @@ Decimal64 satisfies FromDecimal:
         let b = $d64Exactly(if digits < 0: 9223372036854775808 else: 0, $magnitude(digits), e)
         let d = if exponent > 365 && $d64Infinite(b): Overflow.overflow() else: $d64(b)
         if -10000000000000000 <= digits && digits <= 10000000000000000 && -398 <= exponent: d else: $marked(d)
+    Self.fn fromText(_text: String, digits: i64, exponent: i64) = Decimal64.fromDecimal(digits, exponent)
 Decimal64 satisfies Rounded:
     fn fixed(places: u64) =
         let b = $d64To(self.bits, places)
@@ -2124,8 +2133,12 @@ f64 satisfies Parseable:
     Self.fn parse(text: String) = $parsed($real(text, 53, -1074), (x) -> if $finite(x): Maybe.Just(x) else: Maybe.Nothing)
 f32 satisfies FromDecimal:
     Self.fn fromDecimal(digits: i64, exponent: i64) = $fromDigits(digits, exponent, 24, -149).toF32()
+    Self.fn fromText(text: String, digits: i64, exponent: i64) =
+        $real(text, 24, -149).fold((x) -> x.toF32(), (_) -> f32.fromDecimal(digits, exponent))
 f64 satisfies FromDecimal:
     Self.fn fromDecimal(digits: i64, exponent: i64) = $fromDigits(digits, exponent, 53, -1074)
+    Self.fn fromText(text: String, digits: i64, exponent: i64) =
+        $real(text, 53, -1074).fold((x) -> x, (_) -> f64.fromDecimal(digits, exponent))
 f32 satisfies Float:
     fn ordered = if self.isNaN() || self.ieeeEq(0.0) && (1.0 is f32).wrappingDiv(self).ieeeLt(0.0): Optional.none else: Optional.some(Ordered.Ordered(self))
 f64 satisfies Float:

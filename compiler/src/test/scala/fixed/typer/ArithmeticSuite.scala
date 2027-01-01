@@ -160,7 +160,8 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
       "a let without annotation, and a member"
     )
     assertEquals(diags(let("i64")).toSet, Set(undeclared("Overflow", "g"), undeclared("DivideByZero", "g")))
-    val defaulted = (k: String) => s"fn g(b: bool) -> String =\n    let a = if b: 1 else: 2\n    (a * a + $k).show()\n"
+    val defaulted =
+      (k: String) => s"fn g(b: bool) -> String =\n    let a = if b: 1 else: 4000000000\n    (a * a + $k).show()\n"
     assertEquals(
       diags(defaulted("0.5")).distinct,
       List(undeclared("Rounding", "g")),
@@ -352,9 +353,9 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(diags(g + f), Nil)
 
   test("Rule P7.3: a range goal over a small finite domain is enumerated within the budget, one step per case"):
-    val code = "fn sq(x: u8) -> u8 = if x < 16: x * x else: 0\nfn main() -> () = ()\n"
+    val code = "fn sq(x: u8) -> u8 = if x < 6: x * x * x else: 0\nfn main() -> () = ()\n"
     val unit = fixed.compileCode(code)
-    assertEquals(unit.diagnostics, Nil, "x * x stays in u8 for every x below 16")
+    assertEquals(unit.diagnostics, Nil, "x * x * x stays in u8 for every x below 6")
     assert(unit.goals.exists(_._2 == fixed.prover.Result.Proved(256)), unit.goals)
     val small = fixed.compileCode(code, proverSteps = 100)
     assertEquals(small.diagnostics.map(_.code), List(DiagCode.E080), "256 cases exceed a budget of 100 steps")

@@ -14,6 +14,9 @@ final private case class Numbers(radix: BigInt, whole: BigInt, places: Int, near
     Iterator.iterate(BigInt(1))(_ * radix).zipWithIndex.take(n.bitLength).find((p, _) => p % n == 0)
       .map((p, k) => (p / n, k))
 
+  /** The greatest divisor of `n`, a number above zero, that has no prime factor of the radix. */
+  def apart(n: BigInt): BigInt = Iterator.iterate(n)(m => m / m.gcd(radix)).dropWhile(_.gcd(radix) != 1).next()
+
   /** The number of digits before the point of `whole`, at most. */
   def length: Int = Iterator.iterate(BigInt(1))(_ * radix).indexWhere(_ >= whole)
 
@@ -60,12 +63,18 @@ final private class Exactness(s: TyperState, g: RangeGoal)(using ctx: Context):
 
   private val reads = Iterator.from(1)
 
-  private def read(t: Tree, scope: Scope, of: Numbers): Option[Exact] =
-    Option.when(reads.next() <= most)(s.types.expanded(t).getOrElse(t)).flatMap {
-      case Trees.IntLit(v, _)      => of.nearest(BigDecimal(v)).flatMap(value(_, of))
-      case Trees.FloatLit(v, _)    => of.nearest(v).flatMap(value(_, of))
-      case Trees.Ascribed(a, _, _) => read(a, scope, of)
-      case Trees.Ident(n, _)       => scope.get(n).flatMap(s.lets.get).flatMap((init, at) => read(init, at, of))
+  /** What `t` is, or the `let` that it names, and the scope of that. */
+  private def named(t: Tree, scope: Scope): (Tree, Scope) = s.types.expanded(t).getOrElse(t) match
+    case Trees.Ascribed(a, _, _) => named(a, scope)
+    case i: Trees.Ident          => scope.get(i.name).flatMap(s.lets.get).fold((i, scope))(named(_, _))
+    case other                   => (other, scope)
+
+  private def read(t: Tree, in: Scope, of: Numbers): Option[Exact] =
+    val (tree, scope) = named(t, in)
+    tree match
+      case _ if reads.next() > most                     => None
+      case Trees.IntLit(v, _)                           => of.nearest(BigDecimal(v)).flatMap(value(_, of))
+      case Trees.FloatLit(v, _)                         => of.nearest(v).flatMap(value(_, of))
       case Trees.UnaryOp(Trees.UnaryOperator.Neg, a, _) =>
         read(a, scope, of).map(x => x.copy(digits = times(x.digits, -1)))
       case Trees.BinOp(op, a, b, _) =>
@@ -83,9 +92,13 @@ final private class Exactness(s: TyperState, g: RangeGoal)(using ctx: Context):
               tens <- Option.when(k.abs <= of.places)(BigDecimal(1, -k.toInt)).flatMap(value(_, of))
               y <- result(Trees.BinOperator.Mul, x, tens, of)
             yield y
+          case (Some("roundTo"), Trees.MethodCall(a, _, _, _), List(p)) =>
+            read(a, scope, of).zip(g.term(p, scope).map(folded)).flatMap(rounded(_, _, of))
+          case (Some("parse"), _, List(a)) =>
+            Some(named(a, scope)._1).collect { case Trees.StringLit(v, _) => v }
+              .flatMap(v => scala.util.Try(BigDecimal(v)).toOption).flatMap(value(_, of))
           case _ => Ranges.operator(s, c).flatMap(read(_, scope, of))
       case _ => None
-    }
 
   private def typeOf(t: Tree): Type = s.typeOf(t).getOrElse(Type.NeverType)
 
@@ -93,25 +106,48 @@ final private class Exactness(s: TyperState, g: RangeGoal)(using ctx: Context):
   private def integer(n: Tree, scope: Scope, of: Numbers): Option[Exact] =
     g.term(n, scope).flatMap(v => fitting(Exact(folded(v), 0, Nil), of))
 
-  /** `v`, if it is one of the numbers `of`; its digits are no multiple of the radix. */
+  /** `v`, if it is one of the numbers `of`. */
   private def value(v: BigDecimal, of: Numbers): Option[Exact] =
     Option.when(v.scale.abs <= of.places)(v.bigDecimal).flatMap { d =>
       val (up, down) = (BigInt(d.unscaledValue) * BigInt(10).pow(-d.scale max 0), BigInt(10).pow(d.scale max 0))
       val common = up.gcd(down)
-      of.over(down / common).flatMap { (by, k) =>
-        val (digits, more) = Iterator.iterate((up / common * by, 0))((n, i) => (n / of.radix, i + 1))
-          .dropWhile((n, _) => n != 0 && n % of.radix == 0).next()
-        fitting(Exact(Term.Const(digits), more - k, Nil), of)
-      }
+      of.over(down / common).flatMap((by, k) => fitting(Exact(Term.Const(up / common * by), -k, Nil), of))
     }
 
-  /** `x`, if it is one of the numbers `of`, by the types of its variables, else under the condition that it is. */
-  private def fitting(x: Exact, of: Numbers): Option[Exact] =
+  /** `x`, if it is one of the numbers `of`, by the types of its variables, else under the condition that it is. Constant
+    * digits are made no multiple of the radix.
+    */
+  private def fitting(y: Exact, of: Numbers): Option[Exact] =
+    val x = y.digits match
+      case Term.Const(n) =>
+        val (digits, more) = Iterator.iterate((n, 0))((n, i) => (n / of.radix, i + 1))
+          .dropWhile((n, _) => n != 0 && n % of.radix == 0).next()
+        y.copy(Term.Const(digits), y.power + more)
+      case _ => y
     Option.when(x.power.abs <= of.places)(times(x.digits, of.radix.pow(x.power max 0))).flatMap {
       case d if greatest(d).exists(_ <= of.whole) => Some(x)
-      case _: Term.Const                          => None
-      case d                                      => Some(x.copy(where = within(d, of.whole) :: x.where))
+      case d                                      => under(x, within(d, of.whole))
     }
+
+  /** `x` under the condition `f` too; none where that is false. */
+  private def under(x: Exact, f: Formula): Option[Exact] =
+    Obligation.evalFormula(f, Map.empty).fold(Some(x.copy(where = f :: x.where)))(Option.when(_)(x))
+
+  /** `x` under the condition that `n` divides its digits. */
+  private def divisible(x: Exact, n: BigInt): Option[Exact] =
+    if n == 1 then Some(x)
+    else under(x, Formula.Cmp(CmpOp.Eq, folded(Term.Mod(x.digits, Term.Const(n))), RangeGoal.zeroC))
+
+  /** `x`, where it has no more than `places` places in base 10: ten is the radix, or the radix times a number that has no
+    * factor of it.
+    */
+  private def rounded(x: Exact, places: Term, of: Numbers): Option[Exact] =
+    val more = -x.power max 0
+    places match
+      case _ if more == 0                            => Some(x)
+      case _ if BigInt(10).gcd(of.radix) != of.radix => None
+      case Term.Const(p)                             => divisible(x, of.radix.pow((more - p max 0).toInt))
+      case p                                         => under(x, Formula.Cmp(CmpOp.Ge, p, Term.Const(more)))
 
   /** A number that `t` is not above and its opposite not below, by the types of its variables. */
   private def greatest(t: Term): Option[BigInt] =
@@ -121,6 +157,7 @@ final private class Exactness(s: TyperState, g: RangeGoal)(using ctx: Context):
       case Term.Var(n)              => g.vars.get(n).map(v => v.hi max -v.lo)
       case _: (Term.Add | Term.Sub) => both.map(_ + _)
       case _: Term.Mul              => both.map(_ * _)
+      case Term.Div(a, _)           => greatest(a)
       case _                        => None
 
   /** The exact result of `op` on two of the numbers `of`, where it is one of them. */
@@ -134,7 +171,13 @@ final private class Exactness(s: TyperState, g: RangeGoal)(using ctx: Context):
       case (Sub, _)                       => made(Term.Sub(at(x), at(y)), last)
       case (Mul, _)                       => made(Term.Mul(x.digits, y.digits), x.power + y.power)
       case (Div, Term.Const(n)) if n != 0 =>
-        of.over(n.abs).flatMap((by, k) => made(times(x.digits, by * n.signum), x.power - y.power - k))
+        val rest = of.apart(n.abs)
+        for
+          (by, k) <- of.over(n.abs / rest)
+          whole <- divisible(x.copy(where = x.where ++ y.where), rest)
+          part = if rest == 1 then x.digits else folded(Term.Div(x.digits, Term.Const(rest)))
+          z <- fitting(Exact(times(part, by * n.signum), x.power - y.power - k, whole.where), of)
+        yield z
       case _ => None
 
   /** Whether `t`, with an operand that the prover does not read, is exact: a product or a quotient of a float with a
@@ -188,12 +231,13 @@ object Exactness:
     */
   private val most = 64
 
-  /** `s` without the `Rounding` of `t`, an operation or the call of a member of the prelude on type `on`, where the
-    * prover shows that its result is exact; else with what its callers are to show, where integers decide it.
+  /** `s` without the arithmetic effects of `t`, an operation or the call of a member of the prelude on type `on`, where
+    * the prover shows that its result is exact, since a type has no infinity for a number that it has; else with what its
+    * callers are to show, where integers decide it.
     */
   def shown(s: TyperState, t: Tree, on: Option[Type])(using ctx: Context): TyperState =
-    val performed = s.symbols.prelude.get(rounding)
-      .filter(r => !ctx.erased && s.row.exists((e, at) => at == t.span && e.sym == r))
+    lazy val here = s.row.collect { case (e, at) if at == t.span => e.sym }.toSet
+    val performed = if ctx.erased then Nil else EffectTables.arithmetic.flatMap(s.symbols.prelude.get).filter(here)
     def result = on.orElse(t match
       case c: Trees.StaticCall => s.staticSelf(c)
       case m: Trees.MethodCall => s.memberOf(m).flatMap {
@@ -201,15 +245,15 @@ object Exactness:
           case _                      => s.typeOf(m.receiver)
         }
       case _ => None)
-    performed.flatMap(r => result.flatMap(Numbers.of(s, _)).map(r -> _)).fold(s) { (r, of) =>
+    Option.when(performed.nonEmpty)(result).flatten.flatMap(Numbers.of(s, _)).fold(s) { of =>
       val g = RangeGoal(s, ctx, t.span)
       val goals = Exactness(s, g)
-      def done = Ranges.dropped(s, t.span, List(rounding))
+      def done = Ranges.dropped(s, t.span, EffectTables.arithmetic)
       goals.read(t, ctx.local, of).map(_.where.distinct).fold(if goals.keeps(t, of) then done else s) { conditions =>
         g.assumeFacts()
         conditions.flatMap(g.left(_, rounding)) match
           case Nil  => done
-          case left => EffectTables.enter(s, t.span, r, left)
+          case left => performed.foldLeft(s)(EffectTables.enter(_, t.span, _, left))
       }
     }
 

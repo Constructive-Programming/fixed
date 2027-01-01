@@ -146,7 +146,15 @@ fn doubled(x: f64) -> f64 with Rounding =
 ```
 
 `x * 2.0` performs nothing there, as the condition bounds `x`. Without one it
-performs `Rounding`, because twice a very large `f64` is an infinity.
+performs `Rounding`, because twice a very large `f64` is an infinity. A division
+by 3 is exact where the code says that 3 divides the number:
+
+```fixed
+fn third(n: u32) -> f64 = if n % 3 == 0: n.toF64() / 3.0 else: 0.0
+```
+
+What is exact cannot overflow, so `Decimal64` arithmetic on such values performs
+no `Overflow` either.
 
 ## Handlers that resume
 
