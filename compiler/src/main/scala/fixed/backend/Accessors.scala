@@ -32,6 +32,9 @@ private[backend] trait Accessors:
   private val openWitnesses = mutable.LinkedHashMap.empty[(SymbolId, List[Type]), Var]
   private val openNamed = mutable.HashMap.empty[String, (SymbolId, List[Type])]
 
+  /** The type that each of them is the witness of. */
+  private[backend] val openTypes = mutable.HashMap.empty[String, Type]
+
   /** The functions [[opened]] has made, which it leaves as they are. */
   private val done = java.util.Collections.newSetFromMap[Fn](java.util.IdentityHashMap())
 
@@ -42,6 +45,7 @@ private[backend] trait Accessors:
       key, {
         val w: Var = Var(s"w.of.${openWitnesses.size + 1}", CType.Witness)
         openNamed(w.name) = key
+        openTypes(w.name) = t
         w
       }
     )

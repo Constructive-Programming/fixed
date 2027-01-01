@@ -3,8 +3,7 @@ package fixed.backend
 /** The calls of closures in packages, which the application link writes (`spec/compilation_model.md` Rule CM8.8.a): a
   * package does not know the closures its callers make. Its IR has a symbol for the tag of each closure it builds
   * ([[tag]]) and for the function that calls a closure of given kinds ([[call]]), and lists its closures ([[line]]).
-  * The link numbers the closures of all packages and writes each function, in every module that calls it, so that
-  * `clang` may inline it. Inside a program the compiler does the same before it infers demands ([[Dispatch]]).
+  * The link numbers the closures of all packages and writes each function. Inside a program the compiler does the same before it infers demands ([[Dispatch]]).
   */
 object ClosureLink:
 
@@ -57,9 +56,22 @@ object ClosureLink:
   private val tagSymbols = "@\"fx\\.tag\\.[^\"]*\" = external global i8\n".r
   private val called = "declare i64 @\"fx\\.fn\\.(own|code)\\.([^\"]*)\"\\([^)]*\\)\n?".r
 
-  /** The modules `irs` of an application with the tags of their closures and the functions that call them. */
+  /** The modules `irs` of an application with the tags of their closures, and a module of the functions that call them, or
+    * nothing where none is called. The application comes first and takes the last tags, so that a closure more in it
+    * leaves the other modules as they were ([[ThinLink]]).
+    */
+  def units(irs: List[String]): Either[String, (List[String], String)] =
+    numbered(irs).map((closures, modules) => (modules, calls(irs, closures, "")))
+
+  /** The modules of [[units]] with the functions in the first, for a link that makes one module of all. */
   def apply(irs: List[String]): Either[String, List[String]] =
-    val closures = irs.flatMap(listed)
+    numbered(irs).map { (closures, modules) =>
+      modules.take(1).map(m => called.replaceAllIn(m, "") + calls(irs, closures, m)) ++ modules.drop(1)
+    }
+
+  /** The closures of `irs` by tag, and `irs` with the tags. */
+  private def numbered(irs: List[String]): Either[String, (List[Closure], List[String])] =
+    val closures = irs.reverse.flatMap(listed)
     val tags = closures.map(_.id).zipWithIndex.toMap
     if irs.exists(_.contains("%fx.code = type")) then
       Left("a package was compiled by an older compiler, whose closures hold code pointers: compile it again")
@@ -67,25 +79,30 @@ object ClosureLink:
       Left("some packages were compiled with `--no-flat-values` and some without: compile all of them alike")
     else if closures.sizeIs >= 0x10000 then Left(s"the application has ${closures.size} closures; a tag has 16 bits")
     else
-      val shown = irs.exists(_.contains("@fx_diag_closure("))
-      Right(irs.zipWithIndex.map { (ir, i) =>
-        val here = listed(ir).map(_.id).toSet
-        val calls = called.findAllMatchIn(ir).toList.map { m =>
-          val (own, kinds) = (m.group(1) == "own", m.group(2))
-          (own, kinds, closures.filter(c => agree(c.kinds, kinds.split('.').toList)).map(_.id))
-        }
-        val foreign =
-          calls.flatMap((own, kinds, ids) => ids.filterNot(here).map(id => code(id, own) -> kinds)).distinctBy(_._1)
-            .map((c, kinds) => s"declare i64 $c(${("ptr" :: slots(kinds).map(_ => "i64")).mkString(", ")})\n")
-        val functions = calls.map((own, kinds, ids) => function(kinds, own, ids.map(id => id -> tags(id))))
-        val numbered = tagged.replaceAllIn(
-          called.replaceAllIn(tagSymbols.replaceAllIn(ir, ""), ""),
+      Right(closures -> irs.map(ir =>
+        tagged.replaceAllIn(
+          tagSymbols.replaceAllIn(ir, ""),
           m => signed(tags(m.group(1)), m.group(2).toInt).toString
         )
-        val stop = "declare void @fx_unreachable()\n"
-        numbered + "\n" + foreign.mkString + (if functions.isEmpty || ir.contains(stop.trim) then "" else stop) +
-          functions.mkString + (if shown && i == 0 then names(closures) else "")
-      })
+      ))
+
+  /** The functions that `irs` call, to put into `module`. */
+  private def calls(irs: List[String], closures: List[Closure], module: String): String =
+    val here = listed(module).map(_.id).toSet
+    val wanted = irs.flatMap(called.findAllMatchIn(_).map(m => (m.group(1) == "own", m.group(2)))).distinct.sorted.map {
+      (own, kinds) =>
+        val ids =
+          closures.zipWithIndex.filter((c, _) => agree(c.kinds, kinds.split('.').toList)).map((c, t) => c.id -> t)
+        (own, kinds, ids)
+    }
+    val foreign = wanted.flatMap((own, kinds, ids) => ids.map(_._1).filterNot(here).map(id => code(id, own) -> kinds))
+      .distinctBy(_._1)
+      .map((c, kinds) => s"declare i64 $c(${("ptr" :: slots(kinds).map(_ => "i64")).mkString(", ")})\n")
+    val stop = "declare void @fx_unreachable()\n"
+    "\n" + foreign.mkString +
+      (if wanted.isEmpty || module.contains(stop.trim) then "" else stop) +
+      wanted.map((own, kinds, ids) => function(kinds, own, ids)).mkString +
+      (if irs.exists(_.contains("@fx_diag_closure(")) then names(closures) else "")
 
   private def signed(tag: Int, bits: Int): Int = if bits == 16 then tag.toShort.toInt else tag
 
@@ -107,7 +124,7 @@ object ClosureLink:
       s"i16 ${signed(tag, 16)}, label %c$tag" ->
         s"c$tag:\n  %r$tag = tail call i64 ${code(id, own)}($passed)\n  ret i64 %r$tag\n"
     }.unzip
-    s"define linkonce_odr hidden i64 ${call(kinds, own)}($passed) {\n" +
+    s"define hidden i64 ${call(kinds, own)}($passed) {\n" +
       "  %p = getelementptr inbounds i8, ptr %f, i64 8\n  %t = load i16, ptr %p\n" +
       s"  switch i16 %t, label %none [ ${cases.mkString(" ")} ]\n${blocks.mkString}" +
       "none:\n  call void @fx_unreachable()\n  unreachable\n}\n"

@@ -2,11 +2,13 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.79
+**Status:** Draft v0.5.80
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.39.
 **Last revised:** 2027-01-01
 
-**Changes from v0.5.78.** §5.7 (user's requests of 2027-01-01): a literal with a point or an exponent (`1e3` too) at a data type or a type parameter calls a member of `std.prelude.FromDecimal` (`spec/stdlib.md` §4.9), with any number of digits, and is `T010` at a type that does not satisfy it. Before, it was accepted and refused by the backend (`B005`) at every instance but `f32` and `f64`. The type of a literal is one that satisfies `FromInteger`, no longer `Numeric`, so `BigDecimal` and a type parameter bounded by `Decimal` have literals, `-0` among them; an arithmetic operator still needs `Numeric`. `T023` for a literal beyond the range of `f32` or `f64` and for an exponent of more than nine digits.
+**Changes from v0.5.79.** §5.7 (user's requests of 2027-01-01): a literal with a point or an exponent (`1e3` too) at a data type or a type parameter calls a member of `std.prelude.FromDecimal` (`spec/stdlib.md` §4.9), with any number of digits, and is `T010` at a type that does not satisfy it. Before, it was accepted and refused by the backend (`B005`) at every instance but `f32` and `f64`. The type of a literal is one that satisfies `FromInteger`, no longer `Numeric`, so `BigDecimal` and a type parameter bounded by `Decimal` have literals, `-0` among them; an arithmetic operator still needs `Numeric`. `T023` for a literal beyond the range of `f32` or `f64` and for an exponent of more than nine digits.
+
+**Changes from v0.5.78.** Rule 7.7.d, item 7: codata fuses across packages in a release link.
 
 **Changes from v0.5.77.** Rule 5.8: a value known by a bound gives another bound the arguments that its own writes, through an alias and through `extends`. Before, as built, only a bound that names the same capability was compared, so `first(cells)` with `first(a: C is DenseIndexed of (A, u64)) -> A` and `cells: is RandomAccess of (Cell, u64)` typed as a `u64` where one was expected. A capability without an `of` clause has the `Part` of the one that extends it there; before, `total(Optional.some(9))` with `total(c: C is Folding of u64)` was `B005`.
 
@@ -1911,9 +1913,9 @@ rec fn total(s: Stream of (E, u64), acc: u64) -> u64 with E + Diverge =
 4. The clauses of a handler around a loop that fusion made are parameters of the loop, not looked up for each element, where the loop has one call and nothing it reaches reads another handler (`spec/effects.md` Rule E7.8).
 5. The copies have bounds, so compilation ends. A bound that is met leaves ordinary code with the same result.
 6. `--explain-memory` lists each value that is built and why, under `unfused` (`spec/memory_management.md` §19).
-7. The bodies of an imported package are not known: a stage of a package is a closure for its importer.
+7. The compile of a package does not know the bodies of an imported one: there, a stage of that package is a closure. A release link knows them where the packages ship what it needs, and fuses the whole program (`spec/compilation_model.md` Rule CM8.7); a `--dev` link does not.
 
-*As built:* `typer/Codata.scala` (Rules 7.7.b and 7.7.c), `backend/CodataFusion.scala` (Rule 7.7.d, with its bounds), `backend/DirectEvidence.scala` (item 4). `backend/LoopHints.scala` gives a fused loop one jump back and keeps LLVM from making vectors of a loop that only looks for the next element; neither changes what a program does. `--no-fusion` turns the pass off. Results at `docs/baselines/streams-2026-12-31.md`, decision at `docs/decisions/P14-codata.md`.
+*As built:* `typer/Codata.scala` (Rules 7.7.b and 7.7.c), `backend/CodataFusion.scala` (Rule 7.7.d, with its bounds), `backend/DirectEvidence.scala` (item 4), `backend/Early.scala` and `backend/Instances.scala` (item 7). `backend/LoopHints.scala` gives a fused loop one jump back and keeps LLVM from making vectors of a loop that only looks for the next element; neither changes what a program does. `--no-fusion` turns the pass off. Results at `docs/baselines/streams-2026-12-31.md`, decision at `docs/decisions/P14-codata.md`.
 
 ## 8. `satisfies`
 

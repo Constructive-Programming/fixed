@@ -1,22 +1,14 @@
 package fixed.packages
 
-import java.io.ByteArrayOutputStream
-import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
 
-import fixed.backend.{Backend, Native, Relink}
-import fixed.cli.{Commands, CommonOptions, LinkCli, ShipConfig}
+import fixed.backend.{Backend, Early}
 
-/** Which programs of several packages a release link compiles again from the Core that the packages ship, so that frame
-  * cells can borrow across them (`spec/compilation_model.md` Rules CM7.3, CM8.7), and that every other one is linked from
-  * the packages' LLVM IR as before.
+/** Programs without codata that a release link compiles as one from the Core that the packages ship, so that frame cells
+  * can borrow across them (`spec/compilation_model.md` Rules CM7.3, CM8.7), and which it links from the packages' LLVM IR
+  * instead. [[FusedLinkSuite]] has those with codata.
   */
-class RelinkSuite extends fixed.SlowTests:
-
-  private val dir = FunFixture[Path](
-    _ => Files.createTempDirectory("fixed-relink"),
-    d => Files.walk(d).sorted(java.util.Comparator.reverseOrder()).forEach(Files.delete(_))
-  )
+class RelinkSuite extends fixed.SlowTests, LinkedPackages:
 
   private val two = "pub data Two:\n    End\n    More(v: String, k: u64, next: Two)\n\n" +
     "rec fn sum(t: Two) -> u64 =\n    match t:\n        Two.End => 0\n" +
@@ -35,50 +27,6 @@ class RelinkSuite extends fixed.SlowTests:
 
   private val printed = "1200\n"
 
-  private def quiet(f: => Int): (Int, String) =
-    val err = ByteArrayOutputStream()
-    (Console.withOut(ByteArrayOutputStream())(Console.withErr(err)(f)), err.toString(UTF_8))
-
-  private def compile(at: Path, name: String, source: String, deps: List[String] = Nil, flags: List[String] = Nil)(
-      ships: Boolean = true
-  ): Unit =
-    val src = Files.createDirectories(at.resolve(s"$name-src"))
-    val of = deps.map(d => s"\"$d\":\"${at.resolve(d)}\"").mkString("{", ",", "}")
-    val _ = Files.writeString(src.resolve("src.fixed"), source)
-    val _ = Files.writeString(
-      src.resolve("fixed.json"),
-      s"""{"format":"fixed-package-manifest","version":1,"name":"$name","versionLabel":"0.1.0",""" +
-        s""""sources":["src.fixed"],"dependencies":$of,"ship-bodies":$ships}"""
-    )
-    val args = List("compile", src.toString, "-o", at.resolve(name).toString) ++ flags
-    val (code, errors) = quiet(Commands.run(args.toArray))
-    assertEquals(code, 0, errors)
-
-  private def link(at: Path, packages: List[String], flags: String*): (Int, String) =
-    val args = "link" :: packages.map(at.resolve(_).toString) ++
-      List("-o", at.resolve("exe").toString, "--lock", at.resolve("lock").toString) ++ flags
-    quiet(LinkCli.run(args, CommonOptions(), ShipConfig(stats = true)))
-
-  /** What the linked program prints, and its counters. */
-  private def ran(at: Path, packages: List[String], flags: String*): (String, Map[String, Long]) =
-    val (code, errors) = link(at, packages, flags*)
-    assertEquals(code, 0, errors)
-    ran(at.resolve("exe"))
-
-  private def ran(exe: Path): (String, Map[String, Long]) =
-    val (status, out, err) = Native.run(exe)
-    assertEquals(status, 0, err)
-    val counts = Native.counters(err)
-    assertEquals(counts("allocs"), counts("frees"), err)
-    assertEquals(counts("frame_allocs"), counts("frame_frees"), err)
-    (out, counts)
-
-  private def body(at: Path, pkg: String): BodyTier =
-    PackageCodec.readPackage(at.resolve(pkg)).fold(e => fail(e.message), _.body.get)
-
-  private def part(b: BodyTier): Relink.Part =
-    Relink.Part(b.pkg, b.bodies.map(f => f.symbol -> f.fn), b.link.get.origins)
-
   dir.test("Rule CM8.7: a cell of a library's function borrows its caller's text in a release link, not with `--dev`"):
     at =>
       compile(at, "lib", lib)()
@@ -87,20 +35,6 @@ class RelinkSuite extends fixed.SlowTests:
       assertEquals((out, counts("dups"), counts("frame_allocs")), (printed, 0L, 200L))
       val (dev, before) = ran(at, List("app", "lib"), "--dev")
       assertEquals((dev, before("dups"), before("frame_allocs")), (printed, 200L, 0L))
-
-      /** What the borrowing alone gives: the same program with none. */
-      val parts = List("app", "lib").map(p => part(body(at, p)))
-      val ir = Backend.relinked(parts, internal = true, loans = false).get
-      val exe = Backend.ship(ir, at.resolve("owning"), checks = true, stats = true).fold(d => fail(d.message), identity)
-      val (owning, held) = ran(exe)
-      assertEquals((owning, held("dups"), held("frame_allocs")), (printed, 200L, 0L))
-      val checked = Backend.relinked(parts, internal = true).get
-      val (again, _) =
-        ran(Backend.ship(checked, at.resolve("checked"), checks = true, stats = true).fold(
-          d => fail(d.message),
-          identity
-        ))
-      assertEquals(again, printed)
 
   dir.test("Rule CM8.7: a chain of packages is one program"): at =>
     compile(at, "lib", lib)()
@@ -113,6 +47,39 @@ class RelinkSuite extends fixed.SlowTests:
     compile(at, "app", app.replace("lib.{once}", "mid.{twice}").replace("once(", "twice("), List("lib", "mid"))()
     val (out, counts) = ran(at, List("app", "mid", "lib"))
     assertEquals((out, counts("dups"), counts("frame_allocs")), ("2400\n", 0L, 400L))
+
+  dir.test("Rule CM7.1: a type of a third package in a signature is that type, not a type parameter"): at =>
+    val main = "use lib.{Two, sum}\nuse mid.{more}\nuse std.io.Console\n\n" +
+      "fn main() -> () with Console = Console.printLine(sum(more(more(Two.End))).show())\n"
+    compile(at, "lib", lib.replace("rec fn sum", "pub rec fn sum"))()
+    compile(at, "mid", "use lib.{Two}\n\npub fn more(t: Two) -> Two = Two.More(\"a\", 1, t)\n", List("lib"))()
+    compile(at, "app", main, List("lib", "mid"))()
+    List(Nil, List("--dev")).foreach(flags => assertEquals(ran(at, List("app", "mid", "lib"), flags*)._1, "6\n"))
+
+  dir.test("Rule CM7.1: a declaration that names a type of a package that the importer does not list is an error"):
+    at =>
+      compile(at, "lib", lib.replace("rec fn sum", "pub rec fn sum"))()
+      val mid = "use lib.{Two, sum}\n\npub fn none() -> Two = Two.End\n\npub fn counted(t: Two) -> u64 = sum(t)\n\n" +
+        "pub data Held:\n    Held(t: Two)\n\npub fn held() -> Held = Held.Held(Two.End)\n\npub fn one() -> u64 = 1\n"
+      compile(at, "mid", mid, List("lib"))()
+      def app(of: String, e: String) =
+        s"use mid.{$of}\nuse std.io.Console\n\nfn main() -> () with Console = Console.printLine(($e).show())\n"
+      List(app("none, counted", "counted(none())"), app("held", "match held():\n        _ => 1")).foreach { source =>
+        val (code, errors) = compiled(at, "app", source, List("mid"))
+        assert(code == 2 && errors.contains("`Two` of package `lib`"), s"$code $errors")
+      }
+      compile(at, "app", app("one", "one()"), List("mid"))()
+      assertEquals(ran(at, List("app", "mid", "lib"))._1, "1\n")
+
+  dir.test("Rule CM7.1: so is a capability that a type has of such a type"): at =>
+    compile(at, "low", "pub data Tag:\n    Tag(n: u64)\n")()
+    val mid = "use low.{Tag}\n\npub cap Marks of T:\n    fn mark -> T\n\n" +
+      "pub u64 satisfies Marks of Tag:\n    fn mark -> Tag = Tag.Tag(self)\n"
+    compile(at, "mid", mid, List("low"))()
+    val app = "use mid.{Marks}\n\nfn main() -> () = ()\n"
+    val (code, errors) = compiled(at, "app", app, List("mid"))
+    assert(code == 2 && errors.contains("`Tag` of package `low`"), s"$code $errors")
+    compile(at, "app", app, List("mid", "low"))()
 
   dir.test("Rule CM8.7: a closure that a copy of its caller does without is no hindrance"): at =>
     compile(at, "lib", lib)()
@@ -145,24 +112,19 @@ class RelinkSuite extends fixed.SlowTests:
       assertEquals(counts("allocs"), before("allocs") - 200)
       assert(counts("reuse_excl") >= before("reuse_excl"), "the callers are in sight now")
 
+  private def built(at: Path, lib: String, app: String, flags: List[String] = Nil): Unit =
+    compile(at, "lib", lib, flags = flags)()
+    compile(at, "app", app, List("lib"))()
+
   /** Each program prints what it did, and the library's cells own what they hold. */
-  private def asBefore(
-      why: String,
-      lib: String = lib,
-      app: String = app,
-      out: String = printed,
-      flags: List[String] = Nil
-  )(
-      change: Path => Unit = _ => ()
-  ): Unit =
-    dir.test(s"Rule CM8.7: linked from LLVM IR as before: $why"): at =>
-      compile(at, "lib", lib, flags = flags)()
-      compile(at, "app", app, List("lib"))()
+  private def asBefore(why: String, lib: String = lib, flags: List[String] = Nil)(change: Path => Unit =
+    _ => ()): Unit =
+    dir.test(s"Rule CM8.7: linked from LLVM IR: $why"): at =>
+      built(at, lib, app, flags)
       change(at)
       val (got, counts) = ran(at, List("app", "lib"))
-      assertEquals(got, out)
       val (same, before) = ran(at, List("app", "lib"), "--dev")
-      assertEquals(same, out)
+      assertEquals((got, same), (printed, printed))
       assertEquals(counts.removedAll(times), before.removedAll(times))
 
   private val times = List("peak_rss_kb", "wall_ns")
@@ -170,52 +132,76 @@ class RelinkSuite extends fixed.SlowTests:
   asBefore("a package ships no bodies")(at => compile(at, "lib", lib)(ships = false))
   asBefore("a body tier of version 1"): at =>
     val p = PackageCodec.readPackage(at.resolve("lib")).fold(e => fail(e.message), identity)
-    val _ = PackageCodec.writePackage(at.resolve("lib"), p.copy(body = p.body.map(_.copy(link = None))))
+    val _ = PackageCodec.writePackage(at.resolve("lib"), p.copy(body = p.body.map(_.copy(fuse = None))))
     assert(Files.readString(at.resolve("lib/body.json")).contains("\"version\":1"))
-  asBefore("the LLVM IR is not the one the bodies were shipped with"): at =>
+  asBefore("a body tier of version 2, which an older compiler wrote"): at =>
+    val file = at.resolve("lib/body.json")
+    val _ = Files.writeString(file, Files.readString(file).replace("\"version\":3", "\"version\":2"))
+  asBefore("the LLVM IR is not the one the Core was shipped with"): at =>
     val ll = at.resolve("lib/package.ll")
     val _ = Files.writeString(ll, Files.readString(ll) + "; changed\n")
   asBefore("the body tier is missing")(at => Files.delete(at.resolve("lib/body.json")))
   asBefore("a package built in another mode", flags = List("--no-frames"))()
-  asBefore("a private `fip fn`", lib + "\nfip fn same(x: u64) -> u64 = x\n\npub fn one() -> u64 = same(1)\n")()
+  asBefore("lanes", two + once("let (a, b) = par (sum(t), sum(t))\n    a.wrappingAdd(b)"))()
   asBefore(
+    "the program runs a `fip fn`",
+    two + "fip fn same(x: u64) -> u64 = x\n\n" + once("same(sum(t).wrappingAdd(sum(t)))")
+  )()
+
+  /** Each program prints what it did, and no cell of the library owns a text: it borrows that of its caller. */
+  private def asOne(
+      what: String,
+      lib: String = lib,
+      app: String = app,
+      out: String = printed,
+      cells: Long = 200
+  ): Unit =
+    dir.test(s"Rule CM8.7: one program: $what"): at =>
+      built(at, lib, app)
+      val (got, counts) = ran(at, List("app", "lib"))
+      assertEquals((got, ran(at, List("app", "lib"), "--dev")._1), (out, out))
+      assertEquals((counts("dups"), counts("frame_allocs")), (0L, cells))
+
+  asOne(
+    "a `fip fn` that it does not run",
+    lib + "\nfip fn same(x: u64) -> u64 = x\n\npub fn one() -> u64 = same(1)\n"
+  )
+  asOne(
     "a closure that is chosen as the program runs",
-    lib,
-    app.replace("fn main", "data Job:\n    Job(run: u64 -> u64)\n\nfn main").replace(
+    app = app.replace("fn main", "data Job:\n    Job(run: u64 -> u64)\n\nfn main").replace(
       "Console.printLine(go(100, \"a\".concat(3.show()), 0).show())",
       "\n    let s = \"a\".concat(3.show())\n" +
         "    let j = if s == \"b\": Job.Job((x) -> x) else: Job.Job((x) -> go(x, s, 0))\n" +
         "    Console.printLine(match j:\n        Job.Job(f) => f(100).show())"
     )
-  )(at => assertEquals(body(at, "app").link, None))
-  asBefore(
-    "no cell would borrow",
+  )
+  asOne(
+    "no cell that borrows",
     two + "pub fn once(s: String, i: u64) -> u64 = if s == \"\": i else: i % 3\n",
-    out = "100\n"
-  )()
-  asBefore(
-    "lanes",
-    two + once("let (a, b) = par (sum(t), sum(t))\n    a.wrappingAdd(b)")
-  )()
-
-  asBefore(
+    out = "100\n",
+    cells = 0
+  )
+  asOne(
     "a function that may not end",
     lib + "\npub rec fn forever(n: u64) -> u64 with Diverge = forever(n.wrappingAdd(1))\n"
-  )()
-
-  asBefore(
+  )
+  asOne(
     "a clone that owns a whole list",
     lib + "\nrec fn bump(t: Two) -> Two =\n    match t:\n        Two.End => Two.End\n" +
       "        Two.More(v, k, n) => Two.More(v, k.wrappingAdd(1), bump(n))\n\n" +
       "pub fn three(s: String) -> u64 = sum(bump(bump(Two.More(s, 1, Two.More(s, 2, Two.End)))))\n"
-  )(at => assertEquals(body(at, "lib").link, None))
+  )
 
   dir.test("Rule MM17.1: lanes fill the arrays of such a program where they did before"): at =>
     compile(at, "lib", lib)()
     compile(at, "app", app, List("lib"))()
     val sites = (ir: String) => ir.linesIterator.count(_.contains("call ptr @fx_lanes("))
     val before = List("app", "lib").map(p => sites(Files.readString(at.resolve(s"$p/package.ll")))).sum
-    val ir = Backend.relinked(List("app", "lib").map(p => part(body(at, p))), internal = true).get
+    val ir =
+      fixed.driver.PackageCompiler.relinked(
+        List("app", "lib").map(at.resolve),
+        internal = true
+      ).toOption.flatten.get.ir
     assertEquals((before, sites(ir)), (1, 1), "the digits of a number")
 
   dir.test("Rule CM7.3: a link that reads a body tier refuses one that does not fit its package"): at =>
@@ -231,8 +217,10 @@ class RelinkSuite extends fixed.SlowTests:
       assertEquals(link(at, List("app", "lib"), "--dev")._1, 0, why)
     refused("another function", text.replace("\"once\"", "\"ones\""))
     refused("not JSON", text.dropRight(20))
-    refused("a version to come", text.replace("\"version\":2", "\"version\":3"))
-    refused("no link tier", text.replace("\"link\"", "\"lint\""))
+    refused("a version to come", text.replace("\"version\":3", "\"version\":4"))
+    Files.delete(file)
+    val missing = fixed.driver.PackageCompiler.relinked(List("app", "lib").map(at.resolve), internal = true)
+    assertEquals(missing, Left(PackageError.MissingBodyTier(file)))
     val _ = Files.writeString(file, text)
     assertEquals(link(at, List("app", "lib"))._1, 0)
 
@@ -244,17 +232,16 @@ class RelinkSuite extends fixed.SlowTests:
     assert(PackageCodec.readPackage(at.resolve("lib")).left.exists(_.message.contains("does not match its bodyHash")))
 
   dir.test("Rule CM8.7: packages are one program only if it has one `main` and everything that it runs"): at =>
-    compile(at, "lib", lib)()
-    compile(at, "app", app, List("lib"))()
-    val (a, l) = (part(body(at, "app")), part(body(at, "lib")))
-    val fns = Relink(List(a, l)).get.fns.map(_.name)
-    assertEquals(fns.filter(_.startsWith("sum")).sorted, List("sum", "sum:lib"))
-    assertEquals(Relink(List(l, a)).get.fns.map(_.name).toSet, fns.toSet)
-    assertEquals(Relink(List(a)), None, "a package that is not there")
-    assertEquals(Relink(List(l)), None, "no `main`")
-    assertEquals(Relink(List(a, l, a.copy(pkg = "other"))), None, "two of them")
-    assertEquals(
-      Relink(List(a, l.copy(fns = l.fns.filterNot(_._2.name == "sum")))),
-      None,
-      "a function that is not there"
-    )
+    built(at, lib, app)
+    val parts = List("app", "lib").map(p => body(at, p).fuse.get.early)
+    val (a, l) = (parts.head, parts.last)
+    val unit =
+      fixed.driver.CompilationUnit(fixed.source.SourceFile("link", ""), typing = Some(fixed.typer.TyperPhase.prelude))
+    def one(of: Early*) = Backend.fused(of.toList, unit, internal = true)
+    assertEquals(one(a, l).map(_ => ()), Right(()))
+    assertEquals(one(a, l), one(l, a), "in any order")
+    val cut = l.copy(fns = l.fns.filterNot(_.name == "sum"))
+    assert(one(a, cut).left.exists(_.contains("sum")), "a function that is not there")
+    assert(one(a).left.exists(_.contains("once")), "a package that is not there")
+    assertEquals(one(l), Left("there is not one `main`"))
+    assertEquals(one(a, l, a.copy(pkg = "other")), Left("there is not one `main`"), "two of them")

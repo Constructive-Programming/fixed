@@ -107,7 +107,7 @@ fixed compile app -o out/app
 fixed link out/app out/lib -o out/program --explain-selection --format json
 ```
 
-List the application first, followed by its compiled dependencies. The default `fixed.lock` lives in the first input directory or beside a source input. Use `--lock <path>` to override it. Native linking uses Clang. A link without `--dev` compiles the packages again as one program where the bodies they ship allow it and it saves allocations ([Rule CM8.7](spec/compilation_model.md#87-clones-at-link-rule-cm87)); any other program is linked from the `package.ll` files. Combining multiple modules into a single `.ll` file requires `llvm-link`.
+List the application first, followed by its compiled dependencies. The default `fixed.lock` lives in the first input directory or beside a source input. Use `--lock <path>` to override it. Native linking uses Clang. A link without `--dev` compiles the packages again as one program where the Core they ship allows it ([Rule CM8.7](spec/compilation_model.md#87-clones-at-link-rule-cm87)); any other program is linked from the `package.ll` files. On Linux with `ld.lld`, such a link keeps what `clang` made in `link/` inside the application's compiled package, and after an edit makes again only what the edit changes ([Rule CM8.9](spec/compilation_model.md#89-work-that-a-link-uses-again-rule-cm89)); the folder can be deleted at any time. Combining multiple modules into a single `.ll` file requires `llvm-link`.
 
 For a single source, try `fixed ship app.fixed -o app --profile profile.json --objective energy --explain-selection`. The built-in objectives are `cycles` (default), `elapsed-time`, `energy` and `average-power`. Use `--cost-fn <file.json>` for a declarative objective. The [linker tests](compiler/src/test/scala/fixed/linker/LinkerSuite.scala) include a complete example that divides total energy by elapsed time. The v1 profile, objective and lock formats are provisional.
 
@@ -488,6 +488,9 @@ summarises the results.
 Language comparison ([`bench/languages/`](bench/languages/README.md)): nine workloads in Fixed, C, Rust,
 Goose, Blood and Bend. `bench/languages/run.py` checks every result, measures, and writes the tables of the
 benchmarks guide and of the landing page; `--check` tests that the pages agree with the recorded runs.
+
+Packages ([`bench/packages/`](bench/packages/README.md)): seven programs divided into packages. `run.py` compares the
+code that compilers make of them, and `times.py` the time of compiles and links after edits.
 
 Continuous benchmarks (`.github/workflows/benchmarks.yml`): every Monday and on demand
 (`gh workflow run benchmarks.yml`), a GitHub-hosted runner measures Fixed against C, Rust, Bend, Goose

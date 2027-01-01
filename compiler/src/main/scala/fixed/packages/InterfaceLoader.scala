@@ -111,6 +111,38 @@ object InterfaceLoader:
           Right(imports ++ items)
         case other => Right(List(other))
 
+  /** The names that the declarations of `iface` use. */
+  private[packages] def names(iface: InterfaceTier): Set[String] = "(?U)\\w+".r.findAllIn(renderStubs(iface)).toSet
+
+  /** The words of each public declaration, by its name, and of a satisfaction with those of its type and its capability. */
+  private def wordsOf(iface: InterfaceTier): Map[String, Set[String]] =
+    val none = PackageExports(Nil, Nil, Nil, Nil, Nil, Nil)
+    val each = iface.exports.fns.map(f => f.name -> none.copy(fns = List(f))) ++
+      iface.exports.dataTypes.map(d => d.name -> none.copy(dataTypes = List(d))) ++
+      iface.exports.caps.map(c => c.name -> none.copy(caps = List(c))) ++
+      iface.exports.effects.map(e => e.name -> none.copy(effects = List(e))) ++
+      iface.exports.typeAliases.map(a => a.name -> none.copy(typeAliases = List(a))) ++
+      iface.exports.satisfies.flatMap(s => List(s.typeName, s.capName).map(_ -> none.copy(satisfies = List(s))))
+    each.groupMapReduce(_._1)((_, one) => names(iface.copy(exports = one)))(_ ++ _)
+      .withDefaultValue(Set.empty)
+
+  /** An error if the sources `items` import a declaration that names one of a package that `manifest` does not list
+    * (`spec/compilation_model.md` Rule CM7.1): nothing would say what that name is, and it would be a type parameter.
+    */
+  def unlisted(manifest: PackageManifest, deps: List[InterfaceTier], items: List[Tree]): Either[PackageError, Unit] =
+    val used = items.collect { case Trees.UseDecl(path, names, _, _) =>
+      if names.isEmpty then path.init.mkString(".") -> path.takeRight(1) else path.mkString(".") -> names
+    }.groupMapReduce(_._1)(_._2.toSet)(_ ++ _)
+    val needs =
+      for
+        dep <- deps
+        words = wordsOf(dep)
+        reached = fixed.backend.Core.fix(used.getOrElse(dep.name, Set.empty))(s => s ++ s.flatMap(words(_)))
+        (name, module) <- dep.effectImports.toList.sorted
+        if reached(name) && !module.startsWith("std.") && !manifest.dependencies.contains(module)
+      yield s"package `${dep.name}` needs `$name` of package `$module`, which is not among the dependencies"
+    needs.headOption.map(PackageError.InvalidManifest(manifest.manifestPath, _)).toLeft(())
+
   private def renderStubs(iface: InterfaceTier): String =
     val sb = new StringBuilder
     def emit(line: String): Unit = { sb.append(line).append('\n'); () }

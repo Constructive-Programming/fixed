@@ -105,6 +105,11 @@ object TyperPhase:
     */
   private[fixed] lazy val prelude: TyperState = prelude(Stdlib.goals)
 
+  /** The names and types that the prelude declares, with no body typed: what a program needs that is Core already. To type
+    * the bodies is most of what a short run of the compiler does.
+    */
+  private[fixed] lazy val preludeNames: TyperState = TyperState(Namer.bare)
+
   private lazy val preludeCode = Trees.CompilationUnit(Stdlib.prelude, Span.NoSpan)
 
   /** The typed prelude, with the goals that are not `recorded` decided by the prover. */
@@ -357,8 +362,7 @@ object TyperPhase:
 
   /** The prelude's props at the top level and those of `Integral`, typed: no goal of them asks the prover. */
   private[fixed] lazy val preludeProps: Program =
-    val empty = TyperState(Namer.bare)
-    val typed = inPrelude(empty)(s =>
+    val typed = inPrelude(preludeNames)(s =>
       PropTyper.topLevel(preludeLaws.filter(_.name == "Integral").foldLeft(s)(PropTyper.capProps), Stdlib.prelude)
     )
     val tree = Trees.CompilationUnit(Stdlib.prelude, Span.NoSpan)

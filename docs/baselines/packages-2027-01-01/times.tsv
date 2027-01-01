@@ -1,0 +1,2773 @@
+round	program	step	compiler	ms	made
+0	numbers	one unit edited: ship	prefusion	508.10	
+0	numbers	one unit edited: ship	fusion	509.29	
+0	numbers	one unit edited: ship	units	522.59	
+0	numbers	one unit edited: ship --dev	prefusion	416.11	
+0	numbers	one unit edited: ship --dev	fusion	381.61	
+0	numbers	one unit edited: ship --dev	units	387.44	
+0	numbers	lib both edited, package: compile	prefusion	518.03	
+0	numbers	lib both edited, package: compile	fusion	570.46	
+0	numbers	lib both edited, package: compile	units	505.68	
+0	numbers	lib both edited, client: compile	prefusion	251.05	
+0	numbers	lib both edited, client: compile	fusion	300.30	
+0	numbers	lib both edited, client: compile	units	299.72	
+0	numbers	lib both edited: link	prefusion	2600.17	0
+0	numbers	lib both edited: link	fusion	346.02	0
+0	numbers	lib both edited: link	units	306.61	3
+0	numbers	lib nothing edited: link	prefusion	2555.37	0
+0	numbers	lib nothing edited: link	fusion	361.62	0
+0	numbers	lib nothing edited: link	units	222.51	0
+0	numbers	lib client edited: compile	prefusion	270.57	
+0	numbers	lib client edited: compile	fusion	271.59	
+0	numbers	lib client edited: compile	units	271.66	
+0	numbers	lib client edited: link	prefusion	2566.08	0
+0	numbers	lib client edited: link	fusion	365.52	0
+0	numbers	lib client edited: link	units	311.46	3
+0	numbers	lib package edited: compile	prefusion	499.31	
+0	numbers	lib package edited: compile	fusion	608.97	
+0	numbers	lib package edited: compile	units	555.93	
+0	numbers	lib package edited: link	prefusion	2555.98	0
+0	numbers	lib package edited: link	fusion	358.39	0
+0	numbers	lib package edited: link	units	278.45	3
+0	numbers	lib package edit undone: compile	prefusion	510.96	
+0	numbers	lib package edit undone: compile	fusion	560.85	
+0	numbers	lib package edit undone: compile	units	530.71	
+0	numbers	lib package edit undone: link	prefusion	2563.41	0
+0	numbers	lib package edit undone: link	fusion	372.57	0
+0	numbers	lib package edit undone: link	units	246.43	0
+0	numbers	lib public function added: compile	prefusion	556.70	
+0	numbers	lib public function added: compile	fusion	564.47	
+0	numbers	lib public function added: compile	units	538.87	
+0	numbers	lib public function added: link	prefusion	2553.10	0
+0	numbers	lib public function added: link	fusion	386.69	0
+0	numbers	lib public function added: link	units	297.06	3
+0	numbers	lib nothing kept: link	prefusion	2555.51	0
+0	numbers	lib nothing kept: link	fusion	378.47	0
+0	numbers	lib nothing kept: link	units	412.47	5
+0	numbers	lib for development: link	prefusion	216.46	0
+0	numbers	lib for development: link	fusion	228.40	0
+0	numbers	lib for development: link	units	227.84	0
+0	numbers	own both edited, package: compile	prefusion	695.19	
+0	numbers	own both edited, package: compile	fusion	644.93	
+0	numbers	own both edited, package: compile	units	646.02	
+0	numbers	own both edited, client: compile	prefusion	219.16	
+0	numbers	own both edited, client: compile	fusion	233.06	
+0	numbers	own both edited, client: compile	units	223.45	
+0	numbers	own both edited: link	prefusion	2484.75	0
+0	numbers	own both edited: link	fusion	344.05	0
+0	numbers	own both edited: link	units	308.66	4
+0	numbers	own nothing edited: link	prefusion	2498.66	0
+0	numbers	own nothing edited: link	fusion	356.40	0
+0	numbers	own nothing edited: link	units	203.49	0
+0	numbers	own client edited: compile	prefusion	192.88	
+0	numbers	own client edited: compile	fusion	254.28	
+0	numbers	own client edited: compile	units	251.13	
+0	numbers	own client edited: link	prefusion	2492.00	0
+0	numbers	own client edited: link	fusion	330.86	0
+0	numbers	own client edited: link	units	287.65	2
+0	numbers	own package edited: compile	prefusion	621.40	
+0	numbers	own package edited: compile	fusion	643.72	
+0	numbers	own package edited: compile	units	634.57	
+0	numbers	own package edited: link	prefusion	2544.18	0
+0	numbers	own package edited: link	fusion	360.05	0
+0	numbers	own package edited: link	units	288.18	3
+0	numbers	own package edit undone: compile	prefusion	586.75	
+0	numbers	own package edit undone: compile	fusion	672.12	
+0	numbers	own package edit undone: compile	units	680.10	
+0	numbers	own package edit undone: link	prefusion	2473.43	0
+0	numbers	own package edit undone: link	fusion	350.70	0
+0	numbers	own package edit undone: link	units	209.87	0
+0	numbers	own public function added: compile	prefusion	641.65	
+0	numbers	own public function added: compile	fusion	709.38	
+0	numbers	own public function added: compile	units	627.95	
+0	numbers	own public function added: link	prefusion	2525.08	0
+0	numbers	own public function added: link	fusion	333.89	0
+0	numbers	own public function added: link	units	302.34	3
+0	numbers	own nothing kept: link	prefusion	2600.80	0
+0	numbers	own nothing kept: link	fusion	349.20	0
+0	numbers	own nothing kept: link	units	391.53	5
+0	numbers	own for development: link	prefusion	220.76	0
+0	numbers	own for development: link	fusion	217.53	0
+0	numbers	own for development: link	units	217.96	0
+0	records	one unit edited: ship	prefusion	430.12	
+0	records	one unit edited: ship	fusion	506.73	
+0	records	one unit edited: ship	units	457.47	
+0	records	one unit edited: ship --dev	prefusion	350.76	
+0	records	one unit edited: ship --dev	fusion	328.58	
+0	records	one unit edited: ship --dev	units	354.44	
+0	records	lib both edited, package: compile	prefusion	478.26	
+0	records	lib both edited, package: compile	fusion	553.58	
+0	records	lib both edited, package: compile	units	517.55	
+0	records	lib both edited, client: compile	prefusion	253.49	
+0	records	lib both edited, client: compile	fusion	256.74	
+0	records	lib both edited, client: compile	units	264.77	
+0	records	lib both edited: link	prefusion	2552.21	0
+0	records	lib both edited: link	fusion	346.07	0
+0	records	lib both edited: link	units	314.46	4
+0	records	lib nothing edited: link	prefusion	2605.38	0
+0	records	lib nothing edited: link	fusion	335.57	0
+0	records	lib nothing edited: link	units	193.21	0
+0	records	lib client edited: compile	prefusion	235.36	
+0	records	lib client edited: compile	fusion	266.81	
+0	records	lib client edited: compile	units	270.51	
+0	records	lib client edited: link	prefusion	2529.82	0
+0	records	lib client edited: link	fusion	355.38	0
+0	records	lib client edited: link	units	299.88	3
+0	records	lib package edited: compile	prefusion	475.39	
+0	records	lib package edited: compile	fusion	562.09	
+0	records	lib package edited: compile	units	528.52	
+0	records	lib package edited: link	prefusion	2537.22	0
+0	records	lib package edited: link	fusion	340.01	0
+0	records	lib package edited: link	units	296.41	3
+0	records	lib package edit undone: compile	prefusion	552.18	
+0	records	lib package edit undone: compile	fusion	571.61	
+0	records	lib package edit undone: compile	units	526.57	
+0	records	lib package edit undone: link	prefusion	2518.72	0
+0	records	lib package edit undone: link	fusion	349.36	0
+0	records	lib package edit undone: link	units	195.75	0
+0	records	lib public function added: compile	prefusion	506.63	
+0	records	lib public function added: compile	fusion	541.64	
+0	records	lib public function added: compile	units	580.28	
+0	records	lib public function added: link	prefusion	2540.06	0
+0	records	lib public function added: link	fusion	342.64	0
+0	records	lib public function added: link	units	293.66	3
+0	records	lib nothing kept: link	prefusion	2525.02	0
+0	records	lib nothing kept: link	fusion	374.04	0
+0	records	lib nothing kept: link	units	393.08	5
+0	records	lib for development: link	prefusion	219.94	0
+0	records	lib for development: link	fusion	226.90	0
+0	records	lib for development: link	units	224.67	0
+0	records	own both edited, package: compile	prefusion	696.52	
+0	records	own both edited, package: compile	fusion	658.87	
+0	records	own both edited, package: compile	units	652.14	
+0	records	own both edited, client: compile	prefusion	223.03	
+0	records	own both edited, client: compile	fusion	217.55	
+0	records	own both edited, client: compile	units	223.32	
+0	records	own both edited: link	prefusion	2495.71	0
+0	records	own both edited: link	fusion	358.98	0
+0	records	own both edited: link	units	320.56	4
+0	records	own nothing edited: link	prefusion	2456.80	0
+0	records	own nothing edited: link	fusion	363.60	0
+0	records	own nothing edited: link	units	218.92	0
+0	records	own client edited: compile	prefusion	225.18	
+0	records	own client edited: compile	fusion	225.69	
+0	records	own client edited: compile	units	206.67	
+0	records	own client edited: link	prefusion	2555.80	0
+0	records	own client edited: link	fusion	374.93	0
+0	records	own client edited: link	units	293.73	2
+0	records	own package edited: compile	prefusion	697.17	
+0	records	own package edited: compile	fusion	683.03	
+0	records	own package edited: compile	units	675.71	
+0	records	own package edited: link	prefusion	2571.31	0
+0	records	own package edited: link	fusion	364.25	0
+0	records	own package edited: link	units	303.78	3
+0	records	own package edit undone: compile	prefusion	687.71	
+0	records	own package edit undone: compile	fusion	686.94	
+0	records	own package edit undone: compile	units	642.80	
+0	records	own package edit undone: link	prefusion	2514.95	0
+0	records	own package edit undone: link	fusion	357.30	0
+0	records	own package edit undone: link	units	214.08	0
+0	records	own public function added: compile	prefusion	658.49	
+0	records	own public function added: compile	fusion	707.50	
+0	records	own public function added: compile	units	712.09	
+0	records	own public function added: link	prefusion	2480.97	0
+0	records	own public function added: link	fusion	359.70	0
+0	records	own public function added: link	units	287.45	3
+0	records	own nothing kept: link	prefusion	2459.88	0
+0	records	own nothing kept: link	fusion	390.48	0
+0	records	own nothing kept: link	units	384.50	5
+0	records	own for development: link	prefusion	216.95	0
+0	records	own for development: link	fusion	228.43	0
+0	records	own for development: link	units	228.87	0
+1	numbers	one unit edited: ship	fusion	467.92	
+1	numbers	one unit edited: ship	units	465.65	
+1	numbers	one unit edited: ship	prefusion	469.91	
+1	numbers	one unit edited: ship --dev	fusion	376.12	
+1	numbers	one unit edited: ship --dev	units	356.40	
+1	numbers	one unit edited: ship --dev	prefusion	325.08	
+1	numbers	lib both edited, package: compile	fusion	483.26	
+1	numbers	lib both edited, package: compile	units	507.54	
+1	numbers	lib both edited, package: compile	prefusion	486.47	
+1	numbers	lib both edited, client: compile	fusion	252.70	
+1	numbers	lib both edited, client: compile	units	257.65	
+1	numbers	lib both edited, client: compile	prefusion	273.73	
+1	numbers	lib both edited: link	fusion	362.18	0
+1	numbers	lib both edited: link	units	302.29	3
+1	numbers	lib both edited: link	prefusion	2549.04	0
+1	numbers	lib nothing edited: link	fusion	351.30	0
+1	numbers	lib nothing edited: link	units	210.90	0
+1	numbers	lib nothing edited: link	prefusion	2559.50	0
+1	numbers	lib client edited: compile	fusion	260.76	
+1	numbers	lib client edited: compile	units	263.05	
+1	numbers	lib client edited: compile	prefusion	235.67	
+1	numbers	lib client edited: link	fusion	349.07	0
+1	numbers	lib client edited: link	units	298.08	3
+1	numbers	lib client edited: link	prefusion	2530.46	0
+1	numbers	lib package edited: compile	fusion	511.97	
+1	numbers	lib package edited: compile	units	555.96	
+1	numbers	lib package edited: compile	prefusion	481.60	
+1	numbers	lib package edited: link	fusion	334.24	0
+1	numbers	lib package edited: link	units	279.74	3
+1	numbers	lib package edited: link	prefusion	2522.16	0
+1	numbers	lib package edit undone: compile	fusion	532.53	
+1	numbers	lib package edit undone: compile	units	521.15	
+1	numbers	lib package edit undone: compile	prefusion	494.81	
+1	numbers	lib package edit undone: link	fusion	346.99	0
+1	numbers	lib package edit undone: link	units	204.64	0
+1	numbers	lib package edit undone: link	prefusion	2522.81	0
+1	numbers	lib public function added: compile	fusion	543.05	
+1	numbers	lib public function added: compile	units	500.87	
+1	numbers	lib public function added: compile	prefusion	475.97	
+1	numbers	lib public function added: link	fusion	340.34	0
+1	numbers	lib public function added: link	units	274.68	3
+1	numbers	lib public function added: link	prefusion	2511.28	0
+1	numbers	lib nothing kept: link	fusion	341.55	0
+1	numbers	lib nothing kept: link	units	376.91	5
+1	numbers	lib nothing kept: link	prefusion	2531.88	0
+1	numbers	lib for development: link	fusion	228.05	0
+1	numbers	lib for development: link	units	220.18	0
+1	numbers	lib for development: link	prefusion	222.32	0
+1	numbers	own both edited, package: compile	fusion	657.01	
+1	numbers	own both edited, package: compile	units	613.53	
+1	numbers	own both edited, package: compile	prefusion	615.23	
+1	numbers	own both edited, client: compile	fusion	225.81	
+1	numbers	own both edited, client: compile	units	224.00	
+1	numbers	own both edited, client: compile	prefusion	212.59	
+1	numbers	own both edited: link	fusion	348.78	0
+1	numbers	own both edited: link	units	307.97	4
+1	numbers	own both edited: link	prefusion	2514.60	0
+1	numbers	own nothing edited: link	fusion	346.24	0
+1	numbers	own nothing edited: link	units	204.90	0
+1	numbers	own nothing edited: link	prefusion	2550.45	0
+1	numbers	own client edited: compile	fusion	246.42	
+1	numbers	own client edited: compile	units	232.22	
+1	numbers	own client edited: compile	prefusion	191.10	
+1	numbers	own client edited: link	fusion	340.43	0
+1	numbers	own client edited: link	units	289.79	2
+1	numbers	own client edited: link	prefusion	2540.66	0
+1	numbers	own package edited: compile	fusion	645.59	
+1	numbers	own package edited: compile	units	650.46	
+1	numbers	own package edited: compile	prefusion	611.26	
+1	numbers	own package edited: link	fusion	355.49	0
+1	numbers	own package edited: link	units	267.34	3
+1	numbers	own package edited: link	prefusion	2445.47	0
+1	numbers	own package edit undone: compile	fusion	652.63	
+1	numbers	own package edit undone: compile	units	631.26	
+1	numbers	own package edit undone: compile	prefusion	619.79	
+1	numbers	own package edit undone: link	fusion	354.24	0
+1	numbers	own package edit undone: link	units	209.38	0
+1	numbers	own package edit undone: link	prefusion	2474.65	0
+1	numbers	own public function added: compile	fusion	643.55	
+1	numbers	own public function added: compile	units	613.05	
+1	numbers	own public function added: compile	prefusion	575.40	
+1	numbers	own public function added: link	fusion	343.06	0
+1	numbers	own public function added: link	units	274.00	3
+1	numbers	own public function added: link	prefusion	2461.54	0
+1	numbers	own nothing kept: link	fusion	349.68	0
+1	numbers	own nothing kept: link	units	381.37	5
+1	numbers	own nothing kept: link	prefusion	2473.44	0
+1	numbers	own for development: link	fusion	216.77	0
+1	numbers	own for development: link	units	216.60	0
+1	numbers	own for development: link	prefusion	216.98	0
+1	records	one unit edited: ship	fusion	440.18	
+1	records	one unit edited: ship	units	444.38	
+1	records	one unit edited: ship	prefusion	450.35	
+1	records	one unit edited: ship --dev	fusion	331.95	
+1	records	one unit edited: ship --dev	units	323.16	
+1	records	one unit edited: ship --dev	prefusion	302.53	
+1	records	lib both edited, package: compile	fusion	542.27	
+1	records	lib both edited, package: compile	units	531.61	
+1	records	lib both edited, package: compile	prefusion	483.82	
+1	records	lib both edited, client: compile	fusion	253.43	
+1	records	lib both edited, client: compile	units	256.32	
+1	records	lib both edited, client: compile	prefusion	220.78	
+1	records	lib both edited: link	fusion	325.89	0
+1	records	lib both edited: link	units	291.95	4
+1	records	lib both edited: link	prefusion	2532.48	0
+1	records	lib nothing edited: link	fusion	343.08	0
+1	records	lib nothing edited: link	units	209.75	0
+1	records	lib nothing edited: link	prefusion	2510.11	0
+1	records	lib client edited: compile	fusion	280.30	
+1	records	lib client edited: compile	units	264.31	
+1	records	lib client edited: compile	prefusion	212.03	
+1	records	lib client edited: link	fusion	342.27	0
+1	records	lib client edited: link	units	282.80	3
+1	records	lib client edited: link	prefusion	2510.06	0
+1	records	lib package edited: compile	fusion	510.28	
+1	records	lib package edited: compile	units	547.74	
+1	records	lib package edited: compile	prefusion	496.59	
+1	records	lib package edited: link	fusion	338.82	0
+1	records	lib package edited: link	units	293.21	3
+1	records	lib package edited: link	prefusion	2498.68	0
+1	records	lib package edit undone: compile	fusion	508.04	
+1	records	lib package edit undone: compile	units	517.76	
+1	records	lib package edit undone: compile	prefusion	499.91	
+1	records	lib package edit undone: link	fusion	336.94	0
+1	records	lib package edit undone: link	units	198.68	0
+1	records	lib package edit undone: link	prefusion	2526.47	0
+1	records	lib public function added: compile	fusion	540.59	
+1	records	lib public function added: compile	units	504.81	
+1	records	lib public function added: compile	prefusion	450.67	
+1	records	lib public function added: link	fusion	336.63	0
+1	records	lib public function added: link	units	282.34	3
+1	records	lib public function added: link	prefusion	2525.05	0
+1	records	lib nothing kept: link	fusion	344.44	0
+1	records	lib nothing kept: link	units	394.46	5
+1	records	lib nothing kept: link	prefusion	2517.41	0
+1	records	lib for development: link	fusion	219.05	0
+1	records	lib for development: link	units	219.68	0
+1	records	lib for development: link	prefusion	220.10	0
+1	records	own both edited, package: compile	fusion	641.84	
+1	records	own both edited, package: compile	units	674.75	
+1	records	own both edited, package: compile	prefusion	650.35	
+1	records	own both edited, client: compile	fusion	215.05	
+1	records	own both edited, client: compile	units	217.67	
+1	records	own both edited, client: compile	prefusion	219.64	
+1	records	own both edited: link	fusion	353.06	0
+1	records	own both edited: link	units	309.99	4
+1	records	own both edited: link	prefusion	2469.81	0
+1	records	own nothing edited: link	fusion	353.25	0
+1	records	own nothing edited: link	units	205.34	0
+1	records	own nothing edited: link	prefusion	2495.23	0
+1	records	own client edited: compile	fusion	222.57	
+1	records	own client edited: compile	units	231.01	
+1	records	own client edited: compile	prefusion	180.64	
+1	records	own client edited: link	fusion	354.43	0
+1	records	own client edited: link	units	285.56	2
+1	records	own client edited: link	prefusion	2492.65	0
+1	records	own package edited: compile	fusion	641.88	
+1	records	own package edited: compile	units	647.14	
+1	records	own package edited: compile	prefusion	620.71	
+1	records	own package edited: link	fusion	357.25	0
+1	records	own package edited: link	units	278.04	3
+1	records	own package edited: link	prefusion	2450.83	0
+1	records	own package edit undone: compile	fusion	664.04	
+1	records	own package edit undone: compile	units	659.57	
+1	records	own package edit undone: compile	prefusion	652.42	
+1	records	own package edit undone: link	fusion	370.81	0
+1	records	own package edit undone: link	units	211.12	0
+1	records	own package edit undone: link	prefusion	2477.23	0
+1	records	own public function added: compile	fusion	646.82	
+1	records	own public function added: compile	units	662.47	
+1	records	own public function added: compile	prefusion	587.24	
+1	records	own public function added: link	fusion	362.56	0
+1	records	own public function added: link	units	297.24	3
+1	records	own public function added: link	prefusion	2443.49	0
+1	records	own nothing kept: link	fusion	384.60	0
+1	records	own nothing kept: link	units	386.65	5
+1	records	own nothing kept: link	prefusion	2564.18	0
+1	records	own for development: link	fusion	216.74	0
+1	records	own for development: link	units	220.53	0
+1	records	own for development: link	prefusion	215.25	0
+2	numbers	one unit edited: ship	units	440.06	
+2	numbers	one unit edited: ship	prefusion	433.97	
+2	numbers	one unit edited: ship	fusion	459.25	
+2	numbers	one unit edited: ship --dev	units	338.51	
+2	numbers	one unit edited: ship --dev	prefusion	319.89	
+2	numbers	one unit edited: ship --dev	fusion	337.77	
+2	numbers	lib both edited, package: compile	units	551.28	
+2	numbers	lib both edited, package: compile	prefusion	464.10	
+2	numbers	lib both edited, package: compile	fusion	527.90	
+2	numbers	lib both edited, client: compile	units	244.17	
+2	numbers	lib both edited, client: compile	prefusion	230.08	
+2	numbers	lib both edited, client: compile	fusion	247.42	
+2	numbers	lib both edited: link	units	290.72	3
+2	numbers	lib both edited: link	prefusion	2523.35	0
+2	numbers	lib both edited: link	fusion	341.33	0
+2	numbers	lib nothing edited: link	units	222.16	0
+2	numbers	lib nothing edited: link	prefusion	2502.50	0
+2	numbers	lib nothing edited: link	fusion	332.37	0
+2	numbers	lib client edited: compile	units	258.07	
+2	numbers	lib client edited: compile	prefusion	209.22	
+2	numbers	lib client edited: compile	fusion	269.84	
+2	numbers	lib client edited: link	units	303.27	3
+2	numbers	lib client edited: link	prefusion	2631.13	0
+2	numbers	lib client edited: link	fusion	364.28	0
+2	numbers	lib package edited: compile	units	528.56	
+2	numbers	lib package edited: compile	prefusion	485.26	
+2	numbers	lib package edited: compile	fusion	498.99	
+2	numbers	lib package edited: link	units	283.78	3
+2	numbers	lib package edited: link	prefusion	2502.05	0
+2	numbers	lib package edited: link	fusion	333.00	0
+2	numbers	lib package edit undone: compile	units	489.22	
+2	numbers	lib package edit undone: compile	prefusion	492.92	
+2	numbers	lib package edit undone: compile	fusion	535.43	
+2	numbers	lib package edit undone: link	units	206.53	0
+2	numbers	lib package edit undone: link	prefusion	2537.80	0
+2	numbers	lib package edit undone: link	fusion	347.81	0
+2	numbers	lib public function added: compile	units	545.36	
+2	numbers	lib public function added: compile	prefusion	489.87	
+2	numbers	lib public function added: compile	fusion	543.60	
+2	numbers	lib public function added: link	units	288.83	3
+2	numbers	lib public function added: link	prefusion	2508.94	0
+2	numbers	lib public function added: link	fusion	333.43	0
+2	numbers	lib nothing kept: link	units	382.15	5
+2	numbers	lib nothing kept: link	prefusion	2512.56	0
+2	numbers	lib nothing kept: link	fusion	358.49	0
+2	numbers	lib for development: link	units	225.71	0
+2	numbers	lib for development: link	prefusion	259.29	0
+2	numbers	lib for development: link	fusion	251.19	0
+2	numbers	own both edited, package: compile	units	658.28	
+2	numbers	own both edited, package: compile	prefusion	616.51	
+2	numbers	own both edited, package: compile	fusion	650.43	
+2	numbers	own both edited, client: compile	units	266.59	
+2	numbers	own both edited, client: compile	prefusion	205.22	
+2	numbers	own both edited, client: compile	fusion	215.12	
+2	numbers	own both edited: link	units	278.54	4
+2	numbers	own both edited: link	prefusion	2426.37	0
+2	numbers	own both edited: link	fusion	341.85	0
+2	numbers	own nothing edited: link	units	197.87	0
+2	numbers	own nothing edited: link	prefusion	2439.23	0
+2	numbers	own nothing edited: link	fusion	343.93	0
+2	numbers	own client edited: compile	units	223.26	
+2	numbers	own client edited: compile	prefusion	180.04	
+2	numbers	own client edited: compile	fusion	217.52	
+2	numbers	own client edited: link	units	282.39	2
+2	numbers	own client edited: link	prefusion	2446.20	0
+2	numbers	own client edited: link	fusion	334.74	0
+2	numbers	own package edited: compile	units	633.95	
+2	numbers	own package edited: compile	prefusion	583.83	
+2	numbers	own package edited: compile	fusion	617.24	
+2	numbers	own package edited: link	units	273.21	3
+2	numbers	own package edited: link	prefusion	2490.84	0
+2	numbers	own package edited: link	fusion	343.34	0
+2	numbers	own package edit undone: compile	units	655.41	
+2	numbers	own package edit undone: compile	prefusion	630.20	
+2	numbers	own package edit undone: compile	fusion	655.10	
+2	numbers	own package edit undone: link	units	205.64	0
+2	numbers	own package edit undone: link	prefusion	2445.47	0
+2	numbers	own package edit undone: link	fusion	325.07	0
+2	numbers	own public function added: compile	units	621.97	
+2	numbers	own public function added: compile	prefusion	563.69	
+2	numbers	own public function added: compile	fusion	597.47	
+2	numbers	own public function added: link	units	270.18	3
+2	numbers	own public function added: link	prefusion	2464.06	0
+2	numbers	own public function added: link	fusion	354.86	0
+2	numbers	own nothing kept: link	units	376.22	5
+2	numbers	own nothing kept: link	prefusion	2434.70	0
+2	numbers	own nothing kept: link	fusion	352.82	0
+2	numbers	own for development: link	units	223.04	0
+2	numbers	own for development: link	prefusion	214.81	0
+2	numbers	own for development: link	fusion	221.10	0
+2	records	one unit edited: ship	units	457.41	
+2	records	one unit edited: ship	prefusion	439.80	
+2	records	one unit edited: ship	fusion	442.36	
+2	records	one unit edited: ship --dev	units	343.15	
+2	records	one unit edited: ship --dev	prefusion	360.14	
+2	records	one unit edited: ship --dev	fusion	316.02	
+2	records	lib both edited, package: compile	units	530.88	
+2	records	lib both edited, package: compile	prefusion	479.65	
+2	records	lib both edited, package: compile	fusion	538.83	
+2	records	lib both edited, client: compile	units	251.71	
+2	records	lib both edited, client: compile	prefusion	229.36	
+2	records	lib both edited, client: compile	fusion	270.61	
+2	records	lib both edited: link	units	285.21	4
+2	records	lib both edited: link	prefusion	2502.81	0
+2	records	lib both edited: link	fusion	338.64	0
+2	records	lib nothing edited: link	units	200.07	0
+2	records	lib nothing edited: link	prefusion	2516.37	0
+2	records	lib nothing edited: link	fusion	348.04	0
+2	records	lib client edited: compile	units	247.83	
+2	records	lib client edited: compile	prefusion	224.69	
+2	records	lib client edited: compile	fusion	259.92	
+2	records	lib client edited: link	units	286.13	3
+2	records	lib client edited: link	prefusion	2497.45	0
+2	records	lib client edited: link	fusion	349.70	0
+2	records	lib package edited: compile	units	526.08	
+2	records	lib package edited: compile	prefusion	496.32	
+2	records	lib package edited: compile	fusion	516.27	
+2	records	lib package edited: link	units	285.91	3
+2	records	lib package edited: link	prefusion	2500.29	0
+2	records	lib package edited: link	fusion	330.13	0
+2	records	lib package edit undone: compile	units	532.26	
+2	records	lib package edit undone: compile	prefusion	485.01	
+2	records	lib package edit undone: compile	fusion	492.34	
+2	records	lib package edit undone: link	units	195.01	0
+2	records	lib package edit undone: link	prefusion	2512.96	0
+2	records	lib package edit undone: link	fusion	330.05	0
+2	records	lib public function added: compile	units	517.15	
+2	records	lib public function added: compile	prefusion	447.90	
+2	records	lib public function added: compile	fusion	550.98	
+2	records	lib public function added: link	units	284.34	3
+2	records	lib public function added: link	prefusion	2517.35	0
+2	records	lib public function added: link	fusion	327.84	0
+2	records	lib nothing kept: link	units	384.50	5
+2	records	lib nothing kept: link	prefusion	2540.58	0
+2	records	lib nothing kept: link	fusion	334.43	0
+2	records	lib for development: link	units	221.34	0
+2	records	lib for development: link	prefusion	214.97	0
+2	records	lib for development: link	fusion	221.82	0
+2	records	own both edited, package: compile	units	613.31	
+2	records	own both edited, package: compile	prefusion	641.77	
+2	records	own both edited, package: compile	fusion	664.00	
+2	records	own both edited, client: compile	units	226.22	
+2	records	own both edited, client: compile	prefusion	208.47	
+2	records	own both edited, client: compile	fusion	205.23	
+2	records	own both edited: link	units	277.75	4
+2	records	own both edited: link	prefusion	2471.84	0
+2	records	own both edited: link	fusion	380.55	0
+2	records	own nothing edited: link	units	206.27	0
+2	records	own nothing edited: link	prefusion	2451.51	0
+2	records	own nothing edited: link	fusion	337.28	0
+2	records	own client edited: compile	units	206.53	
+2	records	own client edited: compile	prefusion	174.64	
+2	records	own client edited: compile	fusion	232.86	
+2	records	own client edited: link	units	289.24	2
+2	records	own client edited: link	prefusion	2470.60	0
+2	records	own client edited: link	fusion	361.67	0
+2	records	own package edited: compile	units	677.87	
+2	records	own package edited: compile	prefusion	647.07	
+2	records	own package edited: compile	fusion	640.97	
+2	records	own package edited: link	units	290.81	3
+2	records	own package edited: link	prefusion	2473.29	0
+2	records	own package edited: link	fusion	352.57	0
+2	records	own package edit undone: compile	units	690.68	
+2	records	own package edit undone: compile	prefusion	631.59	
+2	records	own package edit undone: compile	fusion	754.63	
+2	records	own package edit undone: link	units	193.87	0
+2	records	own package edit undone: link	prefusion	2499.58	0
+2	records	own package edit undone: link	fusion	355.36	0
+2	records	own public function added: compile	units	613.37	
+2	records	own public function added: compile	prefusion	585.71	
+2	records	own public function added: compile	fusion	646.50	
+2	records	own public function added: link	units	290.41	3
+2	records	own public function added: link	prefusion	2463.13	0
+2	records	own public function added: link	fusion	383.13	0
+2	records	own nothing kept: link	units	396.61	5
+2	records	own nothing kept: link	prefusion	2491.94	0
+2	records	own nothing kept: link	fusion	386.17	0
+2	records	own for development: link	units	220.04	0
+2	records	own for development: link	prefusion	215.24	0
+2	records	own for development: link	fusion	218.34	0
+3	numbers	one unit edited: ship	prefusion	434.29	
+3	numbers	one unit edited: ship	fusion	450.27	
+3	numbers	one unit edited: ship	units	438.23	
+3	numbers	one unit edited: ship --dev	prefusion	318.10	
+3	numbers	one unit edited: ship --dev	fusion	354.38	
+3	numbers	one unit edited: ship --dev	units	348.06	
+3	numbers	lib both edited, package: compile	prefusion	452.14	
+3	numbers	lib both edited, package: compile	fusion	493.20	
+3	numbers	lib both edited, package: compile	units	492.68	
+3	numbers	lib both edited, client: compile	prefusion	226.34	
+3	numbers	lib both edited, client: compile	fusion	245.71	
+3	numbers	lib both edited, client: compile	units	239.48	
+3	numbers	lib both edited: link	prefusion	2504.51	0
+3	numbers	lib both edited: link	fusion	339.19	0
+3	numbers	lib both edited: link	units	279.92	3
+3	numbers	lib nothing edited: link	prefusion	2537.62	0
+3	numbers	lib nothing edited: link	fusion	329.84	0
+3	numbers	lib nothing edited: link	units	196.97	0
+3	numbers	lib client edited: compile	prefusion	265.72	
+3	numbers	lib client edited: compile	fusion	254.34	
+3	numbers	lib client edited: compile	units	267.97	
+3	numbers	lib client edited: link	prefusion	2514.02	0
+3	numbers	lib client edited: link	fusion	329.71	0
+3	numbers	lib client edited: link	units	269.25	3
+3	numbers	lib package edited: compile	prefusion	456.77	
+3	numbers	lib package edited: compile	fusion	543.94	
+3	numbers	lib package edited: compile	units	544.51	
+3	numbers	lib package edited: link	prefusion	2538.62	0
+3	numbers	lib package edited: link	fusion	332.55	0
+3	numbers	lib package edited: link	units	277.50	3
+3	numbers	lib package edit undone: compile	prefusion	449.15	
+3	numbers	lib package edit undone: compile	fusion	554.65	
+3	numbers	lib package edit undone: compile	units	550.97	
+3	numbers	lib package edit undone: link	prefusion	2522.24	0
+3	numbers	lib package edit undone: link	fusion	337.00	0
+3	numbers	lib package edit undone: link	units	209.14	0
+3	numbers	lib public function added: compile	prefusion	480.17	
+3	numbers	lib public function added: compile	fusion	537.83	
+3	numbers	lib public function added: compile	units	488.63	
+3	numbers	lib public function added: link	prefusion	2537.19	0
+3	numbers	lib public function added: link	fusion	338.42	0
+3	numbers	lib public function added: link	units	277.75	3
+3	numbers	lib nothing kept: link	prefusion	2503.13	0
+3	numbers	lib nothing kept: link	fusion	364.13	0
+3	numbers	lib nothing kept: link	units	397.53	5
+3	numbers	lib for development: link	prefusion	231.08	0
+3	numbers	lib for development: link	fusion	228.72	0
+3	numbers	lib for development: link	units	219.55	0
+3	numbers	own both edited, package: compile	prefusion	611.87	
+3	numbers	own both edited, package: compile	fusion	676.03	
+3	numbers	own both edited, package: compile	units	618.00	
+3	numbers	own both edited, client: compile	prefusion	206.12	
+3	numbers	own both edited, client: compile	fusion	215.85	
+3	numbers	own both edited, client: compile	units	222.00	
+3	numbers	own both edited: link	prefusion	2446.14	0
+3	numbers	own both edited: link	fusion	334.75	0
+3	numbers	own both edited: link	units	296.90	4
+3	numbers	own nothing edited: link	prefusion	2489.83	0
+3	numbers	own nothing edited: link	fusion	336.81	0
+3	numbers	own nothing edited: link	units	201.53	0
+3	numbers	own client edited: compile	prefusion	177.62	
+3	numbers	own client edited: compile	fusion	229.37	
+3	numbers	own client edited: compile	units	214.04	
+3	numbers	own client edited: link	prefusion	2485.14	0
+3	numbers	own client edited: link	fusion	346.54	0
+3	numbers	own client edited: link	units	286.89	2
+3	numbers	own package edited: compile	prefusion	553.07	
+3	numbers	own package edited: compile	fusion	587.06	
+3	numbers	own package edited: compile	units	646.70	
+3	numbers	own package edited: link	prefusion	2444.10	0
+3	numbers	own package edited: link	fusion	336.76	0
+3	numbers	own package edited: link	units	279.22	3
+3	numbers	own package edit undone: compile	prefusion	568.76	
+3	numbers	own package edit undone: compile	fusion	606.41	
+3	numbers	own package edit undone: compile	units	666.05	
+3	numbers	own package edit undone: link	prefusion	2492.39	0
+3	numbers	own package edit undone: link	fusion	344.31	0
+3	numbers	own package edit undone: link	units	192.24	0
+3	numbers	own public function added: compile	prefusion	596.55	
+3	numbers	own public function added: compile	fusion	584.11	
+3	numbers	own public function added: compile	units	591.42	
+3	numbers	own public function added: link	prefusion	2512.24	0
+3	numbers	own public function added: link	fusion	333.45	0
+3	numbers	own public function added: link	units	270.66	3
+3	numbers	own nothing kept: link	prefusion	2489.28	0
+3	numbers	own nothing kept: link	fusion	363.71	0
+3	numbers	own nothing kept: link	units	392.64	5
+3	numbers	own for development: link	prefusion	221.84	0
+3	numbers	own for development: link	fusion	227.59	0
+3	numbers	own for development: link	units	223.97	0
+3	records	one unit edited: ship	prefusion	417.09	
+3	records	one unit edited: ship	fusion	445.93	
+3	records	one unit edited: ship	units	420.01	
+3	records	one unit edited: ship --dev	prefusion	294.87	
+3	records	one unit edited: ship --dev	fusion	305.33	
+3	records	one unit edited: ship --dev	units	311.92	
+3	records	lib both edited, package: compile	prefusion	466.75	
+3	records	lib both edited, package: compile	fusion	468.16	
+3	records	lib both edited, package: compile	units	463.03	
+3	records	lib both edited, client: compile	prefusion	234.03	
+3	records	lib both edited, client: compile	fusion	252.09	
+3	records	lib both edited, client: compile	units	251.75	
+3	records	lib both edited: link	prefusion	2508.96	0
+3	records	lib both edited: link	fusion	330.30	0
+3	records	lib both edited: link	units	285.58	4
+3	records	lib nothing edited: link	prefusion	2498.63	0
+3	records	lib nothing edited: link	fusion	323.55	0
+3	records	lib nothing edited: link	units	196.66	0
+3	records	lib client edited: compile	prefusion	216.34	
+3	records	lib client edited: compile	fusion	257.38	
+3	records	lib client edited: compile	units	252.19	
+3	records	lib client edited: link	prefusion	2488.71	0
+3	records	lib client edited: link	fusion	325.96	0
+3	records	lib client edited: link	units	266.75	3
+3	records	lib package edited: compile	prefusion	444.32	
+3	records	lib package edited: compile	fusion	521.87	
+3	records	lib package edited: compile	units	547.26	
+3	records	lib package edited: link	prefusion	2507.71	0
+3	records	lib package edited: link	fusion	322.69	0
+3	records	lib package edited: link	units	289.61	3
+3	records	lib package edit undone: compile	prefusion	502.66	
+3	records	lib package edit undone: compile	fusion	538.32	
+3	records	lib package edit undone: compile	units	544.54	
+3	records	lib package edit undone: link	prefusion	2546.66	0
+3	records	lib package edit undone: link	fusion	336.99	0
+3	records	lib package edit undone: link	units	197.31	0
+3	records	lib public function added: compile	prefusion	461.80	
+3	records	lib public function added: compile	fusion	467.64	
+3	records	lib public function added: compile	units	530.66	
+3	records	lib public function added: link	prefusion	2482.02	0
+3	records	lib public function added: link	fusion	333.59	0
+3	records	lib public function added: link	units	273.47	3
+3	records	lib nothing kept: link	prefusion	2545.72	0
+3	records	lib nothing kept: link	fusion	344.57	0
+3	records	lib nothing kept: link	units	396.22	5
+3	records	lib for development: link	prefusion	219.94	0
+3	records	lib for development: link	fusion	220.78	0
+3	records	lib for development: link	units	225.01	0
+3	records	own both edited, package: compile	prefusion	613.58	
+3	records	own both edited, package: compile	fusion	639.84	
+3	records	own both edited, package: compile	units	653.22	
+3	records	own both edited, client: compile	prefusion	214.86	
+3	records	own both edited, client: compile	fusion	213.91	
+3	records	own both edited, client: compile	units	212.65	
+3	records	own both edited: link	prefusion	2443.43	0
+3	records	own both edited: link	fusion	347.65	0
+3	records	own both edited: link	units	291.96	4
+3	records	own nothing edited: link	prefusion	2494.39	0
+3	records	own nothing edited: link	fusion	349.41	0
+3	records	own nothing edited: link	units	190.87	0
+3	records	own client edited: compile	prefusion	202.11	
+3	records	own client edited: compile	fusion	240.03	
+3	records	own client edited: compile	units	239.65	
+3	records	own client edited: link	prefusion	2491.44	0
+3	records	own client edited: link	fusion	354.39	0
+3	records	own client edited: link	units	277.79	2
+3	records	own package edited: compile	prefusion	625.35	
+3	records	own package edited: compile	fusion	634.65	
+3	records	own package edited: compile	units	598.50	
+3	records	own package edited: link	prefusion	2452.64	0
+3	records	own package edited: link	fusion	351.25	0
+3	records	own package edited: link	units	279.19	3
+3	records	own package edit undone: compile	prefusion	574.98	
+3	records	own package edit undone: compile	fusion	626.11	
+3	records	own package edit undone: compile	units	616.94	
+3	records	own package edit undone: link	prefusion	2445.03	0
+3	records	own package edit undone: link	fusion	346.55	0
+3	records	own package edit undone: link	units	210.15	0
+3	records	own public function added: compile	prefusion	600.00	
+3	records	own public function added: compile	fusion	662.02	
+3	records	own public function added: compile	units	621.82	
+3	records	own public function added: link	prefusion	2456.08	0
+3	records	own public function added: link	fusion	349.91	0
+3	records	own public function added: link	units	288.08	3
+3	records	own nothing kept: link	prefusion	2475.96	0
+3	records	own nothing kept: link	fusion	377.42	0
+3	records	own nothing kept: link	units	377.72	5
+3	records	own for development: link	prefusion	211.36	0
+3	records	own for development: link	fusion	212.07	0
+3	records	own for development: link	units	218.56	0
+4	numbers	one unit edited: ship	fusion	444.20	
+4	numbers	one unit edited: ship	units	441.59	
+4	numbers	one unit edited: ship	prefusion	420.51	
+4	numbers	one unit edited: ship --dev	fusion	340.93	
+4	numbers	one unit edited: ship --dev	units	335.82	
+4	numbers	one unit edited: ship --dev	prefusion	312.84	
+4	numbers	lib both edited, package: compile	fusion	466.50	
+4	numbers	lib both edited, package: compile	units	485.03	
+4	numbers	lib both edited, package: compile	prefusion	511.11	
+4	numbers	lib both edited, client: compile	fusion	236.07	
+4	numbers	lib both edited, client: compile	units	241.11	
+4	numbers	lib both edited, client: compile	prefusion	232.54	
+4	numbers	lib both edited: link	fusion	333.09	0
+4	numbers	lib both edited: link	units	284.62	3
+4	numbers	lib both edited: link	prefusion	2579.54	0
+4	numbers	lib nothing edited: link	fusion	331.03	0
+4	numbers	lib nothing edited: link	units	196.16	0
+4	numbers	lib nothing edited: link	prefusion	2495.78	0
+4	numbers	lib client edited: compile	fusion	281.77	
+4	numbers	lib client edited: compile	units	250.43	
+4	numbers	lib client edited: compile	prefusion	196.76	
+4	numbers	lib client edited: link	fusion	332.63	0
+4	numbers	lib client edited: link	units	292.29	3
+4	numbers	lib client edited: link	prefusion	2519.97	0
+4	numbers	lib package edited: compile	fusion	567.39	
+4	numbers	lib package edited: compile	units	473.28	
+4	numbers	lib package edited: compile	prefusion	475.11	
+4	numbers	lib package edited: link	fusion	326.03	0
+4	numbers	lib package edited: link	units	281.25	3
+4	numbers	lib package edited: link	prefusion	2534.60	0
+4	numbers	lib package edit undone: compile	fusion	538.25	
+4	numbers	lib package edit undone: compile	units	556.16	
+4	numbers	lib package edit undone: compile	prefusion	485.27	
+4	numbers	lib package edit undone: link	fusion	329.07	0
+4	numbers	lib package edit undone: link	units	209.29	0
+4	numbers	lib package edit undone: link	prefusion	2522.32	0
+4	numbers	lib public function added: compile	fusion	469.96	
+4	numbers	lib public function added: compile	units	538.83	
+4	numbers	lib public function added: compile	prefusion	455.94	
+4	numbers	lib public function added: link	fusion	342.62	0
+4	numbers	lib public function added: link	units	274.26	3
+4	numbers	lib public function added: link	prefusion	2483.58	0
+4	numbers	lib nothing kept: link	fusion	343.10	0
+4	numbers	lib nothing kept: link	units	373.28	5
+4	numbers	lib nothing kept: link	prefusion	2491.85	0
+4	numbers	lib for development: link	fusion	218.76	0
+4	numbers	lib for development: link	units	221.25	0
+4	numbers	lib for development: link	prefusion	221.77	0
+4	numbers	own both edited, package: compile	fusion	633.59	
+4	numbers	own both edited, package: compile	units	621.59	
+4	numbers	own both edited, package: compile	prefusion	580.55	
+4	numbers	own both edited, client: compile	fusion	214.30	
+4	numbers	own both edited, client: compile	units	209.30	
+4	numbers	own both edited, client: compile	prefusion	207.81	
+4	numbers	own both edited: link	fusion	340.01	0
+4	numbers	own both edited: link	units	288.72	4
+4	numbers	own both edited: link	prefusion	2409.03	0
+4	numbers	own nothing edited: link	fusion	323.13	0
+4	numbers	own nothing edited: link	units	195.92	0
+4	numbers	own nothing edited: link	prefusion	2438.19	0
+4	numbers	own client edited: compile	fusion	217.60	
+4	numbers	own client edited: compile	units	215.04	
+4	numbers	own client edited: compile	prefusion	176.29	
+4	numbers	own client edited: link	fusion	332.03	0
+4	numbers	own client edited: link	units	272.09	2
+4	numbers	own client edited: link	prefusion	2472.04	0
+4	numbers	own package edited: compile	fusion	583.78	
+4	numbers	own package edited: compile	units	651.26	
+4	numbers	own package edited: compile	prefusion	554.42	
+4	numbers	own package edited: link	fusion	330.33	0
+4	numbers	own package edited: link	units	280.64	3
+4	numbers	own package edited: link	prefusion	2395.48	0
+4	numbers	own package edit undone: compile	fusion	566.65	
+4	numbers	own package edit undone: compile	units	591.03	
+4	numbers	own package edit undone: compile	prefusion	594.57	
+4	numbers	own package edit undone: link	fusion	339.56	0
+4	numbers	own package edit undone: link	units	200.32	0
+4	numbers	own package edit undone: link	prefusion	2444.15	0
+4	numbers	own public function added: compile	fusion	578.27	
+4	numbers	own public function added: compile	units	585.58	
+4	numbers	own public function added: compile	prefusion	547.41	
+4	numbers	own public function added: link	fusion	334.57	0
+4	numbers	own public function added: link	units	275.03	3
+4	numbers	own public function added: link	prefusion	2452.01	0
+4	numbers	own nothing kept: link	fusion	377.70	0
+4	numbers	own nothing kept: link	units	418.85	5
+4	numbers	own nothing kept: link	prefusion	2569.20	0
+4	numbers	own for development: link	fusion	215.32	0
+4	numbers	own for development: link	units	223.60	0
+4	numbers	own for development: link	prefusion	220.38	0
+4	records	one unit edited: ship	fusion	439.18	
+4	records	one unit edited: ship	units	448.67	
+4	records	one unit edited: ship	prefusion	452.90	
+4	records	one unit edited: ship --dev	fusion	355.85	
+4	records	one unit edited: ship --dev	units	322.37	
+4	records	one unit edited: ship --dev	prefusion	306.04	
+4	records	lib both edited, package: compile	fusion	493.60	
+4	records	lib both edited, package: compile	units	477.57	
+4	records	lib both edited, package: compile	prefusion	454.62	
+4	records	lib both edited, client: compile	fusion	236.03	
+4	records	lib both edited, client: compile	units	234.83	
+4	records	lib both edited, client: compile	prefusion	229.48	
+4	records	lib both edited: link	fusion	333.47	0
+4	records	lib both edited: link	units	286.81	4
+4	records	lib both edited: link	prefusion	2598.31	0
+4	records	lib nothing edited: link	fusion	342.33	0
+4	records	lib nothing edited: link	units	208.47	0
+4	records	lib nothing edited: link	prefusion	2655.33	0
+4	records	lib client edited: compile	fusion	278.44	
+4	records	lib client edited: compile	units	300.78	
+4	records	lib client edited: compile	prefusion	213.81	
+4	records	lib client edited: link	fusion	350.05	0
+4	records	lib client edited: link	units	270.54	3
+4	records	lib client edited: link	prefusion	2644.01	0
+4	records	lib package edited: compile	fusion	547.70	
+4	records	lib package edited: compile	units	554.65	
+4	records	lib package edited: compile	prefusion	466.21	
+4	records	lib package edited: link	fusion	330.68	0
+4	records	lib package edited: link	units	294.77	3
+4	records	lib package edited: link	prefusion	2565.52	0
+4	records	lib package edit undone: compile	fusion	599.33	
+4	records	lib package edit undone: compile	units	548.24	
+4	records	lib package edit undone: compile	prefusion	474.60	
+4	records	lib package edit undone: link	fusion	338.40	0
+4	records	lib package edit undone: link	units	187.02	0
+4	records	lib package edit undone: link	prefusion	2559.70	0
+4	records	lib public function added: compile	fusion	497.44	
+4	records	lib public function added: compile	units	537.34	
+4	records	lib public function added: compile	prefusion	454.46	
+4	records	lib public function added: link	fusion	339.32	0
+4	records	lib public function added: link	units	289.35	3
+4	records	lib public function added: link	prefusion	2656.78	0
+4	records	lib nothing kept: link	fusion	379.97	0
+4	records	lib nothing kept: link	units	384.25	5
+4	records	lib nothing kept: link	prefusion	2597.98	0
+4	records	lib for development: link	fusion	223.67	0
+4	records	lib for development: link	units	223.51	0
+4	records	lib for development: link	prefusion	227.12	0
+4	records	own both edited, package: compile	fusion	695.09	
+4	records	own both edited, package: compile	units	665.95	
+4	records	own both edited, package: compile	prefusion	634.49	
+4	records	own both edited, client: compile	fusion	225.90	
+4	records	own both edited, client: compile	units	217.20	
+4	records	own both edited, client: compile	prefusion	205.07	
+4	records	own both edited: link	fusion	342.58	0
+4	records	own both edited: link	units	302.06	4
+4	records	own both edited: link	prefusion	2567.97	0
+4	records	own nothing edited: link	fusion	364.07	0
+4	records	own nothing edited: link	units	191.97	0
+4	records	own nothing edited: link	prefusion	2560.73	0
+4	records	own client edited: compile	fusion	235.75	
+4	records	own client edited: compile	units	224.72	
+4	records	own client edited: compile	prefusion	196.74	
+4	records	own client edited: link	fusion	363.59	0
+4	records	own client edited: link	units	298.06	2
+4	records	own client edited: link	prefusion	2545.79	0
+4	records	own package edited: compile	fusion	693.43	
+4	records	own package edited: compile	units	628.75	
+4	records	own package edited: compile	prefusion	658.50	
+4	records	own package edited: link	fusion	337.70	0
+4	records	own package edited: link	units	286.10	3
+4	records	own package edited: link	prefusion	2561.00	0
+4	records	own package edit undone: compile	fusion	619.93	
+4	records	own package edit undone: compile	units	617.01	
+4	records	own package edit undone: compile	prefusion	644.53	
+4	records	own package edit undone: link	fusion	383.07	0
+4	records	own package edit undone: link	units	222.95	0
+4	records	own package edit undone: link	prefusion	2559.98	0
+4	records	own public function added: compile	fusion	629.85	
+4	records	own public function added: compile	units	678.42	
+4	records	own public function added: compile	prefusion	624.19	
+4	records	own public function added: link	fusion	350.52	0
+4	records	own public function added: link	units	292.36	3
+4	records	own public function added: link	prefusion	2597.94	0
+4	records	own nothing kept: link	fusion	405.73	0
+4	records	own nothing kept: link	units	430.25	5
+4	records	own nothing kept: link	prefusion	2605.01	0
+4	records	own for development: link	fusion	228.34	0
+4	records	own for development: link	units	219.89	0
+4	records	own for development: link	prefusion	218.88	0
+5	numbers	one unit edited: ship	units	448.34	
+5	numbers	one unit edited: ship	prefusion	478.43	
+5	numbers	one unit edited: ship	fusion	471.28	
+5	numbers	one unit edited: ship --dev	units	349.14	
+5	numbers	one unit edited: ship --dev	prefusion	313.61	
+5	numbers	one unit edited: ship --dev	fusion	353.37	
+5	numbers	lib both edited, package: compile	units	487.45	
+5	numbers	lib both edited, package: compile	prefusion	486.59	
+5	numbers	lib both edited, package: compile	fusion	475.17	
+5	numbers	lib both edited, client: compile	units	229.59	
+5	numbers	lib both edited, client: compile	prefusion	232.36	
+5	numbers	lib both edited, client: compile	fusion	244.65	
+5	numbers	lib both edited: link	units	281.00	3
+5	numbers	lib both edited: link	prefusion	2594.75	0
+5	numbers	lib both edited: link	fusion	347.24	0
+5	numbers	lib nothing edited: link	units	206.71	0
+5	numbers	lib nothing edited: link	prefusion	2582.02	0
+5	numbers	lib nothing edited: link	fusion	406.22	0
+5	numbers	lib client edited: compile	units	277.05	
+5	numbers	lib client edited: compile	prefusion	229.65	
+5	numbers	lib client edited: compile	fusion	273.67	
+5	numbers	lib client edited: link	units	288.42	3
+5	numbers	lib client edited: link	prefusion	2598.50	0
+5	numbers	lib client edited: link	fusion	368.42	0
+5	numbers	lib package edited: compile	units	559.11	
+5	numbers	lib package edited: compile	prefusion	516.66	
+5	numbers	lib package edited: compile	fusion	537.93	
+5	numbers	lib package edited: link	units	283.48	3
+5	numbers	lib package edited: link	prefusion	2554.06	0
+5	numbers	lib package edited: link	fusion	366.41	0
+5	numbers	lib package edit undone: compile	units	599.49	
+5	numbers	lib package edit undone: compile	prefusion	485.64	
+5	numbers	lib package edit undone: compile	fusion	531.74	
+5	numbers	lib package edit undone: link	units	206.84	0
+5	numbers	lib package edit undone: link	prefusion	2623.73	0
+5	numbers	lib package edit undone: link	fusion	336.19	0
+5	numbers	lib public function added: compile	units	468.09	
+5	numbers	lib public function added: compile	prefusion	443.06	
+5	numbers	lib public function added: compile	fusion	541.06	
+5	numbers	lib public function added: link	units	278.73	3
+5	numbers	lib public function added: link	prefusion	2568.08	0
+5	numbers	lib public function added: link	fusion	333.29	0
+5	numbers	lib nothing kept: link	units	423.17	5
+5	numbers	lib nothing kept: link	prefusion	2595.82	0
+5	numbers	lib nothing kept: link	fusion	353.80	0
+5	numbers	lib for development: link	units	220.01	0
+5	numbers	lib for development: link	prefusion	216.41	0
+5	numbers	lib for development: link	fusion	226.46	0
+5	numbers	own both edited, package: compile	units	620.02	
+5	numbers	own both edited, package: compile	prefusion	593.53	
+5	numbers	own both edited, package: compile	fusion	607.85	
+5	numbers	own both edited, client: compile	units	221.00	
+5	numbers	own both edited, client: compile	prefusion	203.38	
+5	numbers	own both edited, client: compile	fusion	225.44	
+5	numbers	own both edited: link	units	279.03	4
+5	numbers	own both edited: link	prefusion	2474.23	0
+5	numbers	own both edited: link	fusion	377.56	0
+5	numbers	own nothing edited: link	units	224.16	0
+5	numbers	own nothing edited: link	prefusion	2518.01	0
+5	numbers	own nothing edited: link	fusion	324.11	0
+5	numbers	own client edited: compile	units	225.01	
+5	numbers	own client edited: compile	prefusion	176.44	
+5	numbers	own client edited: compile	fusion	222.78	
+5	numbers	own client edited: link	units	303.38	2
+5	numbers	own client edited: link	prefusion	2501.55	0
+5	numbers	own client edited: link	fusion	362.12	0
+5	numbers	own package edited: compile	units	625.71	
+5	numbers	own package edited: compile	prefusion	585.78	
+5	numbers	own package edited: compile	fusion	679.31	
+5	numbers	own package edited: link	units	293.85	3
+5	numbers	own package edited: link	prefusion	2569.70	0
+5	numbers	own package edited: link	fusion	342.43	0
+5	numbers	own package edit undone: compile	units	655.06	
+5	numbers	own package edit undone: compile	prefusion	640.64	
+5	numbers	own package edit undone: compile	fusion	583.64	
+5	numbers	own package edit undone: link	units	207.83	0
+5	numbers	own package edit undone: link	prefusion	2576.97	0
+5	numbers	own package edit undone: link	fusion	337.01	0
+5	numbers	own public function added: compile	units	595.07	
+5	numbers	own public function added: compile	prefusion	554.71	
+5	numbers	own public function added: compile	fusion	681.86	
+5	numbers	own public function added: link	units	293.84	3
+5	numbers	own public function added: link	prefusion	2550.76	0
+5	numbers	own public function added: link	fusion	342.55	0
+5	numbers	own nothing kept: link	units	391.13	5
+5	numbers	own nothing kept: link	prefusion	2563.28	0
+5	numbers	own nothing kept: link	fusion	350.89	0
+5	numbers	own for development: link	units	217.73	0
+5	numbers	own for development: link	prefusion	219.31	0
+5	numbers	own for development: link	fusion	219.51	0
+5	records	one unit edited: ship	units	427.00	
+5	records	one unit edited: ship	prefusion	431.68	
+5	records	one unit edited: ship	fusion	417.66	
+5	records	one unit edited: ship --dev	units	307.05	
+5	records	one unit edited: ship --dev	prefusion	301.19	
+5	records	one unit edited: ship --dev	fusion	323.27	
+5	records	lib both edited, package: compile	units	514.17	
+5	records	lib both edited, package: compile	prefusion	482.65	
+5	records	lib both edited, package: compile	fusion	488.20	
+5	records	lib both edited, client: compile	units	230.99	
+5	records	lib both edited, client: compile	prefusion	241.49	
+5	records	lib both edited, client: compile	fusion	256.50	
+5	records	lib both edited: link	units	305.68	4
+5	records	lib both edited: link	prefusion	2590.88	0
+5	records	lib both edited: link	fusion	342.92	0
+5	records	lib nothing edited: link	units	209.80	0
+5	records	lib nothing edited: link	prefusion	2569.93	0
+5	records	lib nothing edited: link	fusion	348.47	0
+5	records	lib client edited: compile	units	277.68	
+5	records	lib client edited: compile	prefusion	208.72	
+5	records	lib client edited: compile	fusion	262.41	
+5	records	lib client edited: link	units	315.19	3
+5	records	lib client edited: link	prefusion	2634.64	0
+5	records	lib client edited: link	fusion	340.42	0
+5	records	lib package edited: compile	units	553.93	
+5	records	lib package edited: compile	prefusion	534.86	
+5	records	lib package edited: compile	fusion	566.32	
+5	records	lib package edited: link	units	288.49	3
+5	records	lib package edited: link	prefusion	2576.94	0
+5	records	lib package edited: link	fusion	342.55	0
+5	records	lib package edit undone: compile	units	544.73	
+5	records	lib package edit undone: compile	prefusion	528.12	
+5	records	lib package edit undone: compile	fusion	573.00	
+5	records	lib package edit undone: link	units	205.61	0
+5	records	lib package edit undone: link	prefusion	2611.74	0
+5	records	lib package edit undone: link	fusion	355.62	0
+5	records	lib public function added: compile	units	547.25	
+5	records	lib public function added: compile	prefusion	481.73	
+5	records	lib public function added: compile	fusion	550.95	
+5	records	lib public function added: link	units	292.72	3
+5	records	lib public function added: link	prefusion	2559.07	0
+5	records	lib public function added: link	fusion	344.20	0
+5	records	lib nothing kept: link	units	378.73	5
+5	records	lib nothing kept: link	prefusion	2599.44	0
+5	records	lib nothing kept: link	fusion	364.45	0
+5	records	lib for development: link	units	231.75	0
+5	records	lib for development: link	prefusion	219.61	0
+5	records	lib for development: link	fusion	236.70	0
+5	records	own both edited, package: compile	units	678.00	
+5	records	own both edited, package: compile	prefusion	663.04	
+5	records	own both edited, package: compile	fusion	664.60	
+5	records	own both edited, client: compile	units	223.59	
+5	records	own both edited, client: compile	prefusion	212.58	
+5	records	own both edited, client: compile	fusion	219.06	
+5	records	own both edited: link	units	293.53	4
+5	records	own both edited: link	prefusion	2583.16	0
+5	records	own both edited: link	fusion	368.06	0
+5	records	own nothing edited: link	units	203.55	0
+5	records	own nothing edited: link	prefusion	2543.28	0
+5	records	own nothing edited: link	fusion	359.04	0
+5	records	own client edited: compile	units	234.18	
+5	records	own client edited: compile	prefusion	179.19	
+5	records	own client edited: compile	fusion	217.52	
+5	records	own client edited: link	units	282.74	2
+5	records	own client edited: link	prefusion	2474.81	0
+5	records	own client edited: link	fusion	351.43	0
+5	records	own package edited: compile	units	681.63	
+5	records	own package edited: compile	prefusion	622.85	
+5	records	own package edited: compile	fusion	697.21	
+5	records	own package edited: link	units	297.11	3
+5	records	own package edited: link	prefusion	2560.66	0
+5	records	own package edited: link	fusion	360.58	0
+5	records	own package edit undone: compile	units	703.54	
+5	records	own package edit undone: compile	prefusion	643.73	
+5	records	own package edit undone: compile	fusion	700.26	
+5	records	own package edit undone: link	units	203.10	0
+5	records	own package edit undone: link	prefusion	2570.94	0
+5	records	own package edit undone: link	fusion	379.59	0
+5	records	own public function added: compile	units	702.67	
+5	records	own public function added: compile	prefusion	602.50	
+5	records	own public function added: compile	fusion	632.27	
+5	records	own public function added: link	units	283.39	3
+5	records	own public function added: link	prefusion	2588.54	0
+5	records	own public function added: link	fusion	363.13	0
+5	records	own nothing kept: link	units	385.35	5
+5	records	own nothing kept: link	prefusion	2564.18	0
+5	records	own nothing kept: link	fusion	389.13	0
+5	records	own for development: link	units	226.42	0
+5	records	own for development: link	prefusion	224.37	0
+5	records	own for development: link	fusion	213.39	0
+0	series	one unit edited: ship	prefusion	453.16	
+0	series	one unit edited: ship	fusion	517.77	
+0	series	one unit edited: ship	units	456.08	
+0	series	one unit edited: ship --dev	prefusion	340.96	
+0	series	one unit edited: ship --dev	fusion	357.28	
+0	series	one unit edited: ship --dev	units	360.02	
+0	series	lib both edited, package: compile	prefusion	496.16	
+0	series	lib both edited, package: compile	fusion	535.21	
+0	series	lib both edited, package: compile	units	549.45	
+0	series	lib both edited, client: compile	prefusion	211.38	
+0	series	lib both edited, client: compile	fusion	250.03	
+0	series	lib both edited, client: compile	units	249.09	
+0	series	lib both edited: link	prefusion	2547.43	0
+0	series	lib both edited: link	fusion	370.51	0
+0	series	lib both edited: link	units	284.54	2
+0	series	lib nothing edited: link	prefusion	2506.49	0
+0	series	lib nothing edited: link	fusion	364.96	0
+0	series	lib nothing edited: link	units	218.64	0
+0	series	lib client edited: compile	prefusion	225.74	
+0	series	lib client edited: compile	fusion	291.52	
+0	series	lib client edited: compile	units	277.72	
+0	series	lib client edited: link	prefusion	2495.83	0
+0	series	lib client edited: link	fusion	356.14	0
+0	series	lib client edited: link	units	258.47	2
+0	series	lib package edited: compile	prefusion	476.61	
+0	series	lib package edited: compile	fusion	611.41	
+0	series	lib package edited: compile	units	583.41	
+0	series	lib package edited: link	prefusion	2502.43	0
+0	series	lib package edited: link	fusion	373.73	0
+0	series	lib package edited: link	units	276.33	2
+0	series	lib package edit undone: compile	prefusion	572.00	
+0	series	lib package edit undone: compile	fusion	617.61	
+0	series	lib package edit undone: compile	units	573.49	
+0	series	lib package edit undone: link	prefusion	2494.64	0
+0	series	lib package edit undone: link	fusion	365.21	0
+0	series	lib package edit undone: link	units	217.07	0
+0	series	lib public function added: compile	prefusion	568.43	
+0	series	lib public function added: compile	fusion	580.05	
+0	series	lib public function added: compile	units	584.10	
+0	series	lib public function added: link	prefusion	2530.07	0
+0	series	lib public function added: link	fusion	394.69	0
+0	series	lib public function added: link	units	260.49	2
+0	series	lib nothing kept: link	prefusion	2546.79	0
+0	series	lib nothing kept: link	fusion	374.67	0
+0	series	lib nothing kept: link	units	397.52	5
+0	series	lib for development: link	prefusion	215.84	0
+0	series	lib for development: link	fusion	220.23	0
+0	series	lib for development: link	units	220.24	0
+0	series	own both edited, package: compile	prefusion	679.95	
+0	series	own both edited, package: compile	fusion	678.08	
+0	series	own both edited, package: compile	units	670.58	
+0	series	own both edited, client: compile	prefusion	189.72	
+0	series	own both edited, client: compile	fusion	266.93	
+0	series	own both edited, client: compile	units	241.84	
+0	series	own both edited: link	prefusion	2761.35	0
+0	series	own both edited: link	fusion	485.86	0
+0	series	own both edited: link	units	328.53	4
+0	series	own nothing edited: link	prefusion	2571.42	0
+0	series	own nothing edited: link	fusion	438.32	0
+0	series	own nothing edited: link	units	230.14	0
+0	series	own client edited: compile	prefusion	225.34	
+0	series	own client edited: compile	fusion	287.72	
+0	series	own client edited: compile	units	223.71	
+0	series	own client edited: link	prefusion	2663.88	0
+0	series	own client edited: link	fusion	404.09	0
+0	series	own client edited: link	units	339.27	2
+0	series	own package edited: compile	prefusion	665.15	
+0	series	own package edited: compile	fusion	759.55	
+0	series	own package edited: compile	units	799.54	
+0	series	own package edited: link	prefusion	2707.14	0
+0	series	own package edited: link	fusion	395.51	0
+0	series	own package edited: link	units	291.32	3
+0	series	own package edit undone: compile	prefusion	680.46	
+0	series	own package edit undone: compile	fusion	669.24	
+0	series	own package edit undone: compile	units	751.83	
+0	series	own package edit undone: link	prefusion	2463.93	0
+0	series	own package edit undone: link	fusion	362.43	0
+0	series	own package edit undone: link	units	207.11	0
+0	series	own public function added: compile	prefusion	612.61	
+0	series	own public function added: compile	fusion	689.14	
+0	series	own public function added: compile	units	725.59	
+0	series	own public function added: link	prefusion	2554.38	0
+0	series	own public function added: link	fusion	348.66	0
+0	series	own public function added: link	units	282.51	3
+0	series	own nothing kept: link	prefusion	2507.06	0
+0	series	own nothing kept: link	fusion	390.12	0
+0	series	own nothing kept: link	units	370.48	5
+0	series	own for development: link	prefusion	234.55	0
+0	series	own for development: link	fusion	217.84	0
+0	series	own for development: link	units	216.38	0
+0	median_filter	one unit edited: ship	prefusion	1216.04	
+0	median_filter	one unit edited: ship	fusion	1241.97	
+0	median_filter	one unit edited: ship	units	1251.68	
+0	median_filter	one unit edited: ship --dev	prefusion	810.45	
+0	median_filter	one unit edited: ship --dev	fusion	969.02	
+0	median_filter	one unit edited: ship --dev	units	899.25	
+0	median_filter	own both edited, package: compile	prefusion	633.78	
+0	median_filter	own both edited, package: compile	fusion	727.98	
+0	median_filter	own both edited, package: compile	units	708.05	
+0	median_filter	own both edited, client: compile	prefusion	274.66	
+0	median_filter	own both edited, client: compile	fusion	309.57	
+0	median_filter	own both edited, client: compile	units	315.80	
+0	median_filter	own both edited: link	prefusion	617.21	0
+0	median_filter	own both edited: link	fusion	607.46	0
+0	median_filter	own both edited: link	units	534.19	4
+0	median_filter	own nothing edited: link	prefusion	616.47	0
+0	median_filter	own nothing edited: link	fusion	604.76	0
+0	median_filter	own nothing edited: link	units	331.05	0
+0	median_filter	own client edited: compile	prefusion	268.09	
+0	median_filter	own client edited: compile	fusion	365.29	
+0	median_filter	own client edited: compile	units	301.58	
+0	median_filter	own client edited: link	prefusion	604.02	0
+0	median_filter	own client edited: link	fusion	623.33	0
+0	median_filter	own client edited: link	units	601.17	2
+0	median_filter	own package edited: compile	prefusion	604.99	
+0	median_filter	own package edited: compile	fusion	803.03	
+0	median_filter	own package edited: compile	units	713.53	
+0	median_filter	own package edited: link	prefusion	604.65	0
+0	median_filter	own package edited: link	fusion	599.37	0
+0	median_filter	own package edited: link	units	375.93	2
+0	median_filter	own package edit undone: compile	prefusion	623.19	
+0	median_filter	own package edit undone: compile	fusion	705.39	
+0	median_filter	own package edit undone: compile	units	761.91	
+0	median_filter	own package edit undone: link	prefusion	610.25	0
+0	median_filter	own package edit undone: link	fusion	601.16	0
+0	median_filter	own package edit undone: link	units	295.44	0
+0	median_filter	own public function added: compile	prefusion	677.19	
+0	median_filter	own public function added: compile	fusion	753.11	
+0	median_filter	own public function added: compile	units	813.44	
+0	median_filter	own public function added: link	prefusion	617.68	0
+0	median_filter	own public function added: link	fusion	600.18	0
+0	median_filter	own public function added: link	units	375.61	2
+0	median_filter	own nothing kept: link	prefusion	620.03	0
+0	median_filter	own nothing kept: link	fusion	603.09	0
+0	median_filter	own nothing kept: link	units	623.41	5
+0	median_filter	own for development: link	prefusion	120.96	0
+0	median_filter	own for development: link	fusion	123.25	0
+0	median_filter	own for development: link	units	122.64	0
+1	series	one unit edited: ship	fusion	474.30	
+1	series	one unit edited: ship	units	440.09	
+1	series	one unit edited: ship	prefusion	430.26	
+1	series	one unit edited: ship --dev	fusion	373.54	
+1	series	one unit edited: ship --dev	units	326.00	
+1	series	one unit edited: ship --dev	prefusion	334.08	
+1	series	lib both edited, package: compile	fusion	521.68	
+1	series	lib both edited, package: compile	units	501.57	
+1	series	lib both edited, package: compile	prefusion	470.41	
+1	series	lib both edited, client: compile	fusion	282.66	
+1	series	lib both edited, client: compile	units	221.10	
+1	series	lib both edited, client: compile	prefusion	206.32	
+1	series	lib both edited: link	fusion	350.79	0
+1	series	lib both edited: link	units	279.02	2
+1	series	lib both edited: link	prefusion	2453.08	0
+1	series	lib nothing edited: link	fusion	347.40	0
+1	series	lib nothing edited: link	units	193.58	0
+1	series	lib nothing edited: link	prefusion	2488.11	0
+1	series	lib client edited: compile	fusion	291.64	
+1	series	lib client edited: compile	units	295.31	
+1	series	lib client edited: compile	prefusion	207.74	
+1	series	lib client edited: link	fusion	352.57	0
+1	series	lib client edited: link	units	253.99	2
+1	series	lib client edited: link	prefusion	2475.92	0
+1	series	lib package edited: compile	fusion	537.21	
+1	series	lib package edited: compile	units	564.01	
+1	series	lib package edited: compile	prefusion	467.13	
+1	series	lib package edited: link	fusion	360.70	0
+1	series	lib package edited: link	units	252.28	2
+1	series	lib package edited: link	prefusion	2470.93	0
+1	series	lib package edit undone: compile	fusion	509.82	
+1	series	lib package edit undone: compile	units	573.70	
+1	series	lib package edit undone: compile	prefusion	553.56	
+1	series	lib package edit undone: link	fusion	346.50	0
+1	series	lib package edit undone: link	units	188.28	0
+1	series	lib package edit undone: link	prefusion	2522.28	0
+1	series	lib public function added: compile	fusion	570.03	
+1	series	lib public function added: compile	units	579.09	
+1	series	lib public function added: compile	prefusion	454.18	
+1	series	lib public function added: link	fusion	345.51	0
+1	series	lib public function added: link	units	250.63	2
+1	series	lib public function added: link	prefusion	2484.05	0
+1	series	lib nothing kept: link	fusion	373.02	0
+1	series	lib nothing kept: link	units	387.13	5
+1	series	lib nothing kept: link	prefusion	2470.91	0
+1	series	lib for development: link	fusion	230.28	0
+1	series	lib for development: link	units	214.21	0
+1	series	lib for development: link	prefusion	219.81	0
+1	series	own both edited, package: compile	fusion	680.64	
+1	series	own both edited, package: compile	units	658.23	
+1	series	own both edited, package: compile	prefusion	656.73	
+1	series	own both edited, client: compile	fusion	221.92	
+1	series	own both edited, client: compile	units	203.25	
+1	series	own both edited, client: compile	prefusion	184.78	
+1	series	own both edited: link	fusion	344.53	0
+1	series	own both edited: link	units	292.12	4
+1	series	own both edited: link	prefusion	2429.11	0
+1	series	own nothing edited: link	fusion	358.46	0
+1	series	own nothing edited: link	units	174.55	0
+1	series	own nothing edited: link	prefusion	2432.78	0
+1	series	own client edited: compile	fusion	223.88	
+1	series	own client edited: compile	units	236.18	
+1	series	own client edited: compile	prefusion	183.47	
+1	series	own client edited: link	fusion	345.87	0
+1	series	own client edited: link	units	273.28	2
+1	series	own client edited: link	prefusion	2409.52	0
+1	series	own package edited: compile	fusion	657.47	
+1	series	own package edited: compile	units	729.51	
+1	series	own package edited: compile	prefusion	594.39	
+1	series	own package edited: link	fusion	359.33	0
+1	series	own package edited: link	units	270.41	3
+1	series	own package edited: link	prefusion	2405.55	0
+1	series	own package edit undone: compile	fusion	700.01	
+1	series	own package edit undone: compile	units	717.73	
+1	series	own package edit undone: compile	prefusion	650.56	
+1	series	own package edit undone: link	fusion	368.17	0
+1	series	own package edit undone: link	units	187.24	0
+1	series	own package edit undone: link	prefusion	2387.76	0
+1	series	own public function added: compile	fusion	652.29	
+1	series	own public function added: compile	units	721.97	
+1	series	own public function added: compile	prefusion	586.73	
+1	series	own public function added: link	fusion	355.91	0
+1	series	own public function added: link	units	273.72	3
+1	series	own public function added: link	prefusion	2397.86	0
+1	series	own nothing kept: link	fusion	371.53	0
+1	series	own nothing kept: link	units	394.82	5
+1	series	own nothing kept: link	prefusion	2412.55	0
+1	series	own for development: link	fusion	211.89	0
+1	series	own for development: link	units	213.16	0
+1	series	own for development: link	prefusion	208.67	0
+1	median_filter	one unit edited: ship	fusion	1140.51	
+1	median_filter	one unit edited: ship	units	1141.47	
+1	median_filter	one unit edited: ship	prefusion	1155.47	
+1	median_filter	one unit edited: ship --dev	fusion	845.61	
+1	median_filter	one unit edited: ship --dev	units	849.10	
+1	median_filter	one unit edited: ship --dev	prefusion	806.44	
+1	median_filter	own both edited, package: compile	fusion	649.62	
+1	median_filter	own both edited, package: compile	units	639.63	
+1	median_filter	own both edited, package: compile	prefusion	623.30	
+1	median_filter	own both edited, client: compile	fusion	298.38	
+1	median_filter	own both edited, client: compile	units	297.83	
+1	median_filter	own both edited, client: compile	prefusion	264.71	
+1	median_filter	own both edited: link	fusion	619.90	0
+1	median_filter	own both edited: link	units	536.67	4
+1	median_filter	own both edited: link	prefusion	611.80	0
+1	median_filter	own nothing edited: link	fusion	611.85	0
+1	median_filter	own nothing edited: link	units	325.78	0
+1	median_filter	own nothing edited: link	prefusion	619.61	0
+1	median_filter	own client edited: compile	fusion	345.60	
+1	median_filter	own client edited: compile	units	312.72	
+1	median_filter	own client edited: compile	prefusion	277.82	
+1	median_filter	own client edited: link	fusion	631.53	0
+1	median_filter	own client edited: link	units	529.25	2
+1	median_filter	own client edited: link	prefusion	608.41	0
+1	median_filter	own package edited: compile	fusion	674.83	
+1	median_filter	own package edited: compile	units	719.49	
+1	median_filter	own package edited: compile	prefusion	599.87	
+1	median_filter	own package edited: link	fusion	595.83	0
+1	median_filter	own package edited: link	units	368.79	2
+1	median_filter	own package edited: link	prefusion	603.80	0
+1	median_filter	own package edit undone: compile	fusion	676.30	
+1	median_filter	own package edit undone: compile	units	751.36	
+1	median_filter	own package edit undone: compile	prefusion	608.05	
+1	median_filter	own package edit undone: link	fusion	588.00	0
+1	median_filter	own package edit undone: link	units	269.76	0
+1	median_filter	own package edit undone: link	prefusion	601.89	0
+1	median_filter	own public function added: compile	fusion	623.24	
+1	median_filter	own public function added: compile	units	714.68	
+1	median_filter	own public function added: compile	prefusion	598.00	
+1	median_filter	own public function added: link	fusion	590.94	0
+1	median_filter	own public function added: link	units	372.18	2
+1	median_filter	own public function added: link	prefusion	605.03	0
+1	median_filter	own nothing kept: link	fusion	594.74	0
+1	median_filter	own nothing kept: link	units	569.70	5
+1	median_filter	own nothing kept: link	prefusion	614.81	0
+1	median_filter	own for development: link	fusion	119.48	0
+1	median_filter	own for development: link	units	122.89	0
+1	median_filter	own for development: link	prefusion	123.91	0
+2	series	one unit edited: ship	units	436.39	
+2	series	one unit edited: ship	prefusion	423.61	
+2	series	one unit edited: ship	fusion	451.44	
+2	series	one unit edited: ship --dev	units	294.83	
+2	series	one unit edited: ship --dev	prefusion	344.34	
+2	series	one unit edited: ship --dev	fusion	322.80	
+2	series	lib both edited, package: compile	units	578.49	
+2	series	lib both edited, package: compile	prefusion	454.78	
+2	series	lib both edited, package: compile	fusion	490.78	
+2	series	lib both edited, client: compile	units	225.78	
+2	series	lib both edited, client: compile	prefusion	203.88	
+2	series	lib both edited, client: compile	fusion	245.42	
+2	series	lib both edited: link	units	276.48	2
+2	series	lib both edited: link	prefusion	2429.08	0
+2	series	lib both edited: link	fusion	345.75	0
+2	series	lib nothing edited: link	units	189.35	0
+2	series	lib nothing edited: link	prefusion	2437.56	0
+2	series	lib nothing edited: link	fusion	357.13	0
+2	series	lib client edited: compile	units	265.88	
+2	series	lib client edited: compile	prefusion	203.50	
+2	series	lib client edited: compile	fusion	255.45	
+2	series	lib client edited: link	units	240.48	2
+2	series	lib client edited: link	prefusion	2442.07	0
+2	series	lib client edited: link	fusion	351.49	0
+2	series	lib package edited: compile	units	549.50	
+2	series	lib package edited: compile	prefusion	439.92	
+2	series	lib package edited: compile	fusion	485.36	
+2	series	lib package edited: link	units	250.72	2
+2	series	lib package edited: link	prefusion	2441.42	0
+2	series	lib package edited: link	fusion	344.86	0
+2	series	lib package edit undone: compile	units	546.82	
+2	series	lib package edit undone: compile	prefusion	505.48	
+2	series	lib package edit undone: compile	fusion	519.81	
+2	series	lib package edit undone: link	units	188.26	0
+2	series	lib package edit undone: link	prefusion	2448.24	0
+2	series	lib package edit undone: link	fusion	364.44	0
+2	series	lib public function added: compile	units	539.18	
+2	series	lib public function added: compile	prefusion	454.18	
+2	series	lib public function added: compile	fusion	534.14	
+2	series	lib public function added: link	units	250.14	2
+2	series	lib public function added: link	prefusion	2492.72	0
+2	series	lib public function added: link	fusion	352.28	0
+2	series	lib nothing kept: link	units	378.92	5
+2	series	lib nothing kept: link	prefusion	2480.71	0
+2	series	lib nothing kept: link	fusion	366.79	0
+2	series	lib for development: link	units	238.29	0
+2	series	lib for development: link	prefusion	221.99	0
+2	series	lib for development: link	fusion	225.63	0
+2	series	own both edited, package: compile	units	632.49	
+2	series	own both edited, package: compile	prefusion	625.98	
+2	series	own both edited, package: compile	fusion	646.10	
+2	series	own both edited, client: compile	units	193.49	
+2	series	own both edited, client: compile	prefusion	182.79	
+2	series	own both edited, client: compile	fusion	209.97	
+2	series	own both edited: link	units	289.49	4
+2	series	own both edited: link	prefusion	2411.71	0
+2	series	own both edited: link	fusion	359.82	0
+2	series	own nothing edited: link	units	182.79	0
+2	series	own nothing edited: link	prefusion	2413.81	0
+2	series	own nothing edited: link	fusion	349.17	0
+2	series	own client edited: compile	units	223.70	
+2	series	own client edited: compile	prefusion	176.47	
+2	series	own client edited: compile	fusion	216.12	
+2	series	own client edited: link	units	267.61	2
+2	series	own client edited: link	prefusion	2390.96	0
+2	series	own client edited: link	fusion	357.24	0
+2	series	own package edited: compile	units	684.95	
+2	series	own package edited: compile	prefusion	571.44	
+2	series	own package edited: compile	fusion	630.28	
+2	series	own package edited: link	units	263.15	3
+2	series	own package edited: link	prefusion	2405.63	0
+2	series	own package edited: link	fusion	351.74	0
+2	series	own package edit undone: compile	units	668.17	
+2	series	own package edit undone: compile	prefusion	646.47	
+2	series	own package edit undone: compile	fusion	654.58	
+2	series	own package edit undone: link	units	181.76	0
+2	series	own package edit undone: link	prefusion	2376.42	0
+2	series	own package edit undone: link	fusion	341.91	0
+2	series	own public function added: compile	units	682.48	
+2	series	own public function added: compile	prefusion	561.42	
+2	series	own public function added: compile	fusion	627.16	
+2	series	own public function added: link	units	275.89	3
+2	series	own public function added: link	prefusion	2390.05	0
+2	series	own public function added: link	fusion	360.05	0
+2	series	own nothing kept: link	units	374.47	5
+2	series	own nothing kept: link	prefusion	2440.96	0
+2	series	own nothing kept: link	fusion	401.06	0
+2	series	own for development: link	units	207.34	0
+2	series	own for development: link	prefusion	206.76	0
+2	series	own for development: link	fusion	207.29	0
+2	median_filter	one unit edited: ship	units	1117.51	
+2	median_filter	one unit edited: ship	prefusion	1108.96	
+2	median_filter	one unit edited: ship	fusion	1117.83	
+2	median_filter	one unit edited: ship --dev	units	830.07	
+2	median_filter	one unit edited: ship --dev	prefusion	733.00	
+2	median_filter	one unit edited: ship --dev	fusion	839.22	
+2	median_filter	own both edited, package: compile	units	601.52	
+2	median_filter	own both edited, package: compile	prefusion	576.97	
+2	median_filter	own both edited, package: compile	fusion	615.34	
+2	median_filter	own both edited, client: compile	units	286.30	
+2	median_filter	own both edited, client: compile	prefusion	251.65	
+2	median_filter	own both edited, client: compile	fusion	290.68	
+2	median_filter	own both edited: link	units	521.22	4
+2	median_filter	own both edited: link	prefusion	603.46	0
+2	median_filter	own both edited: link	fusion	605.53	0
+2	median_filter	own nothing edited: link	units	313.38	0
+2	median_filter	own nothing edited: link	prefusion	604.95	0
+2	median_filter	own nothing edited: link	fusion	587.80	0
+2	median_filter	own client edited: compile	units	292.41	
+2	median_filter	own client edited: compile	prefusion	263.86	
+2	median_filter	own client edited: compile	fusion	315.37	
+2	median_filter	own client edited: link	units	518.46	2
+2	median_filter	own client edited: link	prefusion	604.40	0
+2	median_filter	own client edited: link	fusion	610.66	0
+2	median_filter	own package edited: compile	units	696.93	
+2	median_filter	own package edited: compile	prefusion	611.61	
+2	median_filter	own package edited: compile	fusion	670.94	
+2	median_filter	own package edited: link	units	368.32	2
+2	median_filter	own package edited: link	prefusion	606.40	0
+2	median_filter	own package edited: link	fusion	583.17	0
+2	median_filter	own package edit undone: compile	units	685.07	
+2	median_filter	own package edit undone: compile	prefusion	566.08	
+2	median_filter	own package edit undone: compile	fusion	587.66	
+2	median_filter	own package edit undone: link	units	266.92	0
+2	median_filter	own package edit undone: link	prefusion	606.86	0
+2	median_filter	own package edit undone: link	fusion	588.06	0
+2	median_filter	own public function added: compile	units	691.26	
+2	median_filter	own public function added: compile	prefusion	579.32	
+2	median_filter	own public function added: compile	fusion	682.67	
+2	median_filter	own public function added: link	units	376.02	2
+2	median_filter	own public function added: link	prefusion	607.38	0
+2	median_filter	own public function added: link	fusion	561.13	0
+2	median_filter	own nothing kept: link	units	577.92	5
+2	median_filter	own nothing kept: link	prefusion	601.44	0
+2	median_filter	own nothing kept: link	fusion	600.21	0
+2	median_filter	own for development: link	units	120.69	0
+2	median_filter	own for development: link	prefusion	122.80	0
+2	median_filter	own for development: link	fusion	122.11	0
+3	series	one unit edited: ship	prefusion	422.34	
+3	series	one unit edited: ship	fusion	450.37	
+3	series	one unit edited: ship	units	423.80	
+3	series	one unit edited: ship --dev	prefusion	319.65	
+3	series	one unit edited: ship --dev	fusion	317.28	
+3	series	one unit edited: ship --dev	units	290.23	
+3	series	lib both edited, package: compile	prefusion	483.26	
+3	series	lib both edited, package: compile	fusion	502.80	
+3	series	lib both edited, package: compile	units	545.09	
+3	series	lib both edited, client: compile	prefusion	199.07	
+3	series	lib both edited, client: compile	fusion	238.45	
+3	series	lib both edited, client: compile	units	215.00	
+3	series	lib both edited: link	prefusion	2425.56	0
+3	series	lib both edited: link	fusion	347.03	0
+3	series	lib both edited: link	units	260.00	2
+3	series	lib nothing edited: link	prefusion	2447.49	0
+3	series	lib nothing edited: link	fusion	344.98	0
+3	series	lib nothing edited: link	units	185.03	0
+3	series	lib client edited: compile	prefusion	204.64	
+3	series	lib client edited: compile	fusion	277.46	
+3	series	lib client edited: compile	units	263.04	
+3	series	lib client edited: link	prefusion	2431.25	0
+3	series	lib client edited: link	fusion	337.17	0
+3	series	lib client edited: link	units	238.53	2
+3	series	lib package edited: compile	prefusion	440.30	
+3	series	lib package edited: compile	fusion	491.82	
+3	series	lib package edited: compile	units	524.06	
+3	series	lib package edited: link	prefusion	2439.58	0
+3	series	lib package edited: link	fusion	346.41	0
+3	series	lib package edited: link	units	244.77	2
+3	series	lib package edit undone: compile	prefusion	513.78	
+3	series	lib package edit undone: compile	fusion	510.48	
+3	series	lib package edit undone: compile	units	562.84	
+3	series	lib package edit undone: link	prefusion	2436.54	0
+3	series	lib package edit undone: link	fusion	339.94	0
+3	series	lib package edit undone: link	units	191.94	0
+3	series	lib public function added: compile	prefusion	464.74	
+3	series	lib public function added: compile	fusion	506.82	
+3	series	lib public function added: compile	units	544.16	
+3	series	lib public function added: link	prefusion	2439.33	0
+3	series	lib public function added: link	fusion	352.51	0
+3	series	lib public function added: link	units	250.06	2
+3	series	lib nothing kept: link	prefusion	2440.66	0
+3	series	lib nothing kept: link	fusion	365.36	0
+3	series	lib nothing kept: link	units	369.28	5
+3	series	lib for development: link	prefusion	208.98	0
+3	series	lib for development: link	fusion	218.60	0
+3	series	lib for development: link	units	211.83	0
+3	series	own both edited, package: compile	prefusion	647.56	
+3	series	own both edited, package: compile	fusion	624.63	
+3	series	own both edited, package: compile	units	656.20	
+3	series	own both edited, client: compile	prefusion	183.82	
+3	series	own both edited, client: compile	fusion	206.30	
+3	series	own both edited, client: compile	units	198.16	
+3	series	own both edited: link	prefusion	2439.18	0
+3	series	own both edited: link	fusion	347.32	0
+3	series	own both edited: link	units	314.02	4
+3	series	own nothing edited: link	prefusion	2395.85	0
+3	series	own nothing edited: link	fusion	344.76	0
+3	series	own nothing edited: link	units	173.13	0
+3	series	own client edited: compile	prefusion	167.29	
+3	series	own client edited: compile	fusion	213.63	
+3	series	own client edited: compile	units	221.81	
+3	series	own client edited: link	prefusion	2388.67	0
+3	series	own client edited: link	fusion	340.39	0
+3	series	own client edited: link	units	264.26	2
+3	series	own package edited: compile	prefusion	556.78	
+3	series	own package edited: compile	fusion	595.56	
+3	series	own package edited: compile	units	690.35	
+3	series	own package edited: link	prefusion	2383.00	0
+3	series	own package edited: link	fusion	351.74	0
+3	series	own package edited: link	units	267.94	3
+3	series	own package edit undone: compile	prefusion	611.27	
+3	series	own package edit undone: compile	fusion	634.41	
+3	series	own package edit undone: compile	units	707.79	
+3	series	own package edit undone: link	prefusion	2389.64	0
+3	series	own package edit undone: link	fusion	361.55	0
+3	series	own package edit undone: link	units	191.65	0
+3	series	own public function added: compile	prefusion	577.50	
+3	series	own public function added: compile	fusion	612.51	
+3	series	own public function added: compile	units	707.30	
+3	series	own public function added: link	prefusion	2379.34	0
+3	series	own public function added: link	fusion	339.87	0
+3	series	own public function added: link	units	261.85	3
+3	series	own nothing kept: link	prefusion	2370.63	0
+3	series	own nothing kept: link	fusion	354.65	0
+3	series	own nothing kept: link	units	369.76	5
+3	series	own for development: link	prefusion	206.51	0
+3	series	own for development: link	fusion	208.96	0
+3	series	own for development: link	units	207.32	0
+3	median_filter	one unit edited: ship	prefusion	1117.21	
+3	median_filter	one unit edited: ship	fusion	1088.23	
+3	median_filter	one unit edited: ship	units	1061.47	
+3	median_filter	one unit edited: ship --dev	prefusion	779.08	
+3	median_filter	one unit edited: ship --dev	fusion	809.85	
+3	median_filter	one unit edited: ship --dev	units	807.95	
+3	median_filter	own both edited, package: compile	prefusion	573.04	
+3	median_filter	own both edited, package: compile	fusion	619.14	
+3	median_filter	own both edited, package: compile	units	604.08	
+3	median_filter	own both edited, client: compile	prefusion	259.69	
+3	median_filter	own both edited, client: compile	fusion	295.66	
+3	median_filter	own both edited, client: compile	units	283.91	
+3	median_filter	own both edited: link	prefusion	603.67	0
+3	median_filter	own both edited: link	fusion	586.83	0
+3	median_filter	own both edited: link	units	520.65	4
+3	median_filter	own nothing edited: link	prefusion	596.22	0
+3	median_filter	own nothing edited: link	fusion	589.89	0
+3	median_filter	own nothing edited: link	units	324.15	0
+3	median_filter	own client edited: compile	prefusion	259.74	
+3	median_filter	own client edited: compile	fusion	302.01	
+3	median_filter	own client edited: compile	units	275.58	
+3	median_filter	own client edited: link	prefusion	600.82	0
+3	median_filter	own client edited: link	fusion	581.43	0
+3	median_filter	own client edited: link	units	556.59	2
+3	median_filter	own package edited: compile	prefusion	577.26	
+3	median_filter	own package edited: compile	fusion	644.72	
+3	median_filter	own package edited: compile	units	617.85	
+3	median_filter	own package edited: link	prefusion	603.86	0
+3	median_filter	own package edited: link	fusion	585.78	0
+3	median_filter	own package edited: link	units	388.07	2
+3	median_filter	own package edit undone: compile	prefusion	581.54	
+3	median_filter	own package edit undone: compile	fusion	613.92	
+3	median_filter	own package edit undone: compile	units	672.68	
+3	median_filter	own package edit undone: link	prefusion	614.53	0
+3	median_filter	own package edit undone: link	fusion	595.32	0
+3	median_filter	own package edit undone: link	units	274.73	0
+3	median_filter	own public function added: compile	prefusion	575.19	
+3	median_filter	own public function added: compile	fusion	660.17	
+3	median_filter	own public function added: compile	units	691.98	
+3	median_filter	own public function added: link	prefusion	613.93	0
+3	median_filter	own public function added: link	fusion	565.59	0
+3	median_filter	own public function added: link	units	367.74	2
+3	median_filter	own nothing kept: link	prefusion	612.02	0
+3	median_filter	own nothing kept: link	fusion	605.73	0
+3	median_filter	own nothing kept: link	units	573.27	5
+3	median_filter	own for development: link	prefusion	127.71	0
+3	median_filter	own for development: link	fusion	121.84	0
+3	median_filter	own for development: link	units	121.72	0
+4	series	one unit edited: ship	fusion	452.63	
+4	series	one unit edited: ship	units	425.70	
+4	series	one unit edited: ship	prefusion	406.24	
+4	series	one unit edited: ship --dev	fusion	324.45	
+4	series	one unit edited: ship --dev	units	288.21	
+4	series	one unit edited: ship --dev	prefusion	317.35	
+4	series	lib both edited, package: compile	fusion	461.27	
+4	series	lib both edited, package: compile	units	555.37	
+4	series	lib both edited, package: compile	prefusion	449.64	
+4	series	lib both edited, client: compile	fusion	245.12	
+4	series	lib both edited, client: compile	units	215.25	
+4	series	lib both edited, client: compile	prefusion	203.42	
+4	series	lib both edited: link	fusion	347.76	0
+4	series	lib both edited: link	units	266.88	2
+4	series	lib both edited: link	prefusion	2455.11	0
+4	series	lib nothing edited: link	fusion	365.60	0
+4	series	lib nothing edited: link	units	185.83	0
+4	series	lib nothing edited: link	prefusion	2452.29	0
+4	series	lib client edited: compile	fusion	247.85	
+4	series	lib client edited: compile	units	262.97	
+4	series	lib client edited: compile	prefusion	192.19	
+4	series	lib client edited: link	fusion	340.99	0
+4	series	lib client edited: link	units	237.31	2
+4	series	lib client edited: link	prefusion	2430.40	0
+4	series	lib package edited: compile	fusion	536.28	
+4	series	lib package edited: compile	units	546.10	
+4	series	lib package edited: compile	prefusion	439.03	
+4	series	lib package edited: link	fusion	350.07	0
+4	series	lib package edited: link	units	248.94	2
+4	series	lib package edited: link	prefusion	2427.23	0
+4	series	lib package edit undone: compile	fusion	471.74	
+4	series	lib package edit undone: compile	units	540.48	
+4	series	lib package edit undone: compile	prefusion	510.14	
+4	series	lib package edit undone: link	fusion	339.10	0
+4	series	lib package edit undone: link	units	181.58	0
+4	series	lib package edit undone: link	prefusion	2436.36	0
+4	series	lib public function added: compile	fusion	455.39	
+4	series	lib public function added: compile	units	533.65	
+4	series	lib public function added: compile	prefusion	442.18	
+4	series	lib public function added: link	fusion	341.66	0
+4	series	lib public function added: link	units	236.18	2
+4	series	lib public function added: link	prefusion	2414.05	0
+4	series	lib nothing kept: link	fusion	349.96	0
+4	series	lib nothing kept: link	units	364.39	5
+4	series	lib nothing kept: link	prefusion	2437.34	0
+4	series	lib for development: link	fusion	217.60	0
+4	series	lib for development: link	units	213.03	0
+4	series	lib for development: link	prefusion	212.11	0
+4	series	own both edited, package: compile	fusion	620.34	
+4	series	own both edited, package: compile	units	642.75	
+4	series	own both edited, package: compile	prefusion	631.04	
+4	series	own both edited, client: compile	fusion	213.55	
+4	series	own both edited, client: compile	units	194.44	
+4	series	own both edited, client: compile	prefusion	188.19	
+4	series	own both edited: link	fusion	349.67	0
+4	series	own both edited: link	units	281.68	4
+4	series	own both edited: link	prefusion	2369.48	0
+4	series	own nothing edited: link	fusion	333.98	0
+4	series	own nothing edited: link	units	185.51	0
+4	series	own nothing edited: link	prefusion	2414.05	0
+4	series	own client edited: compile	fusion	213.86	
+4	series	own client edited: compile	units	225.15	
+4	series	own client edited: compile	prefusion	169.30	
+4	series	own client edited: link	fusion	355.01	0
+4	series	own client edited: link	units	266.21	2
+4	series	own client edited: link	prefusion	2396.47	0
+4	series	own package edited: compile	fusion	586.86	
+4	series	own package edited: compile	units	664.83	
+4	series	own package edited: compile	prefusion	556.31	
+4	series	own package edited: link	fusion	368.59	0
+4	series	own package edited: link	units	260.64	3
+4	series	own package edited: link	prefusion	2377.91	0
+4	series	own package edit undone: compile	fusion	656.83	
+4	series	own package edit undone: compile	units	658.90	
+4	series	own package edit undone: compile	prefusion	616.28	
+4	series	own package edit undone: link	fusion	334.83	0
+4	series	own package edit undone: link	units	180.84	0
+4	series	own package edit undone: link	prefusion	2391.12	0
+4	series	own public function added: compile	fusion	583.91	
+4	series	own public function added: compile	units	658.01	
+4	series	own public function added: compile	prefusion	560.46	
+4	series	own public function added: link	fusion	354.43	0
+4	series	own public function added: link	units	258.30	3
+4	series	own public function added: link	prefusion	2399.85	0
+4	series	own nothing kept: link	fusion	383.13	0
+4	series	own nothing kept: link	units	354.31	5
+4	series	own nothing kept: link	prefusion	2393.26	0
+4	series	own for development: link	fusion	219.30	0
+4	series	own for development: link	units	202.50	0
+4	series	own for development: link	prefusion	204.84	0
+4	median_filter	one unit edited: ship	fusion	1112.56	
+4	median_filter	one unit edited: ship	units	1081.71	
+4	median_filter	one unit edited: ship	prefusion	1113.07	
+4	median_filter	one unit edited: ship --dev	fusion	826.00	
+4	median_filter	one unit edited: ship --dev	units	795.96	
+4	median_filter	one unit edited: ship --dev	prefusion	758.22	
+4	median_filter	own both edited, package: compile	fusion	646.67	
+4	median_filter	own both edited, package: compile	units	601.55	
+4	median_filter	own both edited, package: compile	prefusion	588.10	
+4	median_filter	own both edited, client: compile	fusion	294.67	
+4	median_filter	own both edited, client: compile	units	271.76	
+4	median_filter	own both edited, client: compile	prefusion	258.83	
+4	median_filter	own both edited: link	fusion	595.73	0
+4	median_filter	own both edited: link	units	585.09	4
+4	median_filter	own both edited: link	prefusion	605.42	0
+4	median_filter	own nothing edited: link	fusion	577.90	0
+4	median_filter	own nothing edited: link	units	274.52	0
+4	median_filter	own nothing edited: link	prefusion	609.15	0
+4	median_filter	own client edited: compile	fusion	322.27	
+4	median_filter	own client edited: compile	units	347.05	
+4	median_filter	own client edited: compile	prefusion	261.86	
+4	median_filter	own client edited: link	fusion	626.76	0
+4	median_filter	own client edited: link	units	518.57	2
+4	median_filter	own client edited: link	prefusion	604.59	0
+4	median_filter	own package edited: compile	fusion	654.53	
+4	median_filter	own package edited: compile	units	674.72	
+4	median_filter	own package edited: compile	prefusion	580.68	
+4	median_filter	own package edited: link	fusion	561.28	0
+4	median_filter	own package edited: link	units	362.97	2
+4	median_filter	own package edited: link	prefusion	598.55	0
+4	median_filter	own package edit undone: compile	fusion	672.77	
+4	median_filter	own package edit undone: compile	units	694.44	
+4	median_filter	own package edit undone: compile	prefusion	585.42	
+4	median_filter	own package edit undone: link	fusion	588.77	0
+4	median_filter	own package edit undone: link	units	264.39	0
+4	median_filter	own package edit undone: link	prefusion	603.34	0
+4	median_filter	own public function added: compile	fusion	679.57	
+4	median_filter	own public function added: compile	units	737.53	
+4	median_filter	own public function added: compile	prefusion	665.68	
+4	median_filter	own public function added: link	fusion	605.61	0
+4	median_filter	own public function added: link	units	379.84	2
+4	median_filter	own public function added: link	prefusion	602.82	0
+4	median_filter	own nothing kept: link	fusion	602.14	0
+4	median_filter	own nothing kept: link	units	575.69	5
+4	median_filter	own nothing kept: link	prefusion	607.28	0
+4	median_filter	own for development: link	fusion	119.12	0
+4	median_filter	own for development: link	units	121.98	0
+4	median_filter	own for development: link	prefusion	121.71	0
+5	series	one unit edited: ship	units	428.14	
+5	series	one unit edited: ship	prefusion	415.81	
+5	series	one unit edited: ship	fusion	442.82	
+5	series	one unit edited: ship --dev	units	288.01	
+5	series	one unit edited: ship --dev	prefusion	311.53	
+5	series	one unit edited: ship --dev	fusion	287.38	
+5	series	lib both edited, package: compile	units	524.68	
+5	series	lib both edited, package: compile	prefusion	443.91	
+5	series	lib both edited, package: compile	fusion	537.02	
+5	series	lib both edited, client: compile	units	217.55	
+5	series	lib both edited, client: compile	prefusion	202.81	
+5	series	lib both edited, client: compile	fusion	237.61	
+5	series	lib both edited: link	units	263.01	2
+5	series	lib both edited: link	prefusion	2434.65	0
+5	series	lib both edited: link	fusion	340.92	0
+5	series	lib nothing edited: link	units	179.92	0
+5	series	lib nothing edited: link	prefusion	2472.45	0
+5	series	lib nothing edited: link	fusion	332.54	0
+5	series	lib client edited: compile	units	263.09	
+5	series	lib client edited: compile	prefusion	195.96	
+5	series	lib client edited: compile	fusion	259.95	
+5	series	lib client edited: link	units	238.93	2
+5	series	lib client edited: link	prefusion	2483.34	0
+5	series	lib client edited: link	fusion	347.49	0
+5	series	lib package edited: compile	units	540.49	
+5	series	lib package edited: compile	prefusion	430.67	
+5	series	lib package edited: compile	fusion	527.36	
+5	series	lib package edited: link	units	242.10	2
+5	series	lib package edited: link	prefusion	2423.83	0
+5	series	lib package edited: link	fusion	338.49	0
+5	series	lib package edit undone: compile	units	526.77	
+5	series	lib package edit undone: compile	prefusion	476.81	
+5	series	lib package edit undone: compile	fusion	458.29	
+5	series	lib package edit undone: link	units	175.91	0
+5	series	lib package edit undone: link	prefusion	2417.72	0
+5	series	lib package edit undone: link	fusion	348.51	0
+5	series	lib public function added: compile	units	529.40	
+5	series	lib public function added: compile	prefusion	426.18	
+5	series	lib public function added: compile	fusion	531.57	
+5	series	lib public function added: link	units	243.47	2
+5	series	lib public function added: link	prefusion	2424.94	0
+5	series	lib public function added: link	fusion	335.71	0
+5	series	lib nothing kept: link	units	368.35	5
+5	series	lib nothing kept: link	prefusion	2433.15	0
+5	series	lib nothing kept: link	fusion	362.67	0
+5	series	lib for development: link	units	212.03	0
+5	series	lib for development: link	prefusion	210.18	0
+5	series	lib for development: link	fusion	217.65	0
+5	series	own both edited, package: compile	units	600.39	
+5	series	own both edited, package: compile	prefusion	630.40	
+5	series	own both edited, package: compile	fusion	602.62	
+5	series	own both edited, client: compile	units	194.55	
+5	series	own both edited, client: compile	prefusion	182.41	
+5	series	own both edited, client: compile	fusion	205.84	
+5	series	own both edited: link	units	277.44	4
+5	series	own both edited: link	prefusion	2375.31	0
+5	series	own both edited: link	fusion	356.04	0
+5	series	own nothing edited: link	units	173.14	0
+5	series	own nothing edited: link	prefusion	2401.52	0
+5	series	own nothing edited: link	fusion	334.77	0
+5	series	own client edited: compile	units	225.14	
+5	series	own client edited: compile	prefusion	166.86	
+5	series	own client edited: compile	fusion	211.21	
+5	series	own client edited: link	units	259.92	2
+5	series	own client edited: link	prefusion	2416.74	0
+5	series	own client edited: link	fusion	338.09	0
+5	series	own package edited: compile	units	667.89	
+5	series	own package edited: compile	prefusion	541.16	
+5	series	own package edited: compile	fusion	587.34	
+5	series	own package edited: link	units	256.98	3
+5	series	own package edited: link	prefusion	2422.75	0
+5	series	own package edited: link	fusion	341.99	0
+5	series	own package edit undone: compile	units	684.22	
+5	series	own package edit undone: compile	prefusion	593.52	
+5	series	own package edit undone: compile	fusion	599.72	
+5	series	own package edit undone: link	units	180.64	0
+5	series	own package edit undone: link	prefusion	2383.93	0
+5	series	own package edit undone: link	fusion	356.13	0
+5	series	own public function added: compile	units	660.62	
+5	series	own public function added: compile	prefusion	543.38	
+5	series	own public function added: compile	fusion	587.26	
+5	series	own public function added: link	units	266.72	3
+5	series	own public function added: link	prefusion	2371.08	0
+5	series	own public function added: link	fusion	337.17	0
+5	series	own nothing kept: link	units	358.65	5
+5	series	own nothing kept: link	prefusion	2370.95	0
+5	series	own nothing kept: link	fusion	361.09	0
+5	series	own for development: link	units	204.49	0
+5	series	own for development: link	prefusion	204.37	0
+5	series	own for development: link	fusion	207.66	0
+5	median_filter	one unit edited: ship	units	1091.85	
+5	median_filter	one unit edited: ship	prefusion	1091.36	
+5	median_filter	one unit edited: ship	fusion	1110.03	
+5	median_filter	one unit edited: ship --dev	units	791.45	
+5	median_filter	one unit edited: ship --dev	prefusion	734.13	
+5	median_filter	one unit edited: ship --dev	fusion	803.32	
+5	median_filter	own both edited, package: compile	units	651.48	
+5	median_filter	own both edited, package: compile	prefusion	647.63	
+5	median_filter	own both edited, package: compile	fusion	708.12	
+5	median_filter	own both edited, client: compile	units	279.12	
+5	median_filter	own both edited, client: compile	prefusion	258.27	
+5	median_filter	own both edited, client: compile	fusion	288.38	
+5	median_filter	own both edited: link	units	517.33	4
+5	median_filter	own both edited: link	prefusion	598.21	0
+5	median_filter	own both edited: link	fusion	604.96	0
+5	median_filter	own nothing edited: link	units	322.06	0
+5	median_filter	own nothing edited: link	prefusion	603.89	0
+5	median_filter	own nothing edited: link	fusion	591.88	0
+5	median_filter	own client edited: compile	units	287.94	
+5	median_filter	own client edited: compile	prefusion	257.37	
+5	median_filter	own client edited: compile	fusion	307.60	
+5	median_filter	own client edited: link	units	516.68	2
+5	median_filter	own client edited: link	prefusion	603.25	0
+5	median_filter	own client edited: link	fusion	597.33	0
+5	median_filter	own package edited: compile	units	658.82	
+5	median_filter	own package edited: compile	prefusion	638.16	
+5	median_filter	own package edited: compile	fusion	666.99	
+5	median_filter	own package edited: link	units	408.24	2
+5	median_filter	own package edited: link	prefusion	602.84	0
+5	median_filter	own package edited: link	fusion	585.14	0
+5	median_filter	own package edit undone: compile	units	752.29	
+5	median_filter	own package edit undone: compile	prefusion	626.38	
+5	median_filter	own package edit undone: compile	fusion	637.69	
+5	median_filter	own package edit undone: link	units	266.08	0
+5	median_filter	own package edit undone: link	prefusion	604.37	0
+5	median_filter	own package edit undone: link	fusion	587.19	0
+5	median_filter	own public function added: compile	units	795.09	
+5	median_filter	own public function added: compile	prefusion	692.58	
+5	median_filter	own public function added: compile	fusion	764.44	
+5	median_filter	own public function added: link	units	359.96	2
+5	median_filter	own public function added: link	prefusion	602.56	0
+5	median_filter	own public function added: link	fusion	583.15	0
+5	median_filter	own nothing kept: link	units	569.35	5
+5	median_filter	own nothing kept: link	prefusion	601.34	0
+5	median_filter	own nothing kept: link	fusion	601.63	0
+5	median_filter	own for development: link	units	121.96	0
+5	median_filter	own for development: link	prefusion	120.90	0
+5	median_filter	own for development: link	fusion	122.99	0
+0	points	one unit edited: ship	prefusion	472.11	
+0	points	one unit edited: ship	fusion	469.00	
+0	points	one unit edited: ship	units	494.54	
+0	points	one unit edited: ship --dev	prefusion	296.39	
+0	points	one unit edited: ship --dev	fusion	359.74	
+0	points	one unit edited: ship --dev	units	318.10	
+0	points	own both edited, package: compile	prefusion	222.66	
+0	points	own both edited, package: compile	fusion	206.75	
+0	points	own both edited, package: compile	units	200.93	
+0	points	own both edited, client: compile	prefusion	215.87	
+0	points	own both edited, client: compile	fusion	233.85	
+0	points	own both edited, client: compile	units	196.40	
+0	points	own both edited: link	prefusion	377.90	0
+0	points	own both edited: link	fusion	326.67	0
+0	points	own both edited: link	units	232.86	4
+0	points	own nothing edited: link	prefusion	364.44	0
+0	points	own nothing edited: link	fusion	309.81	0
+0	points	own nothing edited: link	units	136.44	0
+0	points	own client edited: compile	prefusion	191.44	
+0	points	own client edited: compile	fusion	209.67	
+0	points	own client edited: compile	units	195.52	
+0	points	own client edited: link	prefusion	417.58	0
+0	points	own client edited: link	fusion	356.68	0
+0	points	own client edited: link	units	267.74	2
+0	points	own package edited: compile	prefusion	269.01	
+0	points	own package edited: compile	fusion	279.20	
+0	points	own package edited: compile	units	236.66	
+0	points	own package edited: link	prefusion	386.92	0
+0	points	own package edited: link	fusion	345.33	0
+0	points	own package edited: link	units	283.78	3
+0	points	own package edit undone: compile	prefusion	265.58	
+0	points	own package edit undone: compile	fusion	277.99	
+0	points	own package edit undone: compile	units	280.24	
+0	points	own package edit undone: link	prefusion	392.62	0
+0	points	own package edit undone: link	fusion	368.73	0
+0	points	own package edit undone: link	units	155.08	0
+0	points	own public function added: compile	prefusion	211.78	
+0	points	own public function added: compile	fusion	218.98	
+0	points	own public function added: compile	units	202.47	
+0	points	own public function added: link	prefusion	370.50	0
+0	points	own public function added: link	fusion	337.19	0
+0	points	own public function added: link	units	248.05	3
+0	points	own nothing kept: link	prefusion	394.01	0
+0	points	own nothing kept: link	fusion	343.89	0
+0	points	own nothing kept: link	units	344.19	5
+0	points	own for development: link	prefusion	115.85	0
+0	points	own for development: link	fusion	130.88	0
+0	points	own for development: link	units	139.18	0
+0	rbset	one unit edited: ship	prefusion	591.10	
+0	rbset	one unit edited: ship	fusion	610.85	
+0	rbset	one unit edited: ship	units	613.89	
+0	rbset	one unit edited: ship --dev	prefusion	389.22	
+0	rbset	one unit edited: ship --dev	fusion	440.37	
+0	rbset	one unit edited: ship --dev	units	453.80	
+0	rbset	own both edited, package: compile	prefusion	227.89	
+0	rbset	own both edited, package: compile	fusion	233.99	
+0	rbset	own both edited, package: compile	units	211.20	
+0	rbset	own both edited, client: compile	prefusion	194.64	
+0	rbset	own both edited, client: compile	fusion	233.93	
+0	rbset	own both edited, client: compile	units	233.20	
+0	rbset	own both edited: link	prefusion	423.72	0
+0	rbset	own both edited: link	fusion	413.15	0
+0	rbset	own both edited: link	units	325.66	4
+0	rbset	own nothing edited: link	prefusion	417.85	0
+0	rbset	own nothing edited: link	fusion	477.47	0
+0	rbset	own nothing edited: link	units	185.67	0
+0	rbset	own client edited: compile	prefusion	223.79	
+0	rbset	own client edited: compile	fusion	225.44	
+0	rbset	own client edited: compile	units	232.84	
+0	rbset	own client edited: link	prefusion	415.68	0
+0	rbset	own client edited: link	fusion	419.89	0
+0	rbset	own client edited: link	units	295.27	2
+0	rbset	own package edited: compile	prefusion	233.39	
+0	rbset	own package edited: compile	fusion	211.90	
+0	rbset	own package edited: compile	units	241.69	
+0	rbset	own package edited: link	prefusion	413.27	0
+0	rbset	own package edited: link	fusion	426.76	0
+0	rbset	own package edited: link	units	278.74	3
+0	rbset	own package edit undone: compile	prefusion	209.94	
+0	rbset	own package edit undone: compile	fusion	244.60	
+0	rbset	own package edit undone: compile	units	211.68	
+0	rbset	own package edit undone: link	prefusion	416.51	0
+0	rbset	own package edit undone: link	fusion	411.25	0
+0	rbset	own package edit undone: link	units	188.29	0
+0	rbset	own public function added: compile	prefusion	234.35	
+0	rbset	own public function added: compile	fusion	231.39	
+0	rbset	own public function added: compile	units	249.95	
+0	rbset	own public function added: link	prefusion	519.72	0
+0	rbset	own public function added: link	fusion	418.10	0
+0	rbset	own public function added: link	units	282.73	3
+0	rbset	own nothing kept: link	prefusion	415.00	0
+0	rbset	own nothing kept: link	fusion	423.90	0
+0	rbset	own nothing kept: link	units	451.89	5
+0	rbset	own for development: link	prefusion	128.95	0
+0	rbset	own for development: link	fusion	109.61	0
+0	rbset	own for development: link	units	131.19	0
+0	rstr	one unit edited: ship	prefusion	362.90	
+0	rstr	one unit edited: ship	fusion	317.52	
+0	rstr	one unit edited: ship	units	306.45	
+0	rstr	one unit edited: ship --dev	prefusion	199.67	
+0	rstr	one unit edited: ship --dev	fusion	192.95	
+0	rstr	one unit edited: ship --dev	units	194.81	
+0	rstr	own both edited, package: compile	prefusion	109.82	
+0	rstr	own both edited, package: compile	fusion	126.90	
+0	rstr	own both edited, package: compile	units	142.58	
+0	rstr	own both edited, client: compile	prefusion	114.26	
+0	rstr	own both edited, client: compile	fusion	139.51	
+0	rstr	own both edited, client: compile	units	117.54	
+0	rstr	own both edited: link	prefusion	206.55	0
+0	rstr	own both edited: link	fusion	205.05	0
+0	rstr	own both edited: link	units	151.56	4
+0	rstr	own nothing edited: link	prefusion	205.30	0
+0	rstr	own nothing edited: link	fusion	213.49	0
+0	rstr	own nothing edited: link	units	81.66	0
+0	rstr	own client edited: compile	prefusion	100.29	
+0	rstr	own client edited: compile	fusion	135.14	
+0	rstr	own client edited: compile	units	108.13	
+0	rstr	own client edited: link	prefusion	205.76	0
+0	rstr	own client edited: link	fusion	205.02	0
+0	rstr	own client edited: link	units	149.42	2
+0	rstr	own package edited: compile	prefusion	117.86	
+0	rstr	own package edited: compile	fusion	113.38	
+0	rstr	own package edited: compile	units	110.28	
+0	rstr	own package edited: link	prefusion	207.88	0
+0	rstr	own package edited: link	fusion	204.07	0
+0	rstr	own package edited: link	units	142.49	3
+0	rstr	own package edit undone: compile	prefusion	108.00	
+0	rstr	own package edit undone: compile	fusion	127.48	
+0	rstr	own package edit undone: compile	units	110.07	
+0	rstr	own package edit undone: link	prefusion	200.05	0
+0	rstr	own package edit undone: link	fusion	203.87	0
+0	rstr	own package edit undone: link	units	85.56	0
+0	rstr	own public function added: compile	prefusion	106.64	
+0	rstr	own public function added: compile	fusion	126.87	
+0	rstr	own public function added: compile	units	125.17	
+0	rstr	own public function added: link	prefusion	199.37	0
+0	rstr	own public function added: link	fusion	200.55	0
+0	rstr	own public function added: link	units	146.58	3
+0	rstr	own nothing kept: link	prefusion	214.15	0
+0	rstr	own nothing kept: link	fusion	206.25	0
+0	rstr	own nothing kept: link	units	234.62	5
+0	rstr	own for development: link	prefusion	93.12	0
+0	rstr	own for development: link	fusion	94.18	0
+0	rstr	own for development: link	units	89.04	0
+1	points	one unit edited: ship	fusion	450.73	
+1	points	one unit edited: ship	units	460.58	
+1	points	one unit edited: ship	prefusion	454.97	
+1	points	one unit edited: ship --dev	fusion	331.10	
+1	points	one unit edited: ship --dev	units	311.34	
+1	points	one unit edited: ship --dev	prefusion	291.92	
+1	points	own both edited, package: compile	fusion	231.81	
+1	points	own both edited, package: compile	units	197.84	
+1	points	own both edited, package: compile	prefusion	228.98	
+1	points	own both edited, client: compile	fusion	202.40	
+1	points	own both edited, client: compile	units	202.52	
+1	points	own both edited, client: compile	prefusion	205.98	
+1	points	own both edited: link	fusion	322.65	0
+1	points	own both edited: link	units	269.64	4
+1	points	own both edited: link	prefusion	390.32	0
+1	points	own nothing edited: link	fusion	339.73	0
+1	points	own nothing edited: link	units	164.92	0
+1	points	own nothing edited: link	prefusion	378.85	0
+1	points	own client edited: compile	fusion	204.14	
+1	points	own client edited: compile	units	231.08	
+1	points	own client edited: compile	prefusion	229.17	
+1	points	own client edited: link	fusion	321.90	0
+1	points	own client edited: link	units	231.29	2
+1	points	own client edited: link	prefusion	402.76	0
+1	points	own package edited: compile	fusion	250.85	
+1	points	own package edited: compile	units	210.75	
+1	points	own package edited: compile	prefusion	199.69	
+1	points	own package edited: link	fusion	351.61	0
+1	points	own package edited: link	units	239.37	3
+1	points	own package edited: link	prefusion	382.11	0
+1	points	own package edit undone: compile	fusion	261.92	
+1	points	own package edit undone: compile	units	226.97	
+1	points	own package edit undone: compile	prefusion	276.31	
+1	points	own package edit undone: link	fusion	394.64	0
+1	points	own package edit undone: link	units	158.15	0
+1	points	own package edit undone: link	prefusion	466.76	0
+1	points	own public function added: compile	fusion	275.35	
+1	points	own public function added: compile	units	249.06	
+1	points	own public function added: compile	prefusion	252.24	
+1	points	own public function added: link	fusion	378.63	0
+1	points	own public function added: link	units	238.74	3
+1	points	own public function added: link	prefusion	384.85	0
+1	points	own nothing kept: link	fusion	350.20	0
+1	points	own nothing kept: link	units	367.36	5
+1	points	own nothing kept: link	prefusion	402.59	0
+1	points	own for development: link	fusion	118.42	0
+1	points	own for development: link	units	111.77	0
+1	points	own for development: link	prefusion	113.87	0
+1	rbset	one unit edited: ship	fusion	589.15	
+1	rbset	one unit edited: ship	units	686.40	
+1	rbset	one unit edited: ship	prefusion	600.76	
+1	rbset	one unit edited: ship --dev	fusion	484.65	
+1	rbset	one unit edited: ship --dev	units	441.69	
+1	rbset	one unit edited: ship --dev	prefusion	463.07	
+1	rbset	own both edited, package: compile	fusion	233.81	
+1	rbset	own both edited, package: compile	units	262.41	
+1	rbset	own both edited, package: compile	prefusion	252.35	
+1	rbset	own both edited, client: compile	fusion	278.97	
+1	rbset	own both edited, client: compile	units	264.32	
+1	rbset	own both edited, client: compile	prefusion	234.09	
+1	rbset	own both edited: link	fusion	456.42	0
+1	rbset	own both edited: link	units	354.86	4
+1	rbset	own both edited: link	prefusion	463.49	0
+1	rbset	own nothing edited: link	fusion	453.24	0
+1	rbset	own nothing edited: link	units	183.09	0
+1	rbset	own nothing edited: link	prefusion	459.63	0
+1	rbset	own client edited: compile	fusion	219.79	
+1	rbset	own client edited: compile	units	242.78	
+1	rbset	own client edited: compile	prefusion	237.89	
+1	rbset	own client edited: link	fusion	446.50	0
+1	rbset	own client edited: link	units	331.20	2
+1	rbset	own client edited: link	prefusion	467.13	0
+1	rbset	own package edited: compile	fusion	227.39	
+1	rbset	own package edited: compile	units	269.73	
+1	rbset	own package edited: compile	prefusion	291.82	
+1	rbset	own package edited: link	fusion	469.00	0
+1	rbset	own package edited: link	units	363.21	3
+1	rbset	own package edited: link	prefusion	455.53	0
+1	rbset	own package edit undone: compile	fusion	238.67	
+1	rbset	own package edit undone: compile	units	213.89	
+1	rbset	own package edit undone: compile	prefusion	249.59	
+1	rbset	own package edit undone: link	fusion	480.34	0
+1	rbset	own package edit undone: link	units	293.40	0
+1	rbset	own package edit undone: link	prefusion	480.09	0
+1	rbset	own public function added: compile	fusion	248.11	
+1	rbset	own public function added: compile	units	231.82	
+1	rbset	own public function added: compile	prefusion	319.39	
+1	rbset	own public function added: link	fusion	488.63	0
+1	rbset	own public function added: link	units	320.36	3
+1	rbset	own public function added: link	prefusion	438.77	0
+1	rbset	own nothing kept: link	fusion	410.50	0
+1	rbset	own nothing kept: link	units	442.19	5
+1	rbset	own nothing kept: link	prefusion	431.67	0
+1	rbset	own for development: link	fusion	110.77	0
+1	rbset	own for development: link	units	111.84	0
+1	rbset	own for development: link	prefusion	111.05	0
+1	rstr	one unit edited: ship	fusion	327.60	
+1	rstr	one unit edited: ship	units	324.40	
+1	rstr	one unit edited: ship	prefusion	324.68	
+1	rstr	one unit edited: ship --dev	fusion	206.22	
+1	rstr	one unit edited: ship --dev	units	194.82	
+1	rstr	one unit edited: ship --dev	prefusion	195.97	
+1	rstr	own both edited, package: compile	fusion	124.60	
+1	rstr	own both edited, package: compile	units	129.23	
+1	rstr	own both edited, package: compile	prefusion	123.00	
+1	rstr	own both edited, client: compile	fusion	140.37	
+1	rstr	own both edited, client: compile	units	120.34	
+1	rstr	own both edited, client: compile	prefusion	125.54	
+1	rstr	own both edited: link	fusion	215.23	0
+1	rstr	own both edited: link	units	160.75	4
+1	rstr	own both edited: link	prefusion	219.41	0
+1	rstr	own nothing edited: link	fusion	219.95	0
+1	rstr	own nothing edited: link	units	86.29	0
+1	rstr	own nothing edited: link	prefusion	219.18	0
+1	rstr	own client edited: compile	fusion	115.65	
+1	rstr	own client edited: compile	units	112.92	
+1	rstr	own client edited: compile	prefusion	142.68	
+1	rstr	own client edited: link	fusion	217.13	0
+1	rstr	own client edited: link	units	153.44	2
+1	rstr	own client edited: link	prefusion	200.57	0
+1	rstr	own package edited: compile	fusion	118.41	
+1	rstr	own package edited: compile	units	141.24	
+1	rstr	own package edited: compile	prefusion	117.06	
+1	rstr	own package edited: link	fusion	219.67	0
+1	rstr	own package edited: link	units	150.82	3
+1	rstr	own package edited: link	prefusion	209.42	0
+1	rstr	own package edit undone: compile	fusion	150.69	
+1	rstr	own package edit undone: compile	units	169.38	
+1	rstr	own package edit undone: compile	prefusion	111.45	
+1	rstr	own package edit undone: link	fusion	212.94	0
+1	rstr	own package edit undone: link	units	89.51	0
+1	rstr	own package edit undone: link	prefusion	202.12	0
+1	rstr	own public function added: compile	fusion	117.05	
+1	rstr	own public function added: compile	units	129.59	
+1	rstr	own public function added: compile	prefusion	114.51	
+1	rstr	own public function added: link	fusion	225.50	0
+1	rstr	own public function added: link	units	157.43	3
+1	rstr	own public function added: link	prefusion	211.05	0
+1	rstr	own nothing kept: link	fusion	236.48	0
+1	rstr	own nothing kept: link	units	275.79	5
+1	rstr	own nothing kept: link	prefusion	239.11	0
+1	rstr	own for development: link	fusion	112.02	0
+1	rstr	own for development: link	units	99.34	0
+1	rstr	own for development: link	prefusion	102.55	0
+2	points	one unit edited: ship	units	524.88	
+2	points	one unit edited: ship	prefusion	549.18	
+2	points	one unit edited: ship	fusion	557.07	
+2	points	one unit edited: ship --dev	units	341.54	
+2	points	one unit edited: ship --dev	prefusion	290.18	
+2	points	one unit edited: ship --dev	fusion	375.36	
+2	points	own both edited, package: compile	units	232.10	
+2	points	own both edited, package: compile	prefusion	218.32	
+2	points	own both edited, package: compile	fusion	199.39	
+2	points	own both edited, client: compile	units	192.10	
+2	points	own both edited, client: compile	prefusion	199.23	
+2	points	own both edited, client: compile	fusion	210.02	
+2	points	own both edited: link	units	228.67	4
+2	points	own both edited: link	prefusion	371.50	0
+2	points	own both edited: link	fusion	328.96	0
+2	points	own nothing edited: link	units	128.38	0
+2	points	own nothing edited: link	prefusion	387.64	0
+2	points	own nothing edited: link	fusion	315.44	0
+2	points	own client edited: compile	units	210.56	
+2	points	own client edited: compile	prefusion	193.30	
+2	points	own client edited: compile	fusion	204.68	
+2	points	own client edited: link	units	251.19	2
+2	points	own client edited: link	prefusion	374.69	0
+2	points	own client edited: link	fusion	344.49	0
+2	points	own package edited: compile	units	235.69	
+2	points	own package edited: compile	prefusion	192.05	
+2	points	own package edited: compile	fusion	242.24	
+2	points	own package edited: link	units	260.23	3
+2	points	own package edited: link	prefusion	378.63	0
+2	points	own package edited: link	fusion	328.47	0
+2	points	own package edit undone: compile	units	234.70	
+2	points	own package edit undone: compile	prefusion	236.36	
+2	points	own package edit undone: compile	fusion	248.87	
+2	points	own package edit undone: link	units	188.32	0
+2	points	own package edit undone: link	prefusion	371.72	0
+2	points	own package edit undone: link	fusion	322.77	0
+2	points	own public function added: compile	units	188.18	
+2	points	own public function added: compile	prefusion	201.38	
+2	points	own public function added: compile	fusion	245.80	
+2	points	own public function added: link	units	236.17	3
+2	points	own public function added: link	prefusion	385.69	0
+2	points	own public function added: link	fusion	351.39	0
+2	points	own nothing kept: link	units	336.44	5
+2	points	own nothing kept: link	prefusion	383.90	0
+2	points	own nothing kept: link	fusion	383.82	0
+2	points	own for development: link	units	123.63	0
+2	points	own for development: link	prefusion	111.11	0
+2	points	own for development: link	fusion	113.79	0
+2	rbset	one unit edited: ship	units	573.27	
+2	rbset	one unit edited: ship	prefusion	592.81	
+2	rbset	one unit edited: ship	fusion	617.21	
+2	rbset	one unit edited: ship --dev	units	416.10	
+2	rbset	one unit edited: ship --dev	prefusion	400.25	
+2	rbset	one unit edited: ship --dev	fusion	467.54	
+2	rbset	own both edited, package: compile	units	214.86	
+2	rbset	own both edited, package: compile	prefusion	243.33	
+2	rbset	own both edited, package: compile	fusion	248.24	
+2	rbset	own both edited, client: compile	units	221.57	
+2	rbset	own both edited, client: compile	prefusion	198.79	
+2	rbset	own both edited, client: compile	fusion	235.71	
+2	rbset	own both edited: link	units	299.96	4
+2	rbset	own both edited: link	prefusion	428.52	0
+2	rbset	own both edited: link	fusion	401.94	0
+2	rbset	own nothing edited: link	units	187.06	0
+2	rbset	own nothing edited: link	prefusion	411.62	0
+2	rbset	own nothing edited: link	fusion	477.52	0
+2	rbset	own client edited: compile	units	241.77	
+2	rbset	own client edited: compile	prefusion	224.03	
+2	rbset	own client edited: compile	fusion	249.03	
+2	rbset	own client edited: link	units	316.15	2
+2	rbset	own client edited: link	prefusion	414.17	0
+2	rbset	own client edited: link	fusion	408.20	0
+2	rbset	own package edited: compile	units	205.42	
+2	rbset	own package edited: compile	prefusion	237.27	
+2	rbset	own package edited: compile	fusion	239.84	
+2	rbset	own package edited: link	units	286.09	3
+2	rbset	own package edited: link	prefusion	421.70	0
+2	rbset	own package edited: link	fusion	402.07	0
+2	rbset	own package edit undone: compile	units	210.74	
+2	rbset	own package edit undone: compile	prefusion	264.51	
+2	rbset	own package edit undone: compile	fusion	260.44	
+2	rbset	own package edit undone: link	units	176.54	0
+2	rbset	own package edit undone: link	prefusion	413.38	0
+2	rbset	own package edit undone: link	fusion	457.98	0
+2	rbset	own public function added: compile	units	242.96	
+2	rbset	own public function added: compile	prefusion	203.01	
+2	rbset	own public function added: compile	fusion	215.86	
+2	rbset	own public function added: link	units	290.05	3
+2	rbset	own public function added: link	prefusion	452.18	0
+2	rbset	own public function added: link	fusion	436.53	0
+2	rbset	own nothing kept: link	units	424.88	5
+2	rbset	own nothing kept: link	prefusion	420.90	0
+2	rbset	own nothing kept: link	fusion	411.36	0
+2	rbset	own for development: link	units	112.44	0
+2	rbset	own for development: link	prefusion	110.47	0
+2	rbset	own for development: link	fusion	106.89	0
+2	rstr	one unit edited: ship	units	316.43	
+2	rstr	one unit edited: ship	prefusion	355.22	
+2	rstr	one unit edited: ship	fusion	402.80	
+2	rstr	one unit edited: ship --dev	units	217.11	
+2	rstr	one unit edited: ship --dev	prefusion	203.42	
+2	rstr	one unit edited: ship --dev	fusion	223.87	
+2	rstr	own both edited, package: compile	units	116.63	
+2	rstr	own both edited, package: compile	prefusion	101.75	
+2	rstr	own both edited, package: compile	fusion	132.54	
+2	rstr	own both edited, client: compile	units	111.16	
+2	rstr	own both edited, client: compile	prefusion	113.20	
+2	rstr	own both edited, client: compile	fusion	120.40	
+2	rstr	own both edited: link	units	157.29	4
+2	rstr	own both edited: link	prefusion	201.86	0
+2	rstr	own both edited: link	fusion	209.14	0
+2	rstr	own nothing edited: link	units	89.90	0
+2	rstr	own nothing edited: link	prefusion	206.32	0
+2	rstr	own nothing edited: link	fusion	210.83	0
+2	rstr	own client edited: compile	units	137.67	
+2	rstr	own client edited: compile	prefusion	162.79	
+2	rstr	own client edited: compile	fusion	134.01	
+2	rstr	own client edited: link	units	158.76	2
+2	rstr	own client edited: link	prefusion	210.62	0
+2	rstr	own client edited: link	fusion	213.42	0
+2	rstr	own package edited: compile	units	127.75	
+2	rstr	own package edited: compile	prefusion	112.81	
+2	rstr	own package edited: compile	fusion	112.79	
+2	rstr	own package edited: link	units	141.33	3
+2	rstr	own package edited: link	prefusion	215.46	0
+2	rstr	own package edited: link	fusion	220.64	0
+2	rstr	own package edit undone: compile	units	105.01	
+2	rstr	own package edit undone: compile	prefusion	132.57	
+2	rstr	own package edit undone: compile	fusion	115.93	
+2	rstr	own package edit undone: link	units	94.07	0
+2	rstr	own package edit undone: link	prefusion	219.01	0
+2	rstr	own package edit undone: link	fusion	202.66	0
+2	rstr	own public function added: compile	units	114.58	
+2	rstr	own public function added: compile	prefusion	101.86	
+2	rstr	own public function added: compile	fusion	119.64	
+2	rstr	own public function added: link	units	154.65	3
+2	rstr	own public function added: link	prefusion	235.46	0
+2	rstr	own public function added: link	fusion	226.30	0
+2	rstr	own nothing kept: link	units	278.93	5
+2	rstr	own nothing kept: link	prefusion	198.89	0
+2	rstr	own nothing kept: link	fusion	207.95	0
+2	rstr	own for development: link	units	113.13	0
+2	rstr	own for development: link	prefusion	115.10	0
+2	rstr	own for development: link	fusion	102.50	0
+3	points	one unit edited: ship	prefusion	550.38	
+3	points	one unit edited: ship	fusion	547.31	
+3	points	one unit edited: ship	units	573.77	
+3	points	one unit edited: ship --dev	prefusion	344.86	
+3	points	one unit edited: ship --dev	fusion	385.43	
+3	points	one unit edited: ship --dev	units	412.48	
+3	points	own both edited, package: compile	prefusion	290.31	
+3	points	own both edited, package: compile	fusion	271.20	
+3	points	own both edited, package: compile	units	240.65	
+3	points	own both edited, client: compile	prefusion	237.94	
+3	points	own both edited, client: compile	fusion	225.65	
+3	points	own both edited, client: compile	units	250.95	
+3	points	own both edited: link	prefusion	402.80	0
+3	points	own both edited: link	fusion	352.76	0
+3	points	own both edited: link	units	281.13	4
+3	points	own nothing edited: link	prefusion	416.51	0
+3	points	own nothing edited: link	fusion	398.33	0
+3	points	own nothing edited: link	units	184.30	0
+3	points	own client edited: compile	prefusion	228.71	
+3	points	own client edited: compile	fusion	248.10	
+3	points	own client edited: compile	units	202.40	
+3	points	own client edited: link	prefusion	440.51	0
+3	points	own client edited: link	fusion	387.39	0
+3	points	own client edited: link	units	272.47	2
+3	points	own package edited: compile	prefusion	249.79	
+3	points	own package edited: compile	fusion	277.39	
+3	points	own package edited: compile	units	292.61	
+3	points	own package edited: link	prefusion	403.48	0
+3	points	own package edited: link	fusion	374.51	0
+3	points	own package edited: link	units	294.02	3
+3	points	own package edit undone: compile	prefusion	271.06	
+3	points	own package edit undone: compile	fusion	242.84	
+3	points	own package edit undone: compile	units	295.52	
+3	points	own package edit undone: link	prefusion	426.92	0
+3	points	own package edit undone: link	fusion	361.68	0
+3	points	own package edit undone: link	units	164.87	0
+3	points	own public function added: compile	prefusion	257.95	
+3	points	own public function added: compile	fusion	308.79	
+3	points	own public function added: compile	units	303.24	
+3	points	own public function added: link	prefusion	419.96	0
+3	points	own public function added: link	fusion	366.24	0
+3	points	own public function added: link	units	233.49	3
+3	points	own nothing kept: link	prefusion	379.10	0
+3	points	own nothing kept: link	fusion	352.97	0
+3	points	own nothing kept: link	units	446.41	5
+3	points	own for development: link	prefusion	113.38	0
+3	points	own for development: link	fusion	121.02	0
+3	points	own for development: link	units	113.49	0
+3	rbset	one unit edited: ship	prefusion	566.34	
+3	rbset	one unit edited: ship	fusion	662.57	
+3	rbset	one unit edited: ship	units	587.13	
+3	rbset	one unit edited: ship --dev	prefusion	407.95	
+3	rbset	one unit edited: ship --dev	fusion	467.98	
+3	rbset	one unit edited: ship --dev	units	421.46	
+3	rbset	own both edited, package: compile	prefusion	228.49	
+3	rbset	own both edited, package: compile	fusion	241.62	
+3	rbset	own both edited, package: compile	units	211.94	
+3	rbset	own both edited, client: compile	prefusion	181.93	
+3	rbset	own both edited, client: compile	fusion	206.35	
+3	rbset	own both edited, client: compile	units	217.39	
+3	rbset	own both edited: link	prefusion	432.47	0
+3	rbset	own both edited: link	fusion	449.95	0
+3	rbset	own both edited: link	units	351.64	4
+3	rbset	own nothing edited: link	prefusion	422.38	0
+3	rbset	own nothing edited: link	fusion	441.10	0
+3	rbset	own nothing edited: link	units	183.16	0
+3	rbset	own client edited: compile	prefusion	238.04	
+3	rbset	own client edited: compile	fusion	244.98	
+3	rbset	own client edited: compile	units	241.25	
+3	rbset	own client edited: link	prefusion	415.25	0
+3	rbset	own client edited: link	fusion	441.23	0
+3	rbset	own client edited: link	units	300.32	2
+3	rbset	own package edited: compile	prefusion	244.12	
+3	rbset	own package edited: compile	fusion	255.08	
+3	rbset	own package edited: compile	units	190.46	
+3	rbset	own package edited: link	prefusion	415.16	0
+3	rbset	own package edited: link	fusion	447.81	0
+3	rbset	own package edited: link	units	292.24	3
+3	rbset	own package edit undone: compile	prefusion	222.65	
+3	rbset	own package edit undone: compile	fusion	253.48	
+3	rbset	own package edit undone: compile	units	195.39	
+3	rbset	own package edit undone: link	prefusion	411.35	0
+3	rbset	own package edit undone: link	fusion	408.71	0
+3	rbset	own package edit undone: link	units	207.14	0
+3	rbset	own public function added: compile	prefusion	210.66	
+3	rbset	own public function added: compile	fusion	194.75	
+3	rbset	own public function added: compile	units	231.45	
+3	rbset	own public function added: link	prefusion	412.64	0
+3	rbset	own public function added: link	fusion	430.80	0
+3	rbset	own public function added: link	units	282.82	3
+3	rbset	own nothing kept: link	prefusion	413.09	0
+3	rbset	own nothing kept: link	fusion	420.65	0
+3	rbset	own nothing kept: link	units	408.35	5
+3	rbset	own for development: link	prefusion	124.28	0
+3	rbset	own for development: link	fusion	114.04	0
+3	rbset	own for development: link	units	118.73	0
+3	rstr	one unit edited: ship	prefusion	382.18	
+3	rstr	one unit edited: ship	fusion	295.25	
+3	rstr	one unit edited: ship	units	301.73	
+3	rstr	one unit edited: ship --dev	prefusion	193.80	
+3	rstr	one unit edited: ship --dev	fusion	214.64	
+3	rstr	one unit edited: ship --dev	units	195.85	
+3	rstr	own both edited, package: compile	prefusion	106.29	
+3	rstr	own both edited, package: compile	fusion	112.78	
+3	rstr	own both edited, package: compile	units	102.86	
+3	rstr	own both edited, client: compile	prefusion	108.57	
+3	rstr	own both edited, client: compile	fusion	130.24	
+3	rstr	own both edited, client: compile	units	104.56	
+3	rstr	own both edited: link	prefusion	201.47	0
+3	rstr	own both edited: link	fusion	199.94	0
+3	rstr	own both edited: link	units	141.60	4
+3	rstr	own nothing edited: link	prefusion	215.44	0
+3	rstr	own nothing edited: link	fusion	202.30	0
+3	rstr	own nothing edited: link	units	82.81	0
+3	rstr	own client edited: compile	prefusion	99.26	
+3	rstr	own client edited: compile	fusion	126.24	
+3	rstr	own client edited: compile	units	112.23	
+3	rstr	own client edited: link	prefusion	199.14	0
+3	rstr	own client edited: link	fusion	198.18	0
+3	rstr	own client edited: link	units	139.41	2
+3	rstr	own package edited: compile	prefusion	107.57	
+3	rstr	own package edited: compile	fusion	108.11	
+3	rstr	own package edited: compile	units	102.70	
+3	rstr	own package edited: link	prefusion	205.54	0
+3	rstr	own package edited: link	fusion	215.10	0
+3	rstr	own package edited: link	units	142.51	3
+3	rstr	own package edit undone: compile	prefusion	100.15	
+3	rstr	own package edit undone: compile	fusion	116.32	
+3	rstr	own package edit undone: compile	units	101.91	
+3	rstr	own package edit undone: link	prefusion	202.01	0
+3	rstr	own package edit undone: link	fusion	203.62	0
+3	rstr	own package edit undone: link	units	81.09	0
+3	rstr	own public function added: compile	prefusion	99.93	
+3	rstr	own public function added: compile	fusion	145.18	
+3	rstr	own public function added: compile	units	109.17	
+3	rstr	own public function added: link	prefusion	199.93	0
+3	rstr	own public function added: link	fusion	204.75	0
+3	rstr	own public function added: link	units	137.98	3
+3	rstr	own nothing kept: link	prefusion	201.60	0
+3	rstr	own nothing kept: link	fusion	200.07	0
+3	rstr	own nothing kept: link	units	258.02	5
+3	rstr	own for development: link	prefusion	91.75	0
+3	rstr	own for development: link	fusion	110.69	0
+3	rstr	own for development: link	units	89.29	0
+4	points	one unit edited: ship	fusion	425.47	
+4	points	one unit edited: ship	units	457.43	
+4	points	one unit edited: ship	prefusion	445.66	
+4	points	one unit edited: ship --dev	fusion	319.65	
+4	points	one unit edited: ship --dev	units	286.53	
+4	points	one unit edited: ship --dev	prefusion	273.27	
+4	points	own both edited, package: compile	fusion	228.73	
+4	points	own both edited, package: compile	units	183.31	
+4	points	own both edited, package: compile	prefusion	202.15	
+4	points	own both edited, client: compile	fusion	172.90	
+4	points	own both edited, client: compile	units	186.58	
+4	points	own both edited, client: compile	prefusion	187.17	
+4	points	own both edited: link	fusion	309.37	0
+4	points	own both edited: link	units	216.39	4
+4	points	own both edited: link	prefusion	364.76	0
+4	points	own nothing edited: link	fusion	315.70	0
+4	points	own nothing edited: link	units	133.88	0
+4	points	own nothing edited: link	prefusion	370.09	0
+4	points	own client edited: compile	fusion	210.33	
+4	points	own client edited: compile	units	193.30	
+4	points	own client edited: compile	prefusion	173.43	
+4	points	own client edited: link	fusion	314.81	0
+4	points	own client edited: link	units	229.02	2
+4	points	own client edited: link	prefusion	368.74	0
+4	points	own package edited: compile	fusion	199.77	
+4	points	own package edited: compile	units	200.91	
+4	points	own package edited: compile	prefusion	217.32	
+4	points	own package edited: link	fusion	315.81	0
+4	points	own package edited: link	units	220.69	3
+4	points	own package edited: link	prefusion	372.69	0
+4	points	own package edit undone: compile	fusion	206.34	
+4	points	own package edit undone: compile	units	197.76	
+4	points	own package edit undone: compile	prefusion	198.86	
+4	points	own package edit undone: link	fusion	310.68	0
+4	points	own package edit undone: link	units	128.36	0
+4	points	own package edit undone: link	prefusion	365.30	0
+4	points	own public function added: compile	fusion	276.02	
+4	points	own public function added: compile	units	211.10	
+4	points	own public function added: compile	prefusion	176.11	
+4	points	own public function added: link	fusion	317.52	0
+4	points	own public function added: link	units	223.27	3
+4	points	own public function added: link	prefusion	358.27	0
+4	points	own nothing kept: link	fusion	309.65	0
+4	points	own nothing kept: link	units	294.70	5
+4	points	own nothing kept: link	prefusion	367.16	0
+4	points	own for development: link	fusion	104.74	0
+4	points	own for development: link	units	108.99	0
+4	points	own for development: link	prefusion	107.17	0
+4	rbset	one unit edited: ship	fusion	573.01	
+4	rbset	one unit edited: ship	units	568.61	
+4	rbset	one unit edited: ship	prefusion	556.15	
+4	rbset	one unit edited: ship --dev	fusion	381.46	
+4	rbset	one unit edited: ship --dev	units	354.13	
+4	rbset	one unit edited: ship --dev	prefusion	371.83	
+4	rbset	own both edited, package: compile	fusion	212.46	
+4	rbset	own both edited, package: compile	units	237.66	
+4	rbset	own both edited, package: compile	prefusion	207.35	
+4	rbset	own both edited, client: compile	fusion	240.20	
+4	rbset	own both edited, client: compile	units	188.78	
+4	rbset	own both edited, client: compile	prefusion	176.25	
+4	rbset	own both edited: link	fusion	388.48	0
+4	rbset	own both edited: link	units	291.54	4
+4	rbset	own both edited: link	prefusion	411.67	0
+4	rbset	own nothing edited: link	fusion	444.96	0
+4	rbset	own nothing edited: link	units	205.41	0
+4	rbset	own nothing edited: link	prefusion	418.30	0
+4	rbset	own client edited: compile	fusion	191.60	
+4	rbset	own client edited: compile	units	195.66	
+4	rbset	own client edited: compile	prefusion	199.14	
+4	rbset	own client edited: link	fusion	451.88	0
+4	rbset	own client edited: link	units	304.11	2
+4	rbset	own client edited: link	prefusion	475.56	0
+4	rbset	own package edited: compile	fusion	211.90	
+4	rbset	own package edited: compile	units	195.02	
+4	rbset	own package edited: compile	prefusion	202.60	
+4	rbset	own package edited: link	fusion	419.28	0
+4	rbset	own package edited: link	units	322.42	3
+4	rbset	own package edited: link	prefusion	413.93	0
+4	rbset	own package edit undone: compile	fusion	248.37	
+4	rbset	own package edit undone: compile	units	219.10	
+4	rbset	own package edit undone: compile	prefusion	219.78	
+4	rbset	own package edit undone: link	fusion	416.99	0
+4	rbset	own package edit undone: link	units	203.43	0
+4	rbset	own package edit undone: link	prefusion	412.82	0
+4	rbset	own public function added: compile	fusion	229.50	
+4	rbset	own public function added: compile	units	250.81	
+4	rbset	own public function added: compile	prefusion	219.52	
+4	rbset	own public function added: link	fusion	427.52	0
+4	rbset	own public function added: link	units	275.74	3
+4	rbset	own public function added: link	prefusion	424.15	0
+4	rbset	own nothing kept: link	fusion	386.98	0
+4	rbset	own nothing kept: link	units	354.55	5
+4	rbset	own nothing kept: link	prefusion	416.83	0
+4	rbset	own for development: link	fusion	111.98	0
+4	rbset	own for development: link	units	129.73	0
+4	rbset	own for development: link	prefusion	121.09	0
+4	rstr	one unit edited: ship	fusion	303.04	
+4	rstr	one unit edited: ship	units	301.69	
+4	rstr	one unit edited: ship	prefusion	363.28	
+4	rstr	one unit edited: ship --dev	fusion	235.42	
+4	rstr	one unit edited: ship --dev	units	183.50	
+4	rstr	one unit edited: ship --dev	prefusion	176.61	
+4	rstr	own both edited, package: compile	fusion	108.69	
+4	rstr	own both edited, package: compile	units	105.57	
+4	rstr	own both edited, package: compile	prefusion	108.19	
+4	rstr	own both edited, client: compile	fusion	117.97	
+4	rstr	own both edited, client: compile	units	117.16	
+4	rstr	own both edited, client: compile	prefusion	115.49	
+4	rstr	own both edited: link	fusion	199.98	0
+4	rstr	own both edited: link	units	146.80	4
+4	rstr	own both edited: link	prefusion	202.78	0
+4	rstr	own nothing edited: link	fusion	204.57	0
+4	rstr	own nothing edited: link	units	83.19	0
+4	rstr	own nothing edited: link	prefusion	202.43	0
+4	rstr	own client edited: compile	fusion	112.77	
+4	rstr	own client edited: compile	units	98.66	
+4	rstr	own client edited: compile	prefusion	103.30	
+4	rstr	own client edited: link	fusion	210.26	0
+4	rstr	own client edited: link	units	142.02	2
+4	rstr	own client edited: link	prefusion	203.79	0
+4	rstr	own package edited: compile	fusion	117.66	
+4	rstr	own package edited: compile	units	102.03	
+4	rstr	own package edited: compile	prefusion	107.84	
+4	rstr	own package edited: link	fusion	200.62	0
+4	rstr	own package edited: link	units	149.74	3
+4	rstr	own package edited: link	prefusion	199.55	0
+4	rstr	own package edit undone: compile	fusion	103.67	
+4	rstr	own package edit undone: compile	units	102.01	
+4	rstr	own package edit undone: compile	prefusion	106.14	
+4	rstr	own package edit undone: link	fusion	198.55	0
+4	rstr	own package edit undone: link	units	81.16	0
+4	rstr	own package edit undone: link	prefusion	197.81	0
+4	rstr	own public function added: compile	fusion	106.65	
+4	rstr	own public function added: compile	units	126.39	
+4	rstr	own public function added: compile	prefusion	101.30	
+4	rstr	own public function added: link	fusion	201.19	0
+4	rstr	own public function added: link	units	138.79	3
+4	rstr	own public function added: link	prefusion	207.66	0
+4	rstr	own nothing kept: link	fusion	199.83	0
+4	rstr	own nothing kept: link	units	238.82	5
+4	rstr	own nothing kept: link	prefusion	200.81	0
+4	rstr	own for development: link	fusion	86.67	0
+4	rstr	own for development: link	units	87.65	0
+4	rstr	own for development: link	prefusion	86.19	0
+5	points	one unit edited: ship	units	440.85	
+5	points	one unit edited: ship	prefusion	453.21	
+5	points	one unit edited: ship	fusion	473.65	
+5	points	one unit edited: ship --dev	units	294.46	
+5	points	one unit edited: ship --dev	prefusion	272.14	
+5	points	one unit edited: ship --dev	fusion	317.12	
+5	points	own both edited, package: compile	units	184.59	
+5	points	own both edited, package: compile	prefusion	201.03	
+5	points	own both edited, package: compile	fusion	182.10	
+5	points	own both edited, client: compile	units	186.79	
+5	points	own both edited, client: compile	prefusion	197.34	
+5	points	own both edited, client: compile	fusion	206.66	
+5	points	own both edited: link	units	214.22	4
+5	points	own both edited: link	prefusion	364.62	0
+5	points	own both edited: link	fusion	317.27	0
+5	points	own nothing edited: link	units	129.17	0
+5	points	own nothing edited: link	prefusion	359.68	0
+5	points	own nothing edited: link	fusion	307.27	0
+5	points	own client edited: compile	units	186.37	
+5	points	own client edited: compile	prefusion	173.75	
+5	points	own client edited: compile	fusion	184.50	
+5	points	own client edited: link	units	212.11	2
+5	points	own client edited: link	prefusion	386.88	0
+5	points	own client edited: link	fusion	318.26	0
+5	points	own package edited: compile	units	180.15	
+5	points	own package edited: compile	prefusion	173.59	
+5	points	own package edited: compile	fusion	179.87	
+5	points	own package edited: link	units	215.34	3
+5	points	own package edited: link	prefusion	362.10	0
+5	points	own package edited: link	fusion	325.63	0
+5	points	own package edit undone: compile	units	206.02	
+5	points	own package edit undone: compile	prefusion	193.85	
+5	points	own package edit undone: compile	fusion	201.72	
+5	points	own package edit undone: link	units	135.49	0
+5	points	own package edit undone: link	prefusion	362.54	0
+5	points	own package edit undone: link	fusion	362.04	0
+5	points	own public function added: compile	units	186.51	
+5	points	own public function added: compile	prefusion	176.00	
+5	points	own public function added: compile	fusion	201.50	
+5	points	own public function added: link	units	222.18	3
+5	points	own public function added: link	prefusion	365.33	0
+5	points	own public function added: link	fusion	331.48	0
+5	points	own nothing kept: link	units	306.16	5
+5	points	own nothing kept: link	prefusion	364.93	0
+5	points	own nothing kept: link	fusion	310.67	0
+5	points	own for development: link	units	102.71	0
+5	points	own for development: link	prefusion	103.68	0
+5	points	own for development: link	fusion	104.52	0
+5	rbset	one unit edited: ship	units	532.05	
+5	rbset	one unit edited: ship	prefusion	540.55	
+5	rbset	one unit edited: ship	fusion	553.48	
+5	rbset	one unit edited: ship --dev	units	353.98	
+5	rbset	one unit edited: ship --dev	prefusion	359.04	
+5	rbset	one unit edited: ship --dev	fusion	391.88	
+5	rbset	own both edited, package: compile	units	226.11	
+5	rbset	own both edited, package: compile	prefusion	205.82	
+5	rbset	own both edited, package: compile	fusion	189.79	
+5	rbset	own both edited, client: compile	units	190.46	
+5	rbset	own both edited, client: compile	prefusion	173.70	
+5	rbset	own both edited, client: compile	fusion	227.30	
+5	rbset	own both edited: link	units	287.18	4
+5	rbset	own both edited: link	prefusion	413.72	0
+5	rbset	own both edited: link	fusion	415.72	0
+5	rbset	own nothing edited: link	units	221.75	0
+5	rbset	own nothing edited: link	prefusion	446.14	0
+5	rbset	own nothing edited: link	fusion	424.21	0
+5	rbset	own client edited: compile	units	194.10	
+5	rbset	own client edited: compile	prefusion	201.57	
+5	rbset	own client edited: compile	fusion	225.46	
+5	rbset	own client edited: link	units	280.68	2
+5	rbset	own client edited: link	prefusion	423.74	0
+5	rbset	own client edited: link	fusion	463.82	0
+5	rbset	own package edited: compile	units	226.41	
+5	rbset	own package edited: compile	prefusion	201.18	
+5	rbset	own package edited: compile	fusion	189.83	
+5	rbset	own package edited: link	units	278.38	3
+5	rbset	own package edited: link	prefusion	418.81	0
+5	rbset	own package edited: link	fusion	411.76	0
+5	rbset	own package edit undone: compile	units	185.29	
+5	rbset	own package edit undone: compile	prefusion	193.85	
+5	rbset	own package edit undone: compile	fusion	222.33	
+5	rbset	own package edit undone: link	units	196.67	0
+5	rbset	own package edit undone: link	prefusion	486.18	0
+5	rbset	own package edit undone: link	fusion	435.03	0
+5	rbset	own public function added: compile	units	197.32	
+5	rbset	own public function added: compile	prefusion	179.47	
+5	rbset	own public function added: compile	fusion	194.78	
+5	rbset	own public function added: link	units	275.53	3
+5	rbset	own public function added: link	prefusion	414.00	0
+5	rbset	own public function added: link	fusion	454.10	0
+5	rbset	own nothing kept: link	units	366.50	5
+5	rbset	own nothing kept: link	prefusion	438.09	0
+5	rbset	own nothing kept: link	fusion	415.81	0
+5	rbset	own for development: link	units	111.35	0
+5	rbset	own for development: link	prefusion	115.32	0
+5	rbset	own for development: link	fusion	112.60	0
+5	rstr	one unit edited: ship	units	293.30	
+5	rstr	one unit edited: ship	prefusion	319.79	
+5	rstr	one unit edited: ship	fusion	316.15	
+5	rstr	one unit edited: ship --dev	units	200.09	
+5	rstr	one unit edited: ship --dev	prefusion	184.49	
+5	rstr	one unit edited: ship --dev	fusion	182.90	
+5	rstr	own both edited, package: compile	units	110.38	
+5	rstr	own both edited, package: compile	prefusion	99.01	
+5	rstr	own both edited, package: compile	fusion	113.54	
+5	rstr	own both edited, client: compile	units	100.84	
+5	rstr	own both edited, client: compile	prefusion	107.10	
+5	rstr	own both edited, client: compile	fusion	113.28	
+5	rstr	own both edited: link	units	141.76	4
+5	rstr	own both edited: link	prefusion	199.85	0
+5	rstr	own both edited: link	fusion	201.71	0
+5	rstr	own nothing edited: link	units	80.07	0
+5	rstr	own nothing edited: link	prefusion	199.39	0
+5	rstr	own nothing edited: link	fusion	198.98	0
+5	rstr	own client edited: compile	units	99.15	
+5	rstr	own client edited: compile	prefusion	122.08	
+5	rstr	own client edited: compile	fusion	130.54	
+5	rstr	own client edited: link	units	145.92	2
+5	rstr	own client edited: link	prefusion	207.51	0
+5	rstr	own client edited: link	fusion	206.09	0
+5	rstr	own package edited: compile	units	115.13	
+5	rstr	own package edited: compile	prefusion	116.16	
+5	rstr	own package edited: compile	fusion	106.24	
+5	rstr	own package edited: link	units	142.59	3
+5	rstr	own package edited: link	prefusion	199.69	0
+5	rstr	own package edited: link	fusion	204.34	0
+5	rstr	own package edit undone: compile	units	100.91	
+5	rstr	own package edit undone: compile	prefusion	104.30	
+5	rstr	own package edit undone: compile	fusion	122.10	
+5	rstr	own package edit undone: link	units	82.86	0
+5	rstr	own package edit undone: link	prefusion	207.24	0
+5	rstr	own package edit undone: link	fusion	204.37	0
+5	rstr	own public function added: compile	units	103.98	
+5	rstr	own public function added: compile	prefusion	103.69	
+5	rstr	own public function added: compile	fusion	127.46	
+5	rstr	own public function added: link	units	143.31	3
+5	rstr	own public function added: link	prefusion	202.91	0
+5	rstr	own public function added: link	fusion	205.00	0
+5	rstr	own nothing kept: link	units	231.96	5
+5	rstr	own nothing kept: link	prefusion	198.03	0
+5	rstr	own nothing kept: link	fusion	219.18	0
+5	rstr	own for development: link	units	92.99	0
+5	rstr	own for development: link	prefusion	91.72	0
+5	rstr	own for development: link	fusion	90.15	0

@@ -1,7 +1,7 @@
 package fixed.packages
 
 import fixed.ast.{ResumptionKind, Tree, Trees}
-import fixed.backend.{Analysed, Need, ParamEscape, Relink, Representation}
+import fixed.backend.{Analysed, Need, ParamEscape, Representation}
 import fixed.core.{Cardinality, SymKind, SymbolId, SymbolTable, SymbolicTerm, Type, render}
 import fixed.json.ArtifactJson
 import fixed.prover.{PropStatus, PropVerdict}
@@ -51,10 +51,9 @@ object PackageAnalysis:
             fn = fn
           )
         }
-        val link =
-          for a <- analysed if relink; ir <- llvmIr; origins <- Relink.origins(a, ir)
-          yield RelinkTier(origins, ArtifactJson.sha256(ir))
-        Some(BodyTier(manifest.name, interfaceHash = "", bodies = shipped, link))
+        val fuse =
+          for a <- analysed if relink; ir <- llvmIr; early <- a.early yield FuseTier(early, ArtifactJson.sha256(ir))
+        Some(BodyTier(manifest.name, interfaceHash = "", bodies = shipped, fuse))
 
     val iface = InterfaceTier(
       name = manifest.name,
@@ -70,14 +69,20 @@ object PackageAnalysis:
       usageSummaries = usageSummaries,
       referenceCosts = Nil,
       propCounts = propCounts,
-      effectImports = unit.symbols.modules.iterator.flatMap { (module, members) =>
-        members.iterator.collect {
-          case (name, id) if unit.symbols.scope.get(name).contains(id) && unit.symbols(id).kind == SymKind.Effect =>
-            name -> module
-        }
-      }.toMap
+      effectImports = imports(unit.symbols, _ == SymKind.Effect)
     )
-    PackageArtifact(iface, bodyTier, llvmIr)
+    val named = InterfaceLoader.names(iface)
+    val types =
+      imports(unit.symbols, Set(SymKind.Data, SymKind.Cap, SymKind.TypeAlias)).filter((name, _) => named(name))
+    PackageArtifact(iface.copy(effectImports = iface.effectImports ++ types), bodyTier, llvmIr)
+
+  /** The names that the unit has from other modules, of the kinds `of`, and where each is from. */
+  private def imports(symbols: SymbolTable, of: SymKind => Boolean): Map[String, String] =
+    symbols.modules.iterator.flatMap { (module, members) =>
+      members.iterator.collect {
+        case (name, id) if symbols.scope.get(name).contains(id) && of(symbols(id).kind) => name -> module
+      }
+    }.toMap
 
   private def extractExports(
       pkg: String,
