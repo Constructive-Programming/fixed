@@ -17,7 +17,7 @@ inputs = {p: '1000\n3\n' for p in streams} | {p: open(f'{here}/../{d}/{p}.input'
 LIB = [(r'Step\.Emit\(i, build', lambda m, k: f'Step.Emit(i.wrappingAdd({k}), build'), (r'Stream\.unfold\(\(n, s\), (?=\(p, build\) ->\n        let \(left, t\) = p\n        if left == 0: Step\.Done\n        else:\n            match)', lambda m, k: f'Stream.unfold((n.wrappingAdd({k}), s), ')]
 number = lambda pattern: [(pattern, lambda m, k: m[1] + str(int(m[2]) + k))]
 OWN = {'numbers': number(r'(wrappingMul\()(3)(?=\)\)\n        \|> fold)'), 'records': number(r'(== "4096": 1 else: )(2)'), 'series': [(r'acc\.wrappingAdd\(x\)\)$', lambda m, k: f'acc.wrappingAdd(x.wrappingAdd({k})))')],
-       'median_filter': number(r'(y \* 31\) % )(\d+)'), 'points': number(r'(i % )(\d+)'), 'rbset': number(r'(fn upto\(n: u64\) -> List of u64 = List\.unfold\()(\d+)'), 'rstr': number(r'(i % )(\d+)')}
+       'median_filter': number(r'(y \* 31\) % )(\d+)'), 'points': number(r'(i % )(\d+)'), 'rbset': [(r'(?<=fn has\(t: Set, x: u64\) -> bool =\n    )(?=t\.para)', lambda m, k: f'if x < {3 * 97 * k}: false else: ')], 'rstr': number(r'(i % )(\d+)')}
 MAIN = {p: number(r'(fold\()(\d+)(?=, \((?:acc|c), (?:r|_|q)\))') for p in programs} | {'rstr': number(r'(, )(\d+)(?=\)\.show\(\)\))'), 'median_filter': [(r'readSize\(\)(?=\))', lambda m, k: f'readSize() + {k}')]}
 
 

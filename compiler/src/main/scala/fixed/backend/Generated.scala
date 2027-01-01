@@ -95,9 +95,11 @@ private[backend] trait Generated:
   private def makingOf(name: String, types: List[Type], span: Span, noHoles: Boolean): Making =
     Making(span, noHoles, cleanupParams(name, types))
 
-  /** Let [[Fusion]] read a call of `name` as `kind`, where the member has nothing to clean on an abort. */
+  /** Let [[Fusion]] read a call of `name` as `kind`, where the member has nothing to clean on an abort; in one for all
+    * types, a link may know that it has not ([[LinkFusion]]).
+    */
   private def fusible(name: String, kind: Fusion.Kind, data: SymbolId, making: Making): Unit =
-    if making.params.isEmpty then derivedKinds(name) = (kind, data)
+    (if making.params.isEmpty then derivedKinds else cleaningKinds) (name) = (kind, data)
 
   /** A fresh callback parameter per variant of `data`, for its `fold`. */
   private def foldCallbacks(data: SymbolId): List[Var] =
@@ -271,7 +273,7 @@ private[backend] trait Generated:
     tag -> Expr.Let(x, Layout.read(layer, Layout.fieldsOf(layer.ctype, List(x.ctype), tag, flat).head), on(x))
 
   /** The tags of the layers that are no variant of `data`: the next seed, and the finished value. */
-  protected def skipTag(data: SymbolId): Int = symbols.variantsOf(data).size
+  protected def skipTag(data: SymbolId): Int = declaredFields(data).size
   protected def doneTag(data: SymbolId): Int = skipTag(data) + 1
 
   /** Branch on `lim == 0`: return `atZero`, otherwise bind `rem = lim - 1` and run `stepBody`. */
@@ -341,7 +343,8 @@ private[backend] trait Generated:
         fs.lastOption.forall(f => f == declaredSelf(data) || !f.refersTo(data))
     )
 
-  protected def declaredFields(data: SymbolId): List[List[Type]] = symbols.declaredFields(data)
+  protected def declaredFields(data: SymbolId): List[List[Type]] =
+    structures.getOrElse(data, symbols.declaredFields(data))
 
   /** Loop `go` of a linear member whose parameters are `params`: the hidden ones, the value it reads
     * (a seed or a list), and its closure.
@@ -375,7 +378,7 @@ private[backend] trait Generated:
 
   /** The tag of `data`'s first variant without fields. */
   protected def emptyTag(data: SymbolId): Int =
-    symbols.variantsOf(data).toList.indexWhere(v => symbols.fieldsOf(v.id).isEmpty)
+    declaredFields(data).indexWhere(_.isEmpty)
 
   /** What [[inOrder]] needs to build a cell of linear data `data` at `args`: its fields transformed
     * by `leaf`, and the loop that goes on after a cell with a recursive field.
@@ -451,7 +454,7 @@ private[backend] trait Generated:
 
   /** The index of variant `tag`'s field of type `Self`, or -1. */
   protected def recursiveField(data: SymbolId, tag: Int): Int =
-    symbols.fieldsOf(symbols.variantsOf(data).toList(tag).id).indexWhere(_.info == declaredSelf(data))
+    declaredFields(data)(tag).indexOf(declaredSelf(data))
 
   private def hole(cell: Atom, at: Layout.Place): Rhs = Rhs.Hole(cell, at._1, at._2)
 
@@ -933,7 +936,8 @@ private[backend] trait Generated:
   /** The type parameters of `data`, as types. */
   protected def ownParams(data: SymbolId): List[Type] = symbols.ownArguments(data)
 
-  protected def declaredSelf(data: SymbolId): Type = fixed.typer.Members.declaredSelf(symbols, data)
+  protected def declaredSelf(data: SymbolId): Type =
+    if structures.contains(data) then Type.TypeRef(data, Nil) else fixed.typer.Members.declaredSelf(symbols, data)
 
   /** `Self` at `args` as the instance's field types show it: the type of a recursive field. */
   private def selfType(data: SymbolId, args: List[Type]): Type =

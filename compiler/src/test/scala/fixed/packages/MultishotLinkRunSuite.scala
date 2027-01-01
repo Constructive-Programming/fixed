@@ -140,7 +140,7 @@ class MultishotLinkRunSuite extends munit.FunSuite:
     * folds it. A builder or a consumer that a library writes fuses in that library; from another package the result is
     * the same, but the list may be built.
     */
-  test("a fold of `indices` builds no list in a library or its importer; a builder fuses in its own package"):
+  test("a fold of `indices` or of a builder builds no list, in a library, in its importer or across the two"):
     withTempDir("fixed-link-fusion") { dir =>
       val libSource =
         """pub fn upto(n: u64) -> List of u64 =
@@ -160,11 +160,15 @@ class MultishotLinkRunSuite extends munit.FunSuite:
         val counts = prints(at, compile(at, "app", source, Map("lib" -> lib)), lib, "10774198961052718292\n")
         counts("allocs") + counts("frame_allocs")
       val step = "(0, (a, x) -> a.wrappingMul(3).wrappingAdd(x))"
-      val fused =
-        List("inside(1000)", "counted(1000)", s"FoldingSequence.indices(1000).fold$step")
+      val fused = List(
+        "inside(1000)",
+        "counted(1000)",
+        s"FoldingSequence.indices(1000).fold$step",
+        "sum(upto(1000))",
+        s"upto(1000).fold$step",
+        "sum(FoldingSequence.indices(1000))"
+      )
       fused.zipWithIndex.foreach((total, i) => assertEquals(cells(s"fused$i", total), 1L, total))
-      val apart = List("sum(upto(1000))", s"upto(1000).fold$step", "sum(FoldingSequence.indices(1000))")
-      apart.zipWithIndex.foreach((total, i) => cells(s"apart$i", total): Unit)
     }
 
   test("a library's unnamed-row higher-order callback keeps its yield marker across packages"):

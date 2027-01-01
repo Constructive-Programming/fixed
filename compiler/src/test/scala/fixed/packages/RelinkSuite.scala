@@ -134,9 +134,10 @@ class RelinkSuite extends fixed.SlowTests, LinkedPackages:
     val p = PackageCodec.readPackage(at.resolve("lib")).fold(e => fail(e.message), identity)
     val _ = PackageCodec.writePackage(at.resolve("lib"), p.copy(body = p.body.map(_.copy(fuse = None))))
     assert(Files.readString(at.resolve("lib/body.json")).contains("\"version\":1"))
-  asBefore("a body tier of version 2, which an older compiler wrote"): at =>
-    val file = at.resolve("lib/body.json")
-    val _ = Files.writeString(file, Files.readString(file).replace("\"version\":3", "\"version\":2"))
+  for version <- List(2, 3) do
+    asBefore(s"a body tier of version $version, which an older compiler wrote"): at =>
+      val file = at.resolve("lib/body.json")
+      val _ = Files.writeString(file, Files.readString(file).replace("\"version\":4", s"\"version\":$version"))
   asBefore("the LLVM IR is not the one the Core was shipped with"): at =>
     val ll = at.resolve("lib/package.ll")
     val _ = Files.writeString(ll, Files.readString(ll) + "; changed\n")
@@ -217,7 +218,7 @@ class RelinkSuite extends fixed.SlowTests, LinkedPackages:
       assertEquals(link(at, List("app", "lib"), "--dev")._1, 0, why)
     refused("another function", text.replace("\"once\"", "\"ones\""))
     refused("not JSON", text.dropRight(20))
-    refused("a version to come", text.replace("\"version\":3", "\"version\":4"))
+    refused("a version to come", text.replace("\"version\":4", "\"version\":5"))
     Files.delete(file)
     val missing = fixed.driver.PackageCompiler.relinked(List("app", "lib").map(at.resolve), internal = true)
     assertEquals(missing, Left(PackageError.MissingBodyTier(file)))
