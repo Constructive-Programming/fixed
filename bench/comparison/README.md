@@ -90,6 +90,8 @@ The workflow [`performance.yml`](../../.github/workflows/performance.yml) blocks
 | `performance times` | run time of each program, and on all CPUs where it is parallel | the baseline | +20% |
 | | build time of six programs in a warm JVM, and of one in a new JVM | the baseline | +20% |
 
+The gate runs when a change can affect what it measures: the compiler, its build, or a program of `bench`. [`changed.sh`](../../.github/changed.sh) decides that from the paths, and decides which tests run too.
+
 A loss of fewer than 1,000 instructions, cells or counts is ignored. A time is the median ratio of 11 rounds (7 for the new JVM) in which both compilers take turns. What is too slow is measured again for twice as many rounds, and only the second result counts.
 
 **The baseline** is the commit that the tag `bench-baseline` names. It is built and run again beside the change, since milliseconds from another run may come from another CPU. Every Monday and for every release, both jobs compare `main` with it, with three times the limits for counts and memory. If nothing is lost, the tag moves to that commit. If something is, the run fails and the tag stays.

@@ -76,7 +76,8 @@ A new optimization brings a switch, a program that gains from it, and a program 
 
 ## Steps
 
-1. **The gate. Built.** `performance.yml` and `gate.py`, over the programs where they are today.
+1. **The gate. Built.** `performance.yml` and `gate.py`, over the programs where they are today. Checks run by what changed:
+   `.github/changed.sh` decides from the paths.
 2. **Fill the gaps.** A program for scalar replacement, a `temps` that needs the frame, the four programs of `placement`
    in CI, and switches for the three optimizations that have none.
 3. **Check the guards every week.** Run the table above again, and fail if a program no longer needs what its `guards:`

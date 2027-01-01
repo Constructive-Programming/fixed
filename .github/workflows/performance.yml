@@ -26,8 +26,39 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: what changed
+    runs-on: ubuntu-latest
+    outputs:
+      performance: ${{ steps.changed.outputs.performance }}
+      before: ${{ steps.changed.outputs.before }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # A pull request is checked out as its merge into the target branch, so its first parent is what it changes.
+      # Without a commit to compare with, both jobs compare with the baseline.
+      - id: changed
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          .github/changed.sh --test
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
+            pull_request:*) BEFORE=HEAD^1 ;;
+            push:refs/heads/*) ;;
+            *) BEFORE= ;;
+          esac
+          if before="$(git rev-parse --verify --quiet "$BEFORE^{commit}")" && [ -n "$BEFORE" ]; then
+            echo "before=$before" >> "$GITHUB_OUTPUT"
+            git diff --no-renames --name-only "$before" HEAD | .github/changed.sh | tee -a "$GITHUB_OUTPUT"
+          else
+            echo performance=true >> "$GITHUB_OUTPUT"
+          fi
+
   gate:
     name: performance ${{ matrix.what }}
+    needs: changes
+    if: needs.changes.outputs.performance == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     strategy:
@@ -39,58 +70,49 @@ jobs:
         with:
           fetch-depth: 0 # the baseline, and the messages of the commits since
           persist-credentials: false
-      # A pull request is checked out as its merge into the target branch, so its first parent is what it changes.
-      # The name of the jobs is a required check, so they run for every change, and end here if it has no effect.
-      - name: choose the commit to compare with
-        id: base
+      # A clone, since the JGit of sbt-git finds no commit in a linked worktree with a detached HEAD.
+      - name: check out the commit to compare with
         env:
-          EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          PUSHED: ${{ github.event.before }}
+          BEFORE: ${{ needs.changes.outputs.before }}
           WHAT: ${{ matrix.what }}
         run: |
-          baseline="$(git rev-parse --verify 'refs/tags/bench-baseline^{commit}')"
-          case "$EVENT:$REF" in
-            pull_request:*) before="$(git rev-parse HEAD^1)" ;;
-            push:refs/heads/*) before="$(git rev-parse --verify --quiet "$PUSHED^{commit}" || git rev-parse HEAD^1)" ;;
-            *) before= ;;
-          esac
-          if [ -n "$before" ] && git diff --quiet "$before" HEAD -- \
-              compiler bench build.sbt project .github/workflows/performance.yml; then
-            echo "Nothing that is measured changed." | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          if [ -z "$before" ]; then echo "drift=--drift" >> "$GITHUB_OUTPUT"; fi
-          if [ -z "$before" ] || [ "$WHAT" = times ]; then before="$baseline"; fi
-          # A clone, since the JGit of sbt-git finds no commit in a linked worktree with a detached HEAD.
+          if [ -z "$BEFORE" ] || [ "$WHAT" = times ]; then BEFORE="$(git rev-parse 'bench-baseline^{commit}')"; fi
           git clone --quiet --no-checkout . "$RUNNER_TEMP/base"
-          git -C "$RUNNER_TEMP/base" checkout --quiet --detach "$before"
-          echo "measure=true" >> "$GITHUB_OUTPUT"
+          git -C "$RUNNER_TEMP/base" checkout --quiet --detach "$BEFORE"
       - uses: actions/setup-java@v6
-        if: steps.base.outputs.measure
         with:
           distribution: temurin
           java-version: "25"
       - uses: sbt/setup-sbt@v1
-        if: steps.base.outputs.measure
       - uses: coursier/cache-action@v9
-        if: steps.base.outputs.measure
       - name: valgrind
-        if: steps.base.outputs.measure && matrix.what == 'counts'
+        if: matrix.what == 'counts'
         run: sudo apt-get update && sudo apt-get install -y valgrind
       - name: test the gate
-        if: steps.base.outputs.measure
         working-directory: bench/comparison
         run: python3 -m unittest test_gate
       - name: measure
-        if: steps.base.outputs.measure
         env:
           WHAT: ${{ matrix.what }}
-          DRIFT: ${{ steps.base.outputs.drift }}
+          DRIFT: ${{ needs.changes.outputs.before == '' && '--drift' || '' }}
         run: python3 bench/comparison/gate.py "$WHAT" "$RUNNER_TEMP/base" "$RUNNER_TEMP/results" ${DRIFT:+"$DRIFT"}
       - name: summary
-        if: always() && steps.base.outputs.measure
+        if: always()
         run: cat "$RUNNER_TEMP/results/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+  # The one check that main requires of this workflow. It always reports: without a change to measure, the gate is
+  # skipped, and that is no failure.
+  result:
+    name: performance result
+    needs: [changes, gate]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          case " $RESULTS " in *" failure "* | *" cancelled "*) exit 1 ;; esac
 
   baseline:
     name: move the baseline

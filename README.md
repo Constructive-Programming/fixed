@@ -465,6 +465,11 @@ Optional body, wrapped at 72 columns.
   (several: `feat(parser,spec): …`; breaking change: `refactor(ast)!: …`)
 - subject ≤ 72 chars, no trailing period, blank line before the body.
 
+`main` requires two checks of every change, `CI result` and `performance result`. What runs before them depends on the
+paths that changed ([`.github/changed.sh`](.github/changed.sh)): a change to the site, `docs/` or `spec/` alone runs no
+compiler tests, except the suites that read the tour, the feature matrix or the grammar. A path the script does not know
+runs everything.
+
 Config: `.scalafmt.conf`, `.scalafix.conf`; CPD threshold is `cpdMinTokens` in `build.sbt`.
 
 Mutation testing (stryker4s) shows what the tests miss: it changes the compiler's source in small ways and
