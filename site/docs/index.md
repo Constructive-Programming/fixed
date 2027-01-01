@@ -218,13 +218,21 @@ Purely functional does not mean slow. Our best result from each of the eight
 <div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>1.00&times; C</span></div>
 <p class="bench-note">6% faster than C with zero heap allocations via flat values and fold fusion.</p>
 </div>
+<!-- languages:hero-compiler -->
+
 <div class="bench bench-card">
-<p class="bench-cat"><a href="getting-started.html">Compiler</a></p>
-<p class="bench-title">Small-file check (cold start)</p>
-<div class="bench-row bench-own"><span>Native</span><span class="bench-track"><span class="bench-bar" style="width:2.5%"></span></span><span>50 ms</span></div>
-<div class="bench-row"><span>JVM</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>2000 ms</span></div>
-<p class="bench-note">Ahead-of-time GraalVM binary checks types, effects, and proofs in 50 ms with no JVM.</p>
+<p class="bench-cat"><a href="benchmarks.html#compared-with-other-languages">Compiler</a></p>
+<p class="bench-title">Average compile time</p>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:57.0%"></span></span><span>1464 ms</span></div>
+<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:4.2%"></span></span><span>108 ms</span></div>
+<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:9.3%"></span></span><span>238 ms</span></div>
+<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:5.5%"></span></span><span>141 ms</span></div>
+<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>2569 ms</span></div>
+<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:67.9%"></span></span><span>1745 ms</span></div>
+<p class="bench-note">Mean release build time across kernels, search, trees &amp; queens (native <code>fixed ship</code>, proofs + LLVM -O2).</p>
 </div>
+
+<!-- /languages:hero-compiler -->
 </div>
 
 See [all benchmark suites](benchmarks.md) for every workload, memory
