@@ -38,6 +38,53 @@ private[backend] trait Methods:
       r => bind(Rhs.Call(Methods.cloneCell, List(r), runtime = true), m, sc)(k)
     else k
 
+  /** Whether `t` is codata with one observation, whose value is the function of that observation (Rule CM3.10). */
+  private[backend] def observed(t: Type): Boolean = t match
+    case Type.TypeRef(d, _) if fixed.typer.Codata.is(symbols, d) =>
+      symbols.variantsOf(d).forall(v => symbols.fieldsOf(v.id).size == 1)
+    case _ => false
+
+  /** Whether values of type `t` are codata or have some in them. */
+  private[backend] def codata(t: Type): Boolean = names(t)(_ => false)
+
+  /** Whether `t` names codata, or a type that `other` holds of. */
+  private def names(t: Type)(other: SymbolId => Boolean): Boolean =
+    t.any { case fixed.core.TypeF.TypeRefF(d, as) =>
+      as.contains(true) || fixed.typer.Codata.is(symbols, d) || other(d)
+    }
+
+  /** Whether a value of type `t` may have codata in it at any depth, as a `Step` whose `rest` is a stream; `seen` are the
+    * data types it is in.
+    */
+  private[backend] def carries(t: Type, seen: Set[SymbolId] = Set.empty): Boolean =
+    names(t)(d =>
+      !seen(d) && symbols(d).kind == SymKind.Data &&
+        symbols.variantsOf(d).exists(v => symbols.fieldsOf(v.id).exists(f => carries(f.info, seen + d)))
+    )
+
+  /** Whether function `id`, at type arguments `at`, takes or gives codata: its clones are what fusion reads (Rule
+    * 7.7.d).
+    */
+  private[backend] def streams(id: SymbolId, at: List[Type]): Boolean = codata(symbols(id).info) || at.exists(codata)
+
+  /** Observation `index` of codata value `r` of type `of`: its function, called with the evidence of its row. */
+  private def observation(r: Atom, of: Type, variant: SymbolId, index: Int, m: Trees.MethodCall, sc: Scope)(k: K)
+      : Expr =
+    val delayed = dataOf(of).toList.flatMap((d, args) => fieldTypes(d, args, variant))
+    delayed.lift(index).fold(unsupported(m.span, s"observation `${m.method}` of ${symbols.render(of)}", k)) { t =>
+      val row = effectRow(t)
+      val at = Layout.fieldsOf(ctype(of, m.span), delayed.map(ctype(_, m.span)), 0, flat)
+      val f = typed(fresh("observe", ctype(t, m.span)), t, m.span)
+      if rowMayCaptureNamed(row, sc) then markYieldClosure(f)
+      Expr.Let(
+        f,
+        if observed(of) then Rhs.Move(r) else Layout.read(r, at(index)),
+        withCleanupEvidence(row, sc, m.span)(scc =>
+          bind(Rhs.CallClosure(f, evidenceArgs(cleanupRow(row), scc, m.span)), m, sc)(k)
+        )
+      )
+    }
+
   /** The operation of `m`, member `name` of `cap` without arguments, on a scalar of type `t` ([[Tables.scalarUnary]]). */
   private def scalarUnary(cap: String, name: String, t: Type, m: Trees.MethodCall): Option[PrimOp] =
     Scalars.scalar(t).flatMap(Tables.scalarUnary(cap, name, _, position(m.span)))
@@ -65,6 +112,8 @@ private[backend] trait Methods:
               )
             expr(m.receiver, sc)(r => bind(Layout.read(r, at(index)), m, sc)(k))
           case None => unsupported(m.span, s"field `${m.method}` of ${symbols.render(recvType)}", k)
+      case Some(Resolution.Observe(variant, index)) =>
+        expr(m.receiver, sc)(r => observation(r, recvType, variant, index, m, sc)(k))
       case Some(Resolution.DerivedFold(_, form)) => derivedFoldCall(recvType, m, sc, form)(k)
       case Some(Resolution.CapMember(_, member)) if openRelease(member, m.receiver) =>
         releaseByCleanup(m, sc)(k)
@@ -547,7 +596,7 @@ private[backend] trait Methods:
       variant <- symbols.variantsOf(data).toList.lift(tag).toList
       (arg, field) <- fields.zip(symbols.fieldsOf(variant.id)) if !part(field.info, data)
     do fits(typeOf(arg, sc), fixed.typer.Members.replaced(field.info, params), sc, arg.span)
-    all(fields, sc)(as => bind(Rhs.Con(tag, as), s, sc)(k))
+    all(fields, sc)(as => bind(if observed(typeOf(s, sc)) then Rhs.Move(as.head) else Rhs.Con(tag, as), s, sc)(k))
 
   private def hasVariant(data: SymbolId, name: String): Boolean = symbols.variantsOf(data).exists(_.name == name)
 

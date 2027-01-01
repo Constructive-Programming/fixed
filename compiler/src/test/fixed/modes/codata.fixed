@@ -1,0 +1,119 @@
+// Codata (spec/type_system.md §7.7): streams and signals, fused and not, with effects, from data, chosen at run time, and
+// with a stage added at each call.
+use std.io.Console
+
+fn mix(acc: u64, x: u64) -> u64 = acc.wrappingMul(31).wrappingAdd(x)
+fn odd(n: u64) -> bool = n.and(1) == 1
+data Step of (E, A):
+    Done
+    Skip(rest: Stream of (E, A))
+    Emit(head: A, rest: Stream of (E, A))
+codata Stream of (E, A):
+    step: Step of (E, A) with E
+fn range(n: u64) -> Stream of (E, u64) =
+    Stream.unfold(0, (i, build) -> if i >= n: Step.Done else: Step.Emit(i, build(i.wrappingAdd(1))))
+fn filtered(s: Stream of (E, A), keep: A -> bool with E) -> Stream of (E, A) =
+    Stream.unfold(s, (t, build) ->
+        match t.step:
+            Step.Done => Step.Done
+            Step.Skip(r) => Step.Skip(build(r))
+            Step.Emit(a, r) => if keep(a): Step.Emit(a, build(r)) else: Step.Skip(build(r)))
+fn mapped(s: Stream of (E, A), f: A -> B with E) -> Stream of (E, B) =
+    Stream.unfold(s, (t, build) ->
+        match t.step:
+            Step.Done => Step.Done
+            Step.Skip(r) => Step.Skip(build(r))
+            Step.Emit(a, r) => Step.Emit(f(a), build(r)))
+fn flat(s: Stream of (E, A), f: A -> Stream of (E, B) with E) -> Stream of (E, B) =
+    Stream.unfold((Maybe.Nothing, s), (p, build) ->
+        let (inner, outer) = p
+        match inner:
+            Maybe.Just(i) =>
+                match i.step:
+                    Step.Done => Step.Skip(build((Maybe.Nothing, outer)))
+                    Step.Skip(r) => Step.Skip(build((Maybe.Just(r), outer)))
+                    Step.Emit(b, r) => Step.Emit(b, build((Maybe.Just(r), outer)))
+            Maybe.Nothing =>
+                match outer.step:
+                    Step.Done => Step.Done
+                    Step.Skip(r) => Step.Skip(build((Maybe.Nothing, r)))
+                    Step.Emit(a, r) => Step.Skip(build((Maybe.Just(f(a)), r))))
+fn take(s: Stream of (E, A), n: u64) -> Stream of (E, A) =
+    Stream.unfold((n, s), (p, build) ->
+        let (k, t) = p
+        if k == 0: Step.Done
+        else:
+            match t.step:
+                Step.Done => Step.Done
+                Step.Skip(r) => Step.Skip(build((k, r)))
+                Step.Emit(a, r) => Step.Emit(a, build((k.wrappingSub(1), r))))
+rec fn total(s: Stream of (E, u64), acc: u64) -> u64 with E + Diverge =
+    match s.step:
+        Step.Done => acc
+        Step.Skip(r) => total(r, acc)
+        Step.Emit(a, r) => total(r, mix(acc, a))
+fn nats() -> Stream of (E, u64) = Stream.unfold(0, (i, build) -> Step.Emit(i, build(i.wrappingAdd(1))))
+fn zipped(a: Stream of (E, A), b: Stream of (E, B), f: (A, B) -> C with E) -> Stream of (E, C) =
+    Stream.unfold(((a, b), Maybe.Nothing), (p, build) ->
+        let (st, held) = p
+        let (s, t) = st
+        match held:
+            Maybe.Nothing =>
+                match s.step:
+                    Step.Done => Step.Done
+                    Step.Skip(r) => Step.Skip(build(((r, t), Maybe.Nothing)))
+                    Step.Emit(x, r) => Step.Skip(build(((r, t), Maybe.Just(x))))
+            Maybe.Just(x) =>
+                match t.step:
+                    Step.Done => Step.Done
+                    Step.Skip(r) => Step.Skip(build(((s, r), Maybe.Just(x))))
+                    Step.Emit(y, r) => Step.Emit(f(x, y), build(((s, r), Maybe.Nothing))))
+fn joined(a: Stream of (E, A), b: Stream of (E, A)) -> Stream of (E, A) =
+    Stream.unfold((a, Maybe.Just(b)), (p, build) ->
+        let (s, t) = p
+        match s.step:
+            Step.Done =>
+                match t:
+                    Maybe.Just(u) => Step.Skip(build((u, Maybe.Nothing)))
+                    Maybe.Nothing => Step.Done
+            Step.Skip(r) => Step.Skip(build((r, t)))
+            Step.Emit(x, r) => Step.Emit(x, build((r, t))))
+codata Signal of A:
+    now: A
+    later: Signal of A
+fn counted(from: u64) -> Signal of u64 =
+    Signal.unfold(from, (n, build) -> Signal.Signal(n, build(n.wrappingAdd(1))))
+fn twice(s: Signal of u64) -> Signal of u64 =
+    Signal.unfold(s, (t, build) -> Signal.Signal(t.now.wrappingMul(2), build(t.later)))
+rec fn at(s: Signal of A, n: u64) -> A with Diverge = if n == 0: s.now else: at(s.later, n.wrappingSub(1))
+codata Lazy of (E, A): force: A with E
+fn delayed(n: u64) -> Lazy of (Console, u64) =
+    Lazy.unfold(n, (m, _) ->
+        Console.printLine("forced")
+        m)
+effect Ask:
+    fn ask() -> u64
+fn asked(n: u64) -> Stream of (Ask, u64) = range(n) |> mapped((x) -> x.wrappingMul(Ask.ask()))
+rec fn grow(s: Stream of (E, u64), k: u64) -> u64 with E + Diverge =
+    if k == 0: total(s, 0) else: grow(s |> mapped((x) -> x.wrappingAdd(k)), k.wrappingSub(1))
+fn sums(xs: List of Stream of ((), u64)) -> u64 with Diverge = xs.fold(0, (acc, s) -> mix(acc, total(s, 1)))
+fn pick(b: bool, n: u64) -> Stream of (E, u64) = if b: range(n) else: range(n) |> mapped((x) -> x.wrappingMul(7))
+fn main() -> () with Console + Diverge =
+    let n = 1000
+    Console.printLine(at(twice(counted(3)), n).show())
+    let l = delayed(5)
+    Console.printLine((l.force, l.force).show())
+    Console.printLine(total(nats() |> filtered((x) -> odd(x)) |> take(n), 0).show())
+    let t = range(n) |> filtered((x) -> odd(x)) |> flat((x) -> range(2) |> mapped((k) -> x.wrappingAdd(k)))
+    Console.printLine(total(t |> mapped((x) -> x.wrappingMul(3)) |> take(n), 0).show())
+    Console.printLine(grow(range(n), 3).show())
+    Console.printLine(grow(range(10), 40).show())
+    Console.printLine(total(zipped(nats(), range(n) |> filtered((x) -> odd(x)), (x, y) -> x.wrappingMul(y)), 0).show())
+    Console.printLine(total(joined(range(n), range(5)), 0).show())
+    Console.printLine(sums([range(3), range(n) |> filtered((x) -> odd(x)), nats() |> take(9)]).show())
+    Console.printLine(total(pick(odd(n), n), 0).show())
+    let s = range(n) |> mapped((x) -> x.wrappingMul(5))
+    Console.printLine((total(s, 0), total(s |> take(3), 1)).show())
+    let r = handle total(asked(n), 0):
+        Ask.ask() => resume(3)
+    Console.printLine(r.show())

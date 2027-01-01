@@ -672,6 +672,48 @@ theorem inline_call_equiv (isTrue : V → Bool) (param x : Nat) (arg : Atom V)
       rw [hdiv k'] at hk'
       cases hk'
 
+/-! ## A Second Function: the Helper of `backend/Rebuilds.scala` -/
+
+/-- A call of another function than the one the code is in: `helper v` says that the argument `v` is for it, and `call`
+    then does what its `body` does. One that does not call itself, not through others either, has such a `call`. Its
+    body in place of the call gives the same value, trap or lack of an end, whatever `rest` does with it. -/
+theorem helper_equiv (isTrue : V → Bool) (call : V → Outcome V E) (helper : V → Prop)
+    (param x : Nat) (arg : Atom V) (body rest : Expr V E) (ρ : Env V)
+    (hcall : ∀ v, helper v → call v = evalExpr isTrue call body (fun _ => v))
+    (harg : helper (evalAtom ρ arg))
+    (hclosed : ∀ y, FreeIn body y → y = param)
+    (hparam : FreeIn rest param → param = x)
+    (hdisj : ∀ y, FreeIn rest y → y ≠ x → ¬ SpineBinds body y) :
+    evalExpr isTrue call (inlineCall param x arg body rest) ρ =
+      evalExpr isTrue call (.letCall x arg rest) ρ := by
+  have hbody : evalExpr isTrue call body (ρ.set param (evalAtom ρ arg)) =
+      evalExpr isTrue call body (fun _ => evalAtom ρ arg) := by
+    apply evalExpr_agree
+    intro y hy
+    simp [Env.set, hclosed y hy]
+  unfold inlineCall
+  rw [evalExpr_letMove, splice_evalExpr isTrue call x body rest _ hdisj, evalExpr_letCall, hcall _ harg, hbody]
+  cases evalExpr isTrue call body (fun _ => evalAtom ρ arg) with
+  | trap e => rfl
+  | timeout => rfl
+  | val v =>
+    show evalExpr isTrue call rest _ = evalExpr isTrue call rest _
+    apply evalExpr_agree
+    intro y hy
+    simp only [Env.set]
+    by_cases hyx : y = x
+    · simp [hyx]
+    · have hyp : y ≠ param := fun h => hyx (h ▸ hparam (h ▸ hy))
+      simp [hyx, hyp]
+
+/-- A helper that calls itself has no body to put in place once and for all: where `call` is not what the body does, the
+    result differs. Here the call has no end, and the body has. -/
+theorem helper_needs_its_body :
+    evalExpr (E := Nat) (fun v => v == 1) (fun _ => .timeout) (inlineCall 0 1 (.lit 7) (.ret (.var 0)) (.ret (.var 1)))
+        (fun _ => (0 : Nat)) ≠
+      evalExpr (fun v => v == 1) (fun _ => .timeout) (.letCall 1 (.lit 7) (.ret (.var 1))) (fun _ => 0) := by
+  simp [inlineCall, splice, evalExpr, bindOutcome, evalAtom]
+
 /-! ## 3. Dominating Pure/Deterministic Call Sharing -/
 
 /-- **Dominating Call Sharing Equivalence**:

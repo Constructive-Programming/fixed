@@ -142,7 +142,7 @@ class FusionSuite extends munit.FunSuite, EmitHarness:
       "    let t = Tree.unfoldN(d, 0, Tree.Leaf, (i, build) -> Tree.Node(build(i), build(i)))\n" +
       "    treeCount(t)\n\n" +
       "fn unprovedNotFused(n: u64) -> u64 with Overflow + Diverge =\n" +
-      "    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i.wrappingAdd(1)))).fold(0, (a, x) -> a + x)\n\n" +
+      "    List.unfold(0, (i, build) -> if i == n: List.Nil else: List.Cons(i, build(i.wrappingAdd(1)))).fold(0, (a, x) -> a + x)\n\n" +
       "fn main() -> () with Console + Overflow + Diverge =\n" +
       "    Console.printLine(listBuilt(4).show())\n" +
       "    Console.printLine(listFused(5).show())\n" +

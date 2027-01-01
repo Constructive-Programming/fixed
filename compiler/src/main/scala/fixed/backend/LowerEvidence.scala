@@ -37,7 +37,7 @@ private[backend] trait LowerEvidence:
     val row = fx.map(t => concrete(t, sc.sigma, sc.bounds))
     row.effects.flatMap { e =>
       val ak = LinearEffects.argsKey(symbols, e.args)
-      evidenceOperations(e.sym).map(op => EvidenceSlot(evidenceKey(e.sym, ak, op), e.sym, e.args, op))
+      evidenceOperations(e.sym).map(op => met(EvidenceSlot(evidenceKey(e.sym, ak, op), e.sym, e.args, op)))
     }.distinctBy(_.key)
 
   private[backend] def evidenceKey(effect: SymbolId, argsKey: String, op: String): String =
@@ -79,7 +79,7 @@ private[backend] trait LowerEvidence:
         case _ => e.function
     }
     wanted match
-      case Some(Type.ArrowType(_, _, expected)) if expected.effects.nonEmpty =>
+      case Some(Type.ArrowType(_, _, expected)) =>
         val own = ownHidden(of)
         val actual = arrowOfType(of)
         val taken = evidenceSlots(cleanupRow(actual.fx), sc)
@@ -131,7 +131,8 @@ private[backend] trait LowerEvidence:
   private[backend] def isRowVariable(e: fixed.core.EffectBound): Boolean = symbols(e.sym).kind == SymKind.TypeParam
 
   /** Whether any function value's effect row needs evidence of a handler installed at run time. False in programs
-    * whose function values only perform abortive or linear operations, so capturing handlers need no evidence stack. */
+    * whose function values only perform abortive or linear operations, so capturing handlers need no evidence stack.
+    * What a package calls, or is called by, may have such function values. */
   private[backend] lazy val evidenceNeeded: Boolean =
     def effectNeeds(e: fixed.core.EffectBound): Boolean =
       if isRowVariable(e) then true
@@ -160,7 +161,7 @@ private[backend] trait LowerEvidence:
         Trees.children(id).exists(walk(_, value = true))
       case other =>
         (value && unit.typeOf(other).exists(typeNeeds)) || Trees.children(other).exists(walk(_, value = true))
-    unit.tree.exists {
+    unit.packageName.nonEmpty || unit.tree.exists {
       case f: Trees.FnDecl => f.body.exists(walk(_, value = true))
       case t               => walk(t, value = true)
     }
@@ -256,7 +257,7 @@ private[backend] trait LowerEvidence:
   private def handlerSlots(row: EffectRow, sc: Scope): List[EvidenceSlot] =
     evidenceSlots(row, sc).filterNot(slot => isCleanupEffect(slot.effect))
 
-  private def slotId(slot: EvidenceSlot): List[Atom] =
+  private[backend] def slotId(slot: EvidenceSlot): List[Atom] =
     val op = evidenceOperations(slot.effect).indexOf(slot.op)
     List(instanceId(slot.effect, slot.args), Atom.IntC(BigInt(op), CType.Int(64, signed = true)))
 
@@ -287,20 +288,13 @@ private[backend] trait LowerEvidence:
           val clause = evidenceAt(slot, slot.key, sc, at)
           Expr.Let(fresh("put", CType.Unit), runtime("fx_ev_put", slotId(slot) ++ List(clause, rest)), next)
         }
-      def bracketed(base: Atom.Var) = groups.foldRight(
-        call(sc.copy(rest = Some(base)))(r =>
-          Expr.Let(fresh("left", CType.Unit), runtime("fx_ev_leave", List(saved)), k(r))
-        )
+      def bracketed(in: Scope) = groups.foldRight(
+        call(in)(r => Expr.Let(fresh("left", CType.Unit), runtime("fx_ev_leave", List(saved)), k(r)))
       ) { (slots, body) =>
         val rest = fresh("rest", handlers)
         Expr.Let(rest, runtime("fx_ev_now", Nil), put(slots, rest, body))
       }
-      def enter(from: Atom.Var) = Expr.Let(saved, runtime("fx_ev_enter", List(from)), bracketed(from))
-      sc.rest match
-        case Some(v) => enter(v)
-        case None    =>
-          val now = fresh("now", handlers)
-          Expr.Let(now, runtime("fx_ev_now", Nil), enter(now))
+      withRest(sc)(in => Expr.Let(saved, runtime("fx_ev_enter", in.rest.toList), bracketed(in)))
 
   /** What a function value of row `fx` reads on entry: its `Cleanup` evidence comes as hidden parameters, and the
     * clause of each other operation from the current handlers.
@@ -325,7 +319,9 @@ private[backend] trait LowerEvidence:
         }
         Expr.Let(now, runtime("fx_ev_now", Nil), chain(body))
       }
-      looked.foldRight(after) { case ((slot, v), next) => Expr.Let(v, runtime("fx_ev_get", slotId(slot)), next) }
+      looked.foldRight(after) { case ((slot, v), next) =>
+        Expr.Let(v, runtime("fx_ev_get", slotId(slot) ++ lateArgs(slot.key, sc)), next)
+      }
 
   /** Lower a call whose evidence comes from `ref`, prepending it to the call arguments. A call of a generic version
     * (`generic`, [[GenericCallee]]) passes the evidence of that version's own slots ([[genericEvidenceArgs]]).
@@ -365,3 +361,27 @@ private[backend] trait LowerEvidence:
       val args = slot.args.map(a => concrete(TypeOps.subst(a, g.sigma), sc.sigma, sc.bounds))
       evidenceAt(slot, evidenceKey(slot.effect, LinearEffects.argsKey(symbols, args), slot.op), sc, at)
     }
+
+  private[backend] def markYieldClosure(a: Atom): Unit =
+    if unit.packageName.nonEmpty then
+      a match
+        case v: Atom.Var => yieldClosures += v.name
+        case _           => ()
+
+  /** Closure variables whose function type has an open row variable may perform a capturing operation once a
+    * caller fixes that row; in a package, mark them as possible yield sources before any copy renames them.
+    * A named row variable can be fixed by any caller; an unnamed one only by a caller outside the package, so
+    * it counts only when its owner is an exported function of the package. The typer's placeholder
+    * ([[fixed.typer.Rows.key]]) belongs to no function, so it counts.
+    */
+  private[backend] def markRowVariableClosures(): Unit =
+    def exposed(e: fixed.core.EffectBound): Boolean =
+      isRowVariable(e) && {
+        val owner = symbols(e.sym).owner
+        !symbols.isUnnamedRow(e.sym) || owner == SymbolId.Prelude || exported(symbols(owner).name)
+      }
+    if unit.packageName.nonEmpty then
+      types.foreach {
+        case (name, Type.ArrowType(_, _, fx)) if fx.effects.exists(exposed) => yieldClosures += name
+        case _                                                              => ()
+      }

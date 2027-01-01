@@ -2,9 +2,15 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.96
+**Status:** Draft v0.5.99
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
-**Last revised:** 2026-12-30
+**Last revised:** 2026-12-31
+
+**Changes from v0.5.98.** Rule PR8.2.b: `s.concat(x.show())` for a `u32` `x` writes the digits at the end of the text it makes, and makes no text for `x.show()` alone. Rule MM14.3: a handler whose whole continuation is known makes no continuation cell. Rule MM3.4: a list that the same function writes out and folds may not be built. Rules MM5.4, MM5.5, MM6.1 to MM6.4, MM16.1, MM16.2, MM18.5 and PR7.3.a say what of them is not built. No program changes its result.
+
+**Changes from v0.5.97.** The memory report lists codata that is built, under `unfused` (`spec/type_system.md` Rule 7.7.d).
+
+**Changes from v0.5.96.** §14.3: what a snapshot of the handlers keeps ends at the border of the handler that resumes (`spec/effects.md` Rule E7.8, item 5), and each entry of a border owns one level cell.
 
 **Changes from v0.5.95.** Rule MM14.2: a failure that owns nothing is not made on the heap. Rule MM14.3: a yield saves fewer continuation cells, as calls between an operation and its handler are merged. No program changes its result.
 
@@ -285,7 +291,7 @@ The reason is cost: a small value without references gains nothing from a cell a
 
 ### 3.4 Values only read are not built (Rule MM3.4)
 
-A value built by a constructor is **not materialised** when, in the function that builds it, each of its uses is a read of one of its fields or a `match` on it: it has no cell, on the heap or on a frame, and no header. Each field read takes the value the constructor was given, and each `match` takes the branch of the variant built; a reference field is an ordinary variable, counted as any other. Any other use keeps the cell: a return (also through a branch), a capture by a closure, a field of another value, an argument of a call, an abort's payload, a hole into one of its fields (§7.1), a `clone` (Rule MM5.5.a: its result is a heap cell, also where it is only read). A name for the same value is not a use of its own: a `match` pattern that binds the whole value names the value, so its uses are the value's uses. Before the rule is applied, a call of a **reader** is inlined where that makes the value only read: a reader is a function that calls no other function (a runtime operation, such as `show` of a number, is not a call here), builds no closure, takes no witness, table or value of parameter type, and is neither `fip` nor a baseline version (Rule CM3.1), so that its parameters and result have the types of the call's; its call is inlined where it is passed a value its caller builds and both only read it, or where it returns a value it builds and the caller only reads the result. A value placed in another that is not materialised is then only read too, so a record of records only read is not materialised at all. Where every branch of an `if` or a `match` builds the value, and the one use of the result is a `match` right after it, that `match` moves into the branches first, each of which then takes the case of the variant it builds; it does not where two branches would take the same case, whose code would be there twice. So `let o = if c: Maybe.Just(x) else: Maybe.Nothing` and then a `match` on `o` builds nothing. The rule is applied after fusion (`spec/type_system.md` Rule 7.4.b.1), before classes are assigned (§5), so a value that is kept is classed and placed as before. An immediate (§3.3) has no cell anyway; the rule does not see it. A constructor of an instance whose layout its arguments' witnesses decide (`spec/compilation_model.md` Rule CM3.7) is taken by the rule as a cell is: whether it would be a cell or an immediate, a value only read needs neither.
+A value built by a constructor is **not materialised** when, in the function that builds it, each of its uses is a read of one of its fields or a `match` on it: it has no cell, on the heap or on a frame, and no header. Each field read takes the value the constructor was given, and each `match` takes the branch of the variant built; a reference field is an ordinary variable, counted as any other. Any other use keeps the cell: a return (also through a branch), a capture by a closure, a field of another value, an argument of a call, an abort's payload, a hole into one of its fields (§7.1), a `clone` (Rule MM5.5.a: its result is a heap cell, also where it is only read). A name for the same value is not a use of its own: a `match` pattern that binds the whole value names the value, so its uses are the value's uses. Before the rule is applied, a call of a **reader** is inlined where that makes the value only read: a reader is a function that calls no other function (a runtime operation, such as `show` of a number, is not a call here), builds no closure, takes no witness, table or value of parameter type, and is neither `fip` nor a baseline version (Rule CM3.1), so that its parameters and result have the types of the call's; its call is inlined where it is passed a value its caller builds and both only read it, or where it returns a value it builds and the caller only reads the result. A value placed in another that is not materialised is then only read too, so a record of records only read is not materialised at all. Where every branch of an `if` or a `match` builds the value, and the one use of the result is a `match` right after it, that `match` moves into the branches first, each of which then takes the case of the variant it builds; it does not where two branches would take the same case, whose code would be there twice. So `let o = if c: Maybe.Just(x) else: Maybe.Nothing` and then a `match` on `o` builds nothing. The cells of a list that the function writes out and that only derived `fold`s read are not built either, where the `fold` is compiled as the calls of its callbacks (`spec/compilation_model.md` Rule CM5.5, `backend/Spines.scala`). The rule is applied after fusion (`spec/type_system.md` Rule 7.4.b.1), before classes are assigned (§5), so a value that is kept is classed and placed as before. An immediate (§3.3) has no cell anyway; the rule does not see it. A constructor of an instance whose layout its arguments' witnesses decide (`spec/compilation_model.md` Rule CM3.7) is taken by the rule as a cell is: whether it would be a cell or an immediate, a value only read needs neither.
 
 The reason is cost: a record that lives in one loop step costs a cell and, if it holds references, their counts; its fields cost registers.
 
@@ -390,6 +396,8 @@ A set G of long-lived allocations is a **cohesive group** iff:
 
 A cohesive group is allocated in a fresh counted region `r` (§6.4). Typical case: a syntax tree built by an `unfold`, returned up several frames, kept for a long time and then dropped as a whole. Without `Region`, each of its cells would be a separate `Heap` object with its own header.
 
+*Not built:* the compiler finds such groups and the memory report names the class `Region`, but there are no counted regions (§6.4) yet, so their cells are on the heap, each with its own count.
+
 ### 5.5 Evacuation (Rule MM5.5)
 
 Values are immutable and have no identity, so the compiler may **copy** a value from one class to another without changing the meaning of the program. This is **evacuation**. The compiler inserts it where a value's assigned class turns out too short for a use that the analysis could not foresee at the allocation point, for example:
@@ -399,6 +407,8 @@ Values are immutable and have no identity, so the compiler may **copy** a value 
 - a subtree extracted from a packed blob to outlive it (§16.2).
 
 Evacuation makes analysis imprecision a performance cost, never a soundness hole. It is reported per site (§19).
+
+*Not built:* the compiler inserts no evacuation. Where one of these uses is possible, the value is placed on the heap when it is made. The only evacuation is the one a program asks for (Rule MM5.5.a).
 
 **Rule MM5.5.a (`clone` is evacuation asked for by the program).** A call of `clone` (`spec/stdlib.md` §4.11) yields a value of class `Heap`. Where the receiver is in another class, this is an evacuation to the heap at the place the program wrote; where the receiver is built by the expression `clone` is called on, class assignment (§5.3) gives that value the class `Heap` and nothing is copied. The program uses it for a value it knows to be long-lived where the analysis would choose a shorter class and evacuate later, perhaps more than once. The report lists these sites with the evacuations the compiler inserted (§19). (Owner's decision, fourth round of P6.)
 
@@ -429,7 +439,7 @@ warning[W110]: value copied to the heap inside a fold step
    = help: run `fixed compile --explain-memory` for the full reason chain
 ```
 
-The example shows the specified form.
+The example shows the specified form. *Not built:* since the compiler inserts no evacuation, it never gives this warning (`spec/reports.md`).
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 12.
 
@@ -445,6 +455,8 @@ All regions — data stacks, lane stacks and counted regions — use one mechani
 
 No large address-space reservation is required, so the same runtime works on 32-bit, embedded, GPU and unified-memory targets. Lanes (§17) are cheap because their first chunk is small, and continuation cells (§14.3) need no stack of their own.
 
+*As built:* the two scratch stacks of each thread and lane work so, except that chunks are not aligned to their size, since nothing looks for a chunk by a pointer yet.
+
 ### 6.2 Data stacks (Rule MM6.2)
 
 Each thread and lane has two **scratch stacks** and zero or more **growable stacks**:
@@ -455,7 +467,7 @@ Each thread and lane has two **scratch stacks** and zero or more **growable stac
 
 Per-step temporaries go on a scratch stack and the growing carried value on a growable stack, so step scratch never sits above the value that has to grow. A linked value that grows cell by cell has the same problem in another form: on the same stack as the temporaries of its steps, each temporary would stay below the next cell until the caller's scope ends. The two scratch stacks keep them apart.
 
-*As built:* the scratch stacks are `fx_frame_a` and `fx_frame_b`, and `fx_frame_own` gives the one for a function's own cells from its destination. A function without the destination parameter (Rule MM7.1, "As built") keeps its own cells on the first.
+*As built:* the scratch stacks are `fx_frame_a` and `fx_frame_b`, and `fx_frame_own` gives the one for a function's own cells from its destination. A function without the destination parameter (Rule MM7.1, "As built") keeps its own cells on the first. *Not built:* growable stacks.
 
 ### 6.3 Growth and relocation (Rule MM6.3)
 
@@ -465,6 +477,8 @@ A value under construction is not observable until it is finished: data is immut
 - Two growables may share one growable stack. If the lower one must grow, it moves above the other and leaves a hole. Holes total at most the final size, so waste is bounded by 2×.
 
 **Number of growable stacks (N).** The compiler colours values under construction that are live at the same time, giving each the lowest free index (Goose's walk). Sharing a stack through relocation lets the compiler lower N at the cost of the bounded holes; the trade-off is implementation-defined until measured (§21). M10 records simultaneous growth as a requirement; M11 commits N once it knows which values are contiguous (§20.1).
+
+*Not built:* this section waits for the growable stacks.
 
 ### 6.4 Counted regions (Rule MM6.4)
 
@@ -477,6 +491,8 @@ A `Region(r)` has a descriptor holding a count and an **outset**: the set of oth
 - Owned `Heap` references held by values of `r` go on the region's drop list (Rule MM4.2), walked when the count reaches zero.
 
 Retention: one live reference into `r` keeps all of `r` alive. Rule MM5.4(3) and copy-out (§16.2) bound this.
+
+*Not built:* no region has a descriptor, a count or an outset.
 
 ### 6.5 The native stack (Rule MM6.5)
 
@@ -897,7 +913,7 @@ rec fn serve(state: State) -> ! with Console + Diverge =
 
 A call is in **tail position** when its result is the result of the function body with nothing left to do after it: it is the last expression of the body, or of a branch of an `if` or a `match` that is itself in tail position, and it is not inside a handler's body, whose handler must still be removed after it. Releases of owned values do not disturb the position: the compiler performs them before the call (§4). A call whose result is an argument of something else (`1 + f(n)`, `Cons(x, f(t))`) is not in tail position.
 
-Any other tail call carries no guarantee: the compiler may turn it into a jump and need not. Where a tail call goes round a cycle of functions (`a` calls `b` in tail position, `b` calls `a`) and the compiler does not turn it into a jump, it gives `warning[W087]: tail call to <b> in the cycle <a>, <b> takes a stack frame`, at the call. (Owner's decision, fourth round of P6: self tail calls guaranteed, plus a warning; a guarantee for every tail call stays possible later and would break no program.)
+Any other tail call carries no guarantee: the compiler may turn it into a jump and need not. Where a tail call goes round a cycle of functions (`a` calls `b` in tail position, `b` calls `a`) and the compiler does not turn it into a jump, it gives `warning[W087]: tail call to <b> in the cycle <a>, <b> takes a stack frame`, at the call. (Owner's decision, fourth round of P6: self tail calls guaranteed, plus a warning; a guarantee for every tail call stays possible later and would break no program.) *Not built:* the compiler does not give `W087` (`spec/reports.md`).
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 44.
 
@@ -943,6 +959,8 @@ Clones built for other reasons (`spec/compilation_model.md` §5) have copies as 
 - the memory of the argument is reused: the `set` of an array, a reuse token.
 
 `concat` borrows both texts. Where the first one ends right after it, held by the function that calls, the compiler gives it to the call instead (owner's request of 2026-12-28). If no one else holds that text then, a test of its count at run time, the second is added in its cell; else it is copied and dropped. A text too long for a free list gets a block of at most a quarter more than it needs each time it outgrows one. So a loop that adds to the end of one text, `dots(n - 1, s.concat("."))`, takes time linear in the length and not quadratic. A parameter that ends as the first text of a `concat`, in the function itself or in one that it hands the text to, is owned for that reason where some call gives it a text for the last time, though the function only reads it: `fn dotted(s: String) -> String = s.concat(".")` adds to the text of a caller that does not use it again. A text that is only borrowed is copied: in a lane, one made outside it, whose count a lane must not change. On a GPU the block of a long text doubles instead, because its arena takes no such block back before the program ends.
+
+Where the second text is the prelude's `show` of a `u32`, made right before the `concat` and read by nothing else, the call takes the number and writes its digits there (`backend/Digits.scala`), so that text gets no cell. The first text is borrowed or taken over as above. A `show` that the program gives to `u32` (`spec/stdlib.md` §5) and a text that is read again are called and made as written.
 
 `==` and the order of strings, `printLine`, `parse`, the size, the first byte and the rest of a `Bytes`, the comparison of decimals, and the reads of an array borrow. The compiler has one table of these signatures (`backend/RuntimeCalls.scala`); a function that is not in it owns all it is given. A closure and an entry of a capability table still own every argument, since the call does not show which function runs.
 
@@ -1017,8 +1035,10 @@ Capturing a continuation uses **lazy yield-bubbling** into ordinary Perceus heap
 - Each `handle` install with a capturing clause takes a unique nonzero prompt id from `fx_prompt_next`; the capturing clause closure captures that prompt id (evidence entries carry no prompt field). Nested handlers have distinct prompt ids.
 - At a resumable operation whose clause is not a verified direct tail resume, the performer starts a yield with `fx_yield_start_op(prompt, op, arg)` for a 0/1-argument scalar operation (direct scalar dispatch, no heap allocation and no runner closure) or `fx_yield_start(prompt, runner)` for a general payload. Each intervening frame, as it unwinds, builds its part of the continuation: it takes the chain with `fx_yield_take`, allocates a standard `fx_header` cell with reference count 1 and a `refs` bitmask covering the live references of the yield point (slot 0 is the inner continuation cell or a word placeholder when the chain ends), moves those owned references into the cell, and installs it as the new head with `fx_yield_put`. An inner handler of another prompt wraps a `prompt` frame instead of catching. The matching handler clears the yield with `fx_yield_catch(prompt)` and takes its clause with `fx_yield_clause` (or `fx_yield_op`/`fx_yield_arg` for a direct scalar operation); `resume` dispatches through the per-site monomorphic `fx.resume.<site>` (whole-program) or a link-tagged closure (`ClosureLink`, package mode), not a closure allocated per capture, and reinstalls the chain to run another shot.
 - **Merged frames.** In whole-program code, the code that follows a yielding call or branch, its rest, moves to where the callee returns, so that one cell holds what each level would save by itself (`backend/YieldRests.scala`). A callee that is not recursive is inlined; one that is a loop is copied, with the rest at its exits and the variables the rest reads as further parameters; the rest of a branch goes into its cases. The order of evaluation does not change. One function grows by at most 256 `let`s. What stays apart: a callee or a rest of more than 48 `let`s, a `fip fn`, code that installs a handler, values with an ownership obligation, generic code that is not specialised, and a loop whose rest leads back to its caller, which keeps the stack of nested loops constant. So a choice in the step of a `fold`, in a function that goes on after it, saves one cell and not three.
+- **No frames.** Where merging leaves nothing between an operation and its handler that the compiler does not see, and the clauses only call `resume`, what follows the operation is a function and `resume` a call of it, so no cell is made (`spec/compilation_model.md` Rule CM5.5). The values that it reads are its parameters, counted as those of any call: one that several shots read is shared by them, and the last use may take it. The depth of the native stack is that of the `resume`s that have not returned, as with cells.
 - **Prompt-indexed nested handlers.** Because the chain records the prompt of every crossed handler, resuming reinstalls an inner handler under its own prompt and reaches the same matching prompt for an outer operation; a matching prompt never catches an inner handler's yield.
-- **Lazy handler snapshots.** The current handler chain at a yield point is preserved for Rule E7.8 with `fx_ev_snapshot`, an O(1) `fx_dup` of the head of the persistent 6-slot `fx_header` evidence list, called only when a yield actually reaches a frame whose call installed evidence entries, and restored with `fx_ev_restore`, which reinstalls the exact head (including narrowed or outer links) via `fx_ev_enter`. Nothing is copied or reallocated. Unused evidence plumbing is stripped (`stripUnusedEvidence`). A call that does not yield allocates no snapshot and has no yield check: **zero overhead in non-yielding functions**.
+- **Lazy handler snapshots.** The current handler chain at a yield point is preserved for Rule E7.8 with `fx_ev_snapshot`, an O(1) `fx_dup` of the head of the persistent 6-slot `fx_header` evidence list, called only when a yield actually reaches a frame whose call installed evidence entries, and restored with `fx_ev_restore`, which reinstalls the exact head (including narrowed links) via `fx_ev_enter`. Nothing is copied or reallocated. Unused evidence plumbing of a whole program is stripped (`stripUnusedEvidence`).
+- **Levels of a border.** A handler whose clause may resume under other handlers is a border (`spec/effects.md` Rule E7.8, item 5). Each entry of it, the first one and each `resume`, allocates one *level*: an ordinary counted `fx_header` cell that owns the register outside, the handlers of the row variable there, the clauses passed by name and the level below. `fx_ev_back` releases it. A snapshot inside refers to the level by the prompt of the border and holds no reference to it, so a continuation keeps no handler alive that is outside of its `handle`, and the chain has no cycle. The cell of the clauses passed by name is owned by the level, so it is not placed in a `Frame` area of the function that enters. A call that does not yield allocates no snapshot and has no yield check: **zero overhead in non-yielding functions**.
 - **Target portability.** The yield state (`fx_prompt_next`, `fx_yield_start_op`, `fx_yield_start`, `fx_yield_take`, `fx_yield_put`, `fx_yield_catch`, `fx_yield_clause`, `fx_yield_op`, `fx_yield_arg`), the prompt sequence, handler snapshots and the `fx_kframe` area (`fx_kframe_mark`, `fx_kframe_alloc`, `fx_kframe_reset`) are thread-local or work-item-local and use only ordinary heap cells and pointer slots. The same model runs on Native, WASI and AMD GPU targets (`fixed_rt.c` and `fixed_rt_gpu.cpp`); no stack segment is frozen, moved or switched.
 - **Local LIFO `fx_kframe` area.** When the handler is `HandlerKind.CapturingLocal`, the program is whole-program, `escaping(subject) ⊆ {S}`, every frame of the site belongs to it, and its live values are scalars only (no counted heap references), `Yields` tags continuation frames into the thread-local LIFO `fx_kframe` bump area. `EmitLLVM` marks the area on entry and resets it before every return, covering escaping abort paths, and `lane_try` resets it on lane abort. `fx_kframe` frames are uncounted and a reset owes no drop (Rule MM4.2); `local_kframe_reset_ok` proves reset safety and `kframe_heap_ref_requires_heap` shows a counted heap reference in a frame requires `Heap`.
 - **Local capture.** An `affine` continuation that does not escape and lies inside every outer `Frame` scope may keep borrowing outer `Frame` values during its shots. If a value live across a yield is in a `Frame` scope that can end before the continuation's last shot, it is promoted to `Heap` (Rule MM5.2(a), barrier 2 of Rule PR9.4).
@@ -1099,6 +1119,8 @@ When the selected satisfier has a packed layout (nested data inline, variable-si
 - References to interior subtrees are borrows bounded by the blob owner's lifetime. They never carry their own count.
 
 Relative-offset links make a blob position-independent: it can be relocated (§6.3), evacuated or copied to another memory pool as plain bytes.
+
+*Not built:* no type has a packed layout with links, so there are no blobs, and nothing to copy out of one (§16.2).
 
 ### 16.2 Copy-out (Rule MM16.2)
 
@@ -1240,7 +1262,7 @@ An RC operation at a concrete type names the value, and the operation and why: `
 ### 18.5 Polymorphic `fip`, `fip(n)` and `fip` on members (Rule MM18.5)
 
 - **Polymorphic.** `fip` is checked on the function's one body, with every witness operation on a value of parameter type counted as an RC operation (Rule MM18.1(2)). A `fip fn` is therefore in place for every instantiation: it may move values of parameter type and may not duplicate or discard them. A call through a capability table is allowed only if the requirement is itself `fip`. Clones inherit the result.
-- **`fip(n) fn`.** As `fip fn`, except that item 1 of Rule MM18.1 allows at most `n` fresh `Heap` or `Region` cells per call, for a literal `n`. This is FP²'s `fip(n)`.
+- **`fip(n) fn`.** As `fip fn`, except that item 1 of Rule MM18.1 allows at most `n` fresh `Heap` or `Region` cells per call, for a literal `n`. This is FP²'s `fip(n)`. *Not built:* the parser takes `fip` and `fip(strict)` alone, and `fip(1) fn` is a syntax error (`P001`).
 - **On members.** The modifiers may be written on a capability method requirement, where they oblige every satisfying type, and on a `satisfies` method. *Not built:* the parser refuses `fip` in a capability body (`P014`) and in a `satisfies` block (`P016`).
 
 `fip` is the zero case of the allocation contract of `spec/cost.md` (Rule CT4.3), which also states bounds that depend on sizes. This resolves OQ-MM1.
@@ -1259,6 +1281,7 @@ An RC operation at a concrete type names the value, and the operation and why: `
 - per data type lowered: its layout (`imm1` to `imm8`, `cell`, or `witness` where its arguments' witnesses decide it) and why (`spec/compilation_model.md` Rule CM3.5); a built-in `Array of A` is a `cell`, with its header (16 bytes), `len` at 16, and its elements packed from offset 24 at the width of the element type;
 - per `fold` / `unfold`: whether it is a fork site and, when it is not, the reason (`spec/quantities.md` Rule Q5.13.d);
 - per function: each fold left unfused whose structure a call builds for it (a derived fold, or a call of a function that folds on its spine, whose argument is the result of a call used once), at the fold or the call, with the reason (`spec/type_system.md` Rule 7.4.b.1): a step or `map` function with an effect in its row or that may reach a language panic (condition 4, nothing is promised); when the blocking effect is `Overflow` or `DivideByZero`, each unproved arithmetic site is reported as `unproved Overflow at line:col` or `unproved DivideByZero at line:col` from the final typer state; a consumer that is a baseline version whose type arguments are not known there (nothing is promised in a baseline version, Rule 7.4.b.1); a producer that is not an `unfold`, a builder or a transformer fusion inlines, or a structure on the way that is used again (condition 2); a consumer that fusion does not inline; or no fused form built for the shape. The last two name where the compiler falls short of the rule, when the site meets its conditions. With `--no-fusion` nothing is listed;
+- per function: each value of codata that it builds, also under `unfused`, where the value is made, with what needs it as a value (`spec/type_system.md` Rule 7.7.d);
 - per `unfold` and `unfoldN` whose step has another form than the first three of `spec/type_system.md` Rule 7.4.b: that it takes one native frame for each level, and the part of the step that is the reason (`unfolds` in the report);
 - per call of `para` that builds a function for each recursive field (`spec/type_system.md` Rule 7.4.g): the callback that is not known at the call, or that a callback does more with such a function than call it (`paras` in the report).
 

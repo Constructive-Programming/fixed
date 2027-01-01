@@ -91,8 +91,8 @@ fn run(i: u64) -> u64 with Fail of u64 = low(9, i) + 1
 => E107 (gap 6)
 
 ## row count up to a bound ends
-@code rec fn run(i: N is Integral, n: N) -> N with Arithmetic = if i < n: run(i + 1, n) else: i
-=> T027
+@code rec fn run(i: N is Integral, n: N) -> N with Overflow + Rounding = if i < n: run(i + 1, n) else: i
+=> yes
 
 ## row negation of a positive number, which an unsigned type has not
 @code fn run(i: N is Integral) -> N with Rounding = if i > 0: -i else: i
@@ -168,7 +168,7 @@ fn run(n: N is Integral) -> (Q of N, N) with Arithmetic = (Q.Q(3, 5), n)
 
 ## row two generic functions, called at u8
 @code
-fn sum(i: N is Integral, n: N) -> N with Overflow = i + n
+fn sum(i: N is Integral, n: N) -> N with Overflow + Rounding = i + n
 
 fn twice(i: M is Integral) -> M with Arithmetic = sum(i, i) + 7
 

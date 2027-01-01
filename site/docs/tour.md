@@ -221,9 +221,9 @@ untouched. `unfold` goes the other way and builds a value.
 
 A fold ends by its form, runs in bounded stack on a list, fuses with what
 builds the list, and is simple for the prover. A `rec fn` has to earn the
-same: it must take a part of its argument or count towards a bound.
-Otherwise it does not compile until its type says `with Diverge`, that it
-may never return.
+same: it must pass on something smaller than its argument, or count
+towards a bound. Otherwise it does not compile until its type says
+`with Diverge`, that it may never return.
 
 More: [Recursion is marked, and discouraged](cookbook/recursion-schemes.md#recursion-is-marked-and-discouraged).
 
@@ -526,7 +526,9 @@ The stricter promises pay for themselves in the machine code:
 - An affine operation gets the same code where the compiler can infer
   that its handler is linear, as for `Staff` above.
 - Any other handler, such as one that prints before it resumes, gets the
-  rest of the computation as a value, stored and freed like any other.
+  rest of the computation as a value, stored and freed like any other. Where
+  the compiler sees all of that rest and the handler only calls `resume`, the
+  rest is a function, `resume` calls it, and nothing is stored.
 - Work that runs on several threads handles such effects within the thread.
   Only an effect that aborts may leave it.
 

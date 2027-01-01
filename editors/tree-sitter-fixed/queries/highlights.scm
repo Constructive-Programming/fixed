@@ -4,7 +4,7 @@
 ; Contextual words are real tokens only where the grammar accepts them:
 ; `is`/`of`/`with`/`as`/`extends` in type and clause positions, `using` in a
 ; declaration or a postfix clause, `assume` before `prop`, `strict` inside
-; `fip(...)`, `singular` before `cap`, `rec` before a function, `consume` before a parameter. Where they are ordinary identifiers the lexer emits `identifier`.
+; `fip(...)`, `singular` before `cap`, `codata` before a type, `rec` before a function, `consume` before a parameter. Where they are ordinary identifiers the lexer emits `identifier`.
 
 (identifier) @variable
 (type_identifier) @type
@@ -29,7 +29,7 @@
 ["do" "let" "forall" "suchThat" "implies" "assume" "strict"] @keyword
 ["is" "of" "with" "as" "extends"] @keyword.operator
 "fn" @keyword.function
-["cap" "data" "effect" "type" "prop" "satisfies"] @keyword
+["cap" "data" "codata" "effect" "type" "prop" "satisfies"] @keyword
 ["pub" "singular" "linear" "affine" "multishot" "consume" "fip" "rec"] @storage.modifier
 ["use" "using"] @keyword.import
 
@@ -40,6 +40,7 @@
 (const_decl name: (identifier) @constant)
 (cap_decl name: (type_identifier) @type)
 (data_decl name: (type_identifier) @type)
+(codata_decl name: (type_identifier) @type)
 (effect_decl name: (type_identifier) @type)
 (type_decl name: (type_identifier) @type)
 (prop_decl name: (identifier) @function)

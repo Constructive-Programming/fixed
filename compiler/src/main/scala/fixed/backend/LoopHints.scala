@@ -8,23 +8,91 @@ private[backend] object LoopHints:
   /** ponytail: a fixed count of steps, whatever a step costs; weigh the body if code size suffers. */
   private val most = 8
 
+  /** What LLVM is told of a loop: to unroll it whole, to leave it as it is, or not to unroll it. That is for the later
+    * rounds of [[FirstStep]]: copies of a chain of remainders wait for each other, so they are more code and slower.
+    */
+  enum Hint(val text: String):
+    case Unrolled extends Hint("!{!\"llvm.loop.unroll.full\"}")
+    case Scalar extends Hint("!{!\"llvm.loop.vectorize.enable\", i1 false}")
+    case Rolled extends Hint("!{!\"llvm.loop.unroll.disable\"}")
+
+  /** The loops of `fns` that have a hint, each with the number of its node. The last hint of a loop is the one it gets. */
+  def apply(fns: List[Fn]): Map[String, (Hint, Int)] =
+    val later = fns.map(_.name).filter(FirstStep.isLater)
+    val hinted = later.map(_ -> Hint.Rolled) ++ searches(fns).map(_ -> Hint.Scalar) ++
+      short(fns).map(_ -> Hint.Unrolled)
+    hinted.toMap.toList.sortBy(_._1).zip(LazyList.from(Hint.values.length)).map { case ((f, h), n) =>
+      f -> (h, n)
+    }.toMap
+
+  /** The loops of `hinted` whose rounds are not to be split over rows: all but the later rounds of a loop. */
+  def whole(hinted: Iterable[(String, (Hint, Int))]): Iterable[String] =
+    hinted.collect { case (f, (hint, _)) if hint != Hint.Rolled => f }
+
   /** The metadata nodes of `loops`, one each, last in the module. */
-  def nodes(loops: Iterable[Int]): String =
+  def nodes(loops: Iterable[(Hint, Int)]): String =
     if loops.isEmpty then ""
     else
-      loops.toList.sorted.map(n => s"!$n = distinct !{!$n, !0}\n").mkString(
-        "!0 = !{!\"llvm.loop.unroll.full\"}\n",
-        "",
-        ""
-      )
+      Hint.values.map(h => s"!${h.ordinal} = ${h.text}\n").mkString +
+        loops.toList.sortBy(_._2).map((h, n) => s"!$n = distinct !{!$n, !${h.ordinal}}\n").mkString
 
-  /** What a jump back to the start of `loop` ends with. */
-  def named(loop: Option[Int]): String = loop.fold("")(n => s", !llvm.loop !$n")
+  /** The loops of a fused stream ([[CodataFusion]]) that look for its next element: they end in more than one way, and
+    * one goes on to code that starts them again. One is entered for each element and finds the next after a few steps, so
+    * LLVM's vectors would cost their preparation each time and gain nothing.
+    */
+  private def searches(fns: List[Fn]): List[String] =
+    val byName = fns.map(f => f.name -> f).toMap
+    fns.filter { f =>
+      CodataFusion.copied(f.name) && {
+        val (loops, others) = ends(f.body).partition(_.contains(f.name))
+        loops.nonEmpty && others.sizeIs > 1 && others.flatten.exists(g => Core.reach(Set(g), byName)(f.name))
+      }
+    }.map(_.name)
 
-  /** The folds over a small range known at compile time, each with its node's number: loops that run while one parameter
+  /** The ways `e` ends: the function it calls last, or none. */
+  private def ends(e: Expr): List[Option[String]] = e match
+    case Expr.Let(x, Rhs.Call(g, _, false), Expr.Ret(y)) if y == x              => List(Some(g))
+    case Expr.Let(x, rhs, Expr.Ret(y)) if y == x && Core.branches(rhs).nonEmpty => Core.branches(rhs).flatMap(ends)
+    case Expr.Let(_, _, b)                                                      => ends(b)
+    case Expr.Dup(_, b)                                                         => ends(b)
+    case Expr.Drop(_, b)                                                        => ends(b)
+    case Expr.Ret(_)                                                            => List(None)
+
+  /** Whether the jumps back of `f` meet in one block, as those of a loop in C do: a fused stream has one where it takes
+    * an element and one where it passes it over. LLVM makes two loops of such a loop, one in the other, and vectors of
+    * the inner one, which runs for an element or two.
+    */
+  private def meets(f: Fn): Boolean = CodataFusion.copied(f.name) && ends(f.body).count(_.contains(f.name)) > 1
+
+  /** A jump back to the start of `f`, which has the hint `loop`. */
+  def back(f: Option[Fn], loop: Option[(Hint, Int)]): String =
+    if f.exists(meets) then "  br label %again" else start(loop)
+
+  private def start(loop: Option[(Hint, Int)]): String =
+    s"  br label %loop${loop.fold("")((_, n) => s", !llvm.loop !$n")}"
+
+  /** What each of `jumps` gives the phi of parameter `i`. */
+  def incoming(jumps: Iterable[(EmitLLVM.Label, List[String])], i: Int): String =
+    jumps.map((l, as) => s"[ ${as(i)}, %${l.name} ]").mkString(", ")
+
+  /** The block in which the `jumps` of `f` meet, if they do, and the one jump that it then makes. */
+  def meeting(
+      f: Fn,
+      jumps: List[(EmitLLVM.Label, List[String])],
+      loop: Option[(Hint, Int)]
+  ): Option[(String, (EmitLLVM.Label, List[String]))] =
+    Option.when(meets(f) && jumps.nonEmpty) {
+      val next = f.params.map(p => s"%${p.name}.again")
+      val phis = f.params.zipWithIndex.map { (p, i) =>
+        s"  ${next(i)} = phi ${EmitLLVM.llType(p.ctype)} ${incoming(jumps, i)}\n"
+      }
+      s"again:\n${phis.mkString}${start(loop)}" -> (EmitLLVM.Label("again") -> next)
+    }
+
+  /** The folds over a small range known at compile time: loops that run while one parameter
     * is below another, every call from outside giving both as constants at most [[most]] apart.
     */
-  def short(fns: List[Fn]): Map[String, Int] =
+  def short(fns: List[Fn]): Set[String] =
     val counted = fns.flatMap(f => bounds(f).map(f.name -> _)).toMap
     val starts =
       for
@@ -33,7 +101,7 @@ private[backend] object LoopHints:
         if g != f.name && counted.contains(g)
       yield g -> as
     val from = starts.groupMap(_._1)(_._2)
-    fns.map(_.name).filter(g => from.get(g).exists(_.forall(steps(_, counted(g))))).zip(LazyList.from(1)).toMap
+    fns.map(_.name).filter(g => from.get(g).exists(_.forall(steps(_, counted(g))))).toSet
 
   /** The function that `r` calls by its name, and the arguments. */
   def started(r: Rhs): Option[(String, List[Atom])] = r match

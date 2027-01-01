@@ -269,6 +269,7 @@ A condition on a result belongs in a refinement, not in the capability. `cap Abo
 is a function that generates a refinement, and no type satisfies a refinement:
 `One satisfies Above(5)` is `error[T010]`
 ([`type_system.md` Rule 6.3.4](../type_system.md)).
+A capability that takes a value and that types satisfy, `cap Row(s: Schema)`, is planned and not built.
 
 The laws of the prelude's capabilities, and of those you import from another
 package, are checked in the same way for each type of yours that satisfies one. Where the warning names such a law, test

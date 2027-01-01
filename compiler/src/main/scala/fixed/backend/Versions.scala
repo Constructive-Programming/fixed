@@ -87,6 +87,7 @@ final case class Candidate(key: String, removed: Int, weight: Long, reason: Stri
   * @param absent the size of a baseline that is not among `fns` ([[FlatValues]]), in Core `let`s
   * @param ownership whether clones of the ownership axis are chosen (`--no-ownership-clones`); the
   *   mandatory ones a `fip` body forces are built either way
+  * @param grown the functions with the body of another in them ([[Rebuilds]]), which get none of these either
   */
 final class Versions(
     d: Demands,
@@ -99,7 +100,8 @@ final class Versions(
     known: String => Boolean = _ => false,
     ownership: Boolean = true,
     roots: List[String] = Nil,
-    absent: String => Int = _ => 0
+    absent: String => Int = _ => 0,
+    grown: String => Boolean = _ => false
 ):
   private type Mask = List[Set[Option[Need.Part]]]
   private type Key = (String, Mask)
@@ -224,13 +226,14 @@ final class Versions(
 
   private def choose(f: String): List[Key] =
     val size = byName.get(f).fold(absent(f))(g => Core.lets(g.body).size)
-    val open = weights.filter((k, _) => family(k._1) == f && !clones(k) && !unused(k))
+    val (whole, open) =
+      weights.filter((k, _) => family(k._1) == f && !clones(k) && !unused(k)).partition((k, _) => grown(k._1))
     val already = clones.count(c => family(c._1) == f && !forced(c)) * size + spent.getOrElse(f, 0)
     val (chosen, why) =
       if ownership then
         Versions.rank(open, removed, keyText, Versions.Charges(size = size, spent = already, budget = budget))
       else (Nil, open.keys.map(_ -> "no ownership clones").toMap)
-    reasons ++= why
+    reasons ++= why ++ whole.keys.map(_ -> "holds a helper")
     chosen
 
   /** Sites whose decision differs between the clone for `k` and the shared version. */
@@ -583,7 +586,8 @@ object Versions:
     * `d`): a closure passed to a derived loop is one step deeper than the function that builds it,
     * any other closure is as deep, and a fused loop ([[Fusion]]) is one step deeper than its caller
     * (the second loop of a fused `fold`, `<loop>.up`, as deep as the first), and the direct copy of
-    * a closure's code ([[Steps]]) as deep as the code. Other functions are at depth 0.
+    * a closure's code ([[Steps]]), and the later rounds of a loop ([[FirstStep]]), as deep as the code. Other functions
+    * are at depth 0.
     */
   def depths(fns: List[Fn]): Map[String, Int] =
     val loops =
@@ -610,15 +614,18 @@ object Versions:
           from(code, k + (if steps(x.name) then 1 else 0), seen + code)
         case (_, Rhs.Call(h, _, false)) if Steps.isExplicit(h) && !seen(h) =>
           from(h, k + (if loops.exists(f.contains) then 1 else 0), seen + h)
-        case (_, Rhs.Call(g, _, false)) if Fusion.loop(g, f) && !seen(g) =>
-          from(g, if g.startsWith(s"$f.") then k else k + 1, seen + g)
+        case (_, Rhs.Call(g, _, false)) if Fusion.loop(g, f) && !FirstStep.isLater(g) && !seen(g) =>
+          from(g, if g.startsWith(s"$f.") || Steps.origin(g) == Steps.origin(f) then k else k + 1, seen + g)
       }.foldLeft(Map(f -> k))(_ ++ _)
     val closures = all.collect {
       case (_, (_, Rhs.Closure(code, _, _)))                    => code
       case (f, (_, Rhs.Call(g, _, false))) if Fusion.loop(g, f) => g
     }.toSet
     val explicit = fns.map(_.name).filter(Steps.isExplicit).toSet
-    val copies = (closures.map(c => Steps.direct(c) -> c) ++ explicit.map(h => h -> Steps.origin(h))).toMap
+    val later = fns.map(_.name).filter(FirstStep.isLater)
+    val copies =
+      (closures.map(c => Steps.direct(c) -> c) ++ explicit.map(h => h -> Steps.origin(h)) ++
+        later.map(h => h -> FirstStep.loop(h))).toMap
     val code = fns.map(_.name).filterNot(f => closures(f) || copies.contains(f) || explicit(f))
       .foldLeft(Map.empty[String, Int])((m, f) => m ++ from(f, 0, Set(f)))
     copies.flatMap((d, c) => code.get(c).map(d -> _)) ++ code

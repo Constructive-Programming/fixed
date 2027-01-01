@@ -850,7 +850,7 @@ class TotalitySuite extends munit.FunSuite:
     accepted("fn forever() -> List of u64 with Diverge = List.unfold(0, (i, build) -> List.Cons(i, build(i)))\n")
 
     val wrap =
-      "fn badWrap(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i.wrappingAdd(1))))\n"
+      "fn badWrap(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i.wrappingAdd(2))))\n"
     assertEquals(compileCode(wrap).diagnostics.filter(_.isError).map(_.code), List(DiagCode.E080))
     val noGuard =
       "fn unguarded() -> List of u64 with Overflow = List.unfold(0, (i, build) -> List.Cons(i, build(i + 1)))\n"
@@ -939,11 +939,11 @@ class TotalitySuite extends munit.FunSuite:
     accepted(shadow.replace("with Overflow =", "with Overflow + Diverge ="))
 
     val shadowCond =
-      "fn badCond(n: u64) -> List of u64 with Overflow =\n" +
+      "fn badCond(n: i64) -> List of i64 with Overflow =\n" +
         "    List.unfold(n, (k, build) ->\n" +
         "        let orig = k\n" +
         "        let k = n\n" +
-        "        if k == 0:\n" +
+        "        if k <= 0:\n" +
         "            List.Nil\n" +
         "        else:\n" +
         "            let k = orig\n" +

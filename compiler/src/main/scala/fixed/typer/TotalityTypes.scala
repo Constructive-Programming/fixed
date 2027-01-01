@@ -55,9 +55,11 @@ private[typer] trait TotalityTypes:
         dataParamsOf(h).nonEmpty || symbols.typeParamsOf(symbols(m).owner).nonEmpty || ownParams(m).nonEmpty
       case _ => false
 
-  protected def ownParams(m: SymbolId): List[SymbolId] = (Members.paramTypes(symbols(m).info) ++ returned(m)).flatMap(
-    typeParams
-  ).filter(symbols(_).owner == m)
+  /** The type parameters that the parameters and the result of `f` name. */
+  protected def mentioned(f: SymbolId)
+      : List[SymbolId] = (Members.paramTypes(symbols(f).info) ++ returned(f)).flatMap(symbols.typeParamsIn)
+
+  protected def ownParams(m: SymbolId): List[SymbolId] = mentioned(m).filter(symbols(_).owner == m)
 
   protected def returned(f: SymbolId): Option[Type] =
     symbols(f).info match
@@ -77,9 +79,6 @@ private[typer] trait TotalityTypes:
       t match
         case Type.TypeRef(id, _) => symbols(id).kind == SymKind.Data
         case _                   => false
-
-  protected def typeParams(t: Type): List[SymbolId] =
-    t.folded { case TypeF.TypeRefF(q, Nil) if symbols(q).kind == SymKind.TypeParam => List(q) }
 
   /** Whether a call on a value of type `t` goes through a capability table: a type parameter or `is C`. */
   protected def abstractType(t: Type): Boolean =
@@ -104,10 +103,7 @@ private[typer] trait TotalityTypes:
       case other               => other
 
   protected def methodParams(m: SymbolId): Boolean =
-    symbols(m).kind != SymKind.Fn &&
-      (Members.paramTypes(symbols(m).info) ++ returned(m)).flatMap(typeParams).exists(q =>
-        symbols(q).owner == m
-      )
+    symbols(m).kind != SymKind.Fn && ownParams(m).nonEmpty
 
   /** Function `f`'s parameter types, each with the trees at a use of it that pass a type there: the argument at its
     * position (skipping the receiver for an instance method), and for its result the call itself (`result`), whose

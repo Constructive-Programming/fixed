@@ -516,7 +516,8 @@ partial def rhs (s : State) (x : Var) (c : Cls) (last : Bool) : Rhs → M (Optio
           return some { s with own := x :: s.own, tokens := x :: s.tokens }
         | _ => throw "reuse of no variable"
       else
-        if c = .counted then enter s s!"{f} makes a value"
+        -- It ends a level however the code there ended, and what it gives is owned after an abort too.
+        if c = .counted && f != "fx_ev_back" then enter s s!"{f} makes a value"
         for a in as do filled names s.aborted a s!"is passed to {f}"
         let (lends, takes) := lentOf lent as
         for a in takes do lasts names s a s!"is passed to {f}"

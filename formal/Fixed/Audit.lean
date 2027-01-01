@@ -19,10 +19,13 @@ import Fixed.Memory.Runtime.Framed
 import Fixed.Memory.Runtime.Spare
 import Fixed.Memory.Runtime.Results
 import Fixed.Layout
+import Fixed.LocalClause
+import Fixed.Spines
 import Fixed.Address
 import Fixed.Memory.Runtime.Flat
 import Fixed.Memory.Runtime.Continuation
 import Fixed.Continuation
+import Fixed.Handlers
 import Fixed.Memory.Runtime.Arrays
 import Fixed.Memory.Runtime.Ends
 import Fixed.Parallel
@@ -33,6 +36,7 @@ import Fixed.Facts
 import Fixed.Divergence
 import Fixed.Reduce
 import Fixed.RecursiveInline
+import Fixed.FirstStep
 import Fixed.BitOps
 import Fixed.Measure
 import Fixed.Packages
@@ -555,6 +559,14 @@ import Fixed.Packages
 #guard_msgs in
 #print axioms Fixed.Measure.kids_end
 
+/-- info: 'Fixed.Measure.quick_ends' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Measure.quick_ends
+
+/-- info: 'Fixed.Measure.fold_tree' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Measure.fold_tree
+
 /-- info: 'Fixed.Packages.export_needs_witness' depends on axioms: [propext] -/
 #guard_msgs in
 #print axioms Fixed.Packages.export_needs_witness
@@ -802,6 +814,22 @@ import Fixed.Packages
 #guard_msgs in
 #print axioms Fixed.Continuation.mixed_ops_equiv
 
+/-- info: 'Fixed.Handlers.Fits.moved' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Handlers.Fits.moved
+
+/-- info: 'Fixed.Handlers.finds_nearest' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Handlers.finds_nearest
+
+/-- info: 'Fixed.Handlers.whole_is_wrong' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.Handlers.whole_is_wrong
+
+/-- info: 'Fixed.Handlers.border_is_right' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.Handlers.border_is_right
+
 /-- info: 'Fixed.Memory.Runtime.capture_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Runtime.capture_ok
@@ -841,6 +869,78 @@ import Fixed.Packages
 /-- info: 'Fixed.Memory.Runtime.kframe_heap_ref_requires_heap' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Runtime.kframe_heap_ref_requires_heap
+
+/-- info: 'Fixed.FirstStep.peel_equiv' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.FirstStep.peel_equiv
+
+/-- info: 'Fixed.FirstStep.peel_zero' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.FirstStep.peel_zero
+
+/-- info: 'Fixed.FirstStep.mul_range' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.FirstStep.mul_range
+
+/-- info: 'Fixed.FirstStep.div_range' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.FirstStep.div_range
+
+/-- info: 'Fixed.FirstStep.rem_range' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.FirstStep.rem_range
+
+/-- info: 'Fixed.FirstStep.checksum_peel' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.FirstStep.checksum_peel
+
+/-- info: 'Fixed.FirstStep.checksum_boundary' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.FirstStep.checksum_boundary
+
+/-- info: 'Fixed.FirstStep.unproved_start_differs' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.FirstStep.unproved_start_differs
+
+/-- info: 'Fixed.LocalClause.local_clause_equiv' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.LocalClause.local_clause_equiv
+
+/-- info: 'Fixed.LocalClause.resumptions' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.LocalClause.resumptions
+
+/-- info: 'Fixed.LocalClause.uninstalled' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.LocalClause.uninstalled
+
+/-- info: 'Fixed.LocalClause.uninstalled_needs_no_border' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.LocalClause.uninstalled_needs_no_border
+
+/-- info: 'Fixed.Spines.read_eval' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Spines.read_eval
+
+/-- info: 'Fixed.Spines.fold_unfolds' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Spines.fold_unfolds
+
+/-- info: 'Fixed.Spines.fold_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Spines.fold_correct
+
+/-- info: 'Fixed.Spines.part_refused' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Spines.part_refused
+
+/-- info: 'Fixed.RecursiveInline.helper_equiv' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.RecursiveInline.helper_equiv
+
+/-- info: 'Fixed.RecursiveInline.helper_needs_its_body' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.RecursiveInline.helper_needs_its_body
 
 /-- info: 'Fixed.RecursiveInline.splice_equiv' depends on axioms: [propext] -/
 #guard_msgs in

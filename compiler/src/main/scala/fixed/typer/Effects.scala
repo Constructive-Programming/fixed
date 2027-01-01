@@ -5,6 +5,9 @@ import fixed.core.*
 import fixed.diagnostics.DiagCode
 import fixed.source.Span
 
+/** What some code performs, the last first, and where. */
+type Performed = List[(EffectBound, Span)]
+
 /** A body's performed effects against what it may perform, checked when the unit finishes
   * (`docs/plans/phase-3.2-effects.md` §3.1). `owner` names the declaration in messages; `unused`
   * warns about declared effects the body never performs; `runtime` restricts the declared row to
@@ -12,7 +15,7 @@ import fixed.source.Span
   * those its clause names.
   */
 final case class RowCheck(
-    performed: List[(EffectBound, Span)],
+    performed: Performed,
     declared: EffectRow,
     owner: String,
     span: Span,
@@ -36,12 +39,12 @@ object Effects:
   def perform(s: TyperState, fx: EffectRow, span: Span): TyperState =
     if fx.effects.isEmpty then s else s.copy(row = fx.effects.map(_ -> span) ++ s.row)
 
-  /** The groups that `clause` names. */
-  def groups(table: SymbolTable, clause: Option[Tree]): List[EffectGroup] =
+  /** The groups that the clause of `fn` names. */
+  def groups(s: TyperState, fn: Trees.FnLike): List[EffectGroup] =
     for
-      case Trees.EffectBound(name, None, _) <- clause.toList.flatMap(Written.effectList)
-      id <- table.scope.get(name).toList if table(id).kind == SymKind.TypeAlias
-      effects = Namer.aliased(table, EffectBound(id, Nil)).map(_.sym) if effects.sizeIs > 1
+      case Trees.EffectBound(name, None, _) <- fn.withClause.toList.flatMap(Written.effectList)
+      id <- s.symbols.scope.get(name).toList if s.symbols(id).kind == SymKind.TypeAlias
+      effects = Namer.aliased(s.symbols, EffectBound(id, Nil)).map(_.sym) if effects.sizeIs > 1
     yield EffectGroup(name, effects)
 
   /** What of a clause with these `groups` to report where the body does not perform `unused`: a group only as a whole. */
@@ -68,12 +71,30 @@ object Effects:
     }
 
   /** Run `body` with an empty row; the result, its row, and `s`'s row restored. */
-  def isolated[A](s: TyperState)(body: TyperState => (TyperState, A)): (TyperState, A, List[(EffectBound, Span)]) =
+  def isolated[A](s: TyperState)(body: TyperState => (TyperState, A)): (TyperState, A, Performed) =
     val (s1, a) = body(if s.row.isEmpty then s else s.copy(row = Nil))
     (if s1.row eq s.row then s1 else s1.copy(row = s.row), a, s1.row)
 
+  /** The effects of `performed` whose types are known, each once. */
+  def known(s: TyperState, performed: Performed): Performed =
+    performed.flatMap((e, at) => expand(s, List(e)).map(x => x.copy(args = x.args.map(s.unifier.zonk)) -> at))
+      .filterNot(_._1.args.exists(_.any { case _: TypeF.TypeVarF => true }))
+      .distinctBy(_._1)
+
+  /** Whether `t`, a part of a clause, resumes where other handlers may be current than at the clause: in a function,
+    * which may be called anywhere, or in what a nested `handle` with a clause that `counts` handles. `moved`: `t` is in
+    * such a place.
+    */
+  def resumesElsewhere(t: Tree, moved: Boolean = false)(counts: Trees.OperationClause => Boolean): Boolean =
+    t match
+      case _: Trees.Resume if moved => true
+      case l: Trees.LambdaExpr      => resumesElsewhere(l.body, moved = true)(counts)
+      case f: Trees.FnDecl          => f.body.exists(resumesElsewhere(_, moved = true)(counts))
+      case h: Trees.HandleExpr      => resumesElsewhere(h.subject, moved || h.operationClauses.exists(counts))(counts)
+      case _                        => Trees.children(t).exists(resumesElsewhere(_, moved)(counts))
+
   /** A row as an [[EffectRow]], duplicates dropped. */
-  def rowOf(performed: List[(EffectBound, Span)]): EffectRow =
+  def rowOf(performed: Performed): EffectRow =
     if performed.isEmpty then EffectRow.empty else EffectRow(performed.map(_._1).distinct)
 
   /** Rule E5.5.a: a function value of row `fx` meets a function type of row `bound`, which must allow its effects. */
@@ -155,7 +176,7 @@ object Effects:
     expand(s, List(e)).flatMap(cleanup(s, _)).filter(e1 => openTail(s, List(e1)).isEmpty)
 
   /** What `row` is known to perform now: [[expand]]ed, without the variables that are not solved. */
-  def performed(s: TyperState, row: List[(EffectBound, Span)]): List[(EffectBound, Span)] =
+  def performed(s: TyperState, row: Performed): Performed =
     row.flatMap((e, at) => expand(s, List(e)).filter(e1 => openTail(s, List(e1)).isEmpty).map(_ -> at)).distinct
 
   /** The unsolved unification variable ending `row`, if it is open. */
@@ -293,7 +314,7 @@ object Effects:
   /** The instances of `effect` among `performed`, solved, when two of them do not unify (Rule E4.2: the subject performs
     * distinct effects); else none, and a clause handles every instance as one.
     */
-  def instances(s: TyperState, effect: SymbolId, performed: List[(EffectBound, Span)]): List[List[Type]] =
+  def instances(s: TyperState, effect: SymbolId, performed: Performed): List[List[Type]] =
     val all = performed.collect { case (e, _) if e.sym == effect => e.args.map(s.unifier.zonk) }.distinct
     val distinct = all.combinations(2).exists {
       case List(a, b) => s.tryUnify(Type.TupleType(a), Type.TupleType(b)).isEmpty

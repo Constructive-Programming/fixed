@@ -5,6 +5,7 @@
 (const_decl name: (identifier) @name) @definition.constant
 (cap_decl name: (type_identifier) @name) @definition.class
 (data_decl name: (type_identifier) @name) @definition.class
+(codata_decl name: (type_identifier) @name) @definition.class
 (effect_decl name: (type_identifier) @name) @definition.class
 (type_decl name: (type_identifier) @name) @definition.type
 (prop_decl name: (identifier) @name) @definition.function

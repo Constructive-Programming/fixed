@@ -128,7 +128,7 @@ object Rc:
               (wide && (f == "fx_yield_catch" || f == "fx_yielding"))) =>
         val aborts = f == "fx_abort_catch" || f == Aborts.test
         Let(flag, test, Let(out, Rhs.If(c, if aborts then undropped(yes, v) else yes, dispatch(no, v, wide)), b))
-      case Let(x, rhs @ Rhs.Call("fx_ev_leave" | "fx_abort_caught_end", _, true), b) if wide =>
+      case Let(x, rhs @ Rhs.Call("fx_ev_leave" | "fx_ev_back" | "fx_abort_caught_end", _, true), b) if wide =>
         Let(x, rhs, dispatch(b, v, wide))
       case Let(x, rhs @ Rhs.Field(o: Atom.Var, _, _), b) if o == v && wide =>
         Let(x, rhs, dispatch(b, v, wide))
@@ -137,7 +137,7 @@ object Rc:
       case _          => e
 
   /** `e` without the drop of `v` among the count operations it starts with. */
-  private def undropped(e: Expr, v: Var): Expr =
+  private[backend] def undropped(e: Expr, v: Var): Expr =
     e match
       case Drop(`v`, b)        => b
       case Drop(x, b)          => Drop(x, undropped(b, v))
@@ -205,15 +205,17 @@ object Rc:
       case Let(x, rhs, body) => Let(x, rhs.mapBranches(tokens(_, ids)), tokens(tested(body, x), ids))
       case Ret(_)            => e
 
-  /** `e`, which follows the binding of `x`, with the drop of `x` that gives a token moved past the abort test
-    * ([[Aborts]]) before which it stands: an aborted call returned a zero, no cell to take a token from.
+  /** `e`, which follows the binding of `x`, with the drop of `x` that gives a token moved past the tests for an abort
+    * ([[Aborts]]) and a yield ([[Yields]]) before which it stands: such a call returned a zero, no cell to take a token
+    * from.
     */
   private def tested(e: Expr, x: Var): Expr =
     def past(e: Expr): Expr =
       e match
         case Drop(y, b) => Drop(y, past(b))
-        case Let(flag, test @ Rhs.Call(Aborts.test, _, true), Let(out, Rhs.If(c, yes, no), r: Ret)) if c == flag =>
-          Let(flag, test, Let(out, Rhs.If(c, Drop(x, yes), Drop(x, no)), r))
+        case Let(flag, test @ Rhs.Call(Aborts.test | "fx_yielding", _, true), Let(out, Rhs.If(c, yes, no), r))
+            if c == flag && reuses(r, x).isEmpty =>
+          Let(flag, test, Let(out, Rhs.If(c, Drop(x, yes), past(no)), r))
         case _ => Drop(x, e)
     e match
       case Drop(`x`, b) if reuses(b, x).nonEmpty => past(b)
@@ -305,7 +307,9 @@ object Rc:
     /** `lending`: the value of `e` is lent, so nothing makes a reference for it. */
     def go(e: Expr, owned: Set[Var], lending: Boolean): Expr =
       e match
-        case Let(_, Rhs.Switch(_, Nil), _)                  => e
+
+        /** Never returns: nothing counts what follows, so no cell ends there for a `Reuse` to take. */
+        case Let(_, Rhs.Switch(_, Nil), _)                  => Results.unreused(e)
         case Ret(a: Var) if !lending && lentWords(a)        => go(rejoined(a)(Ret(_)), owned, lending)
         case Let(x, FlatValues.Joined(ws), body) if lent(x) =>
           walked(x, Rhs.Call(FlatValues.joinLent, ws, runtime = true), body, owned, lending)

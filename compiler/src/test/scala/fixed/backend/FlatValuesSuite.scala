@@ -13,7 +13,8 @@ class FlatValuesSuite extends munit.FunSuite, EmitHarness:
   private val programs = Path.of("compiler", "src", "test", "fixed", "modes")
 
   /** Records in every place a value goes, two fields that are one value, cells on the frame, lists that a loop builds in
-    * order with a record in each node, a call that a proof keeps after another, and what lanes give back.
+    * order with a record in each node, a call that a proof keeps after another, what lanes give back, and a cell that an
+    * operation gives back.
     */
   List(
     "flat_records",
@@ -31,7 +32,8 @@ class FlatValuesSuite extends munit.FunSuite, EmitHarness:
     "par_keeps",
     "par_rebuilt",
     "json_array",
-    "parallel_shapes"
+    "parallel_shapes",
+    "resumed_cells"
   ).foreach { name =>
     test(s"Rule CM3.9: $name prints the same with records as cells"):
       val read = (kind: String) => java.nio.file.Files.readString(programs.resolve(s"$name.$kind"))

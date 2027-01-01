@@ -32,7 +32,8 @@ final case class Unifier(
     ancestors: Type => List[Type] = _ => Nil,
     rowVars: SymbolId => Boolean = _ => false,
     inferredEffects: SymbolId => Boolean = _ => false,
-    rowPairs: List[(EffectRow, EffectRow)] = Nil
+    rowPairs: List[(EffectRow, EffectRow)] = Nil,
+    rowParam: (SymbolId, Int) => Option[SymbolId] = (_, _) => None
 ):
 
   def fresh(numeric: Boolean, default: Option[Type]): (Unifier, Type) =
@@ -138,7 +139,8 @@ final case class Unifier(
       case (Type.TupleType(xs), Type.TupleType(ys)) if xs.size == ys.size => unifyAll(xs, ys, numeric)
 
       /** A higher-kinded type variable used bare (`M`) and applied (`M of A`) names the same type. */
-      case (Type.TypeRef(s1, xs), Type.TypeRef(s2, ys)) if s1 == s2                       => sameHead(xs, ys, numeric)
+      case (Type.TypeRef(s1, xs), Type.TypeRef(s2, ys)) if s1 == s2 =>
+        if xs.size == ys.size then dataArguments(s1, xs, ys, numeric) else sameHead(xs, ys, numeric)
       case (Type.CapRef(s1, xs, _), Type.CapRef(s2, ys, _)) if s1 == s2                   => sameHead(xs, ys, numeric)
       case (Type.TupleType(List(a, b)), Type.TypeRef(t, List(x, y))) if tuple.contains(t) =>
         unifyAll(List(a, b), List(x, y), numeric)
@@ -236,6 +238,21 @@ final case class Unifier(
     if xs.size == ys.size then pairwise(xs, ys)(_.argument(_, _, numeric))
     else if xs.isEmpty || ys.isEmpty then Right(this)
     else Left(())
+
+  /** The arguments of data type `data`; those that do not meet as types are rows where the parameter is one (Rule
+    * E8.6): `Stream of ((E, ?rest), A)` is `Stream of (E, A)`.
+    */
+  private def dataArguments(data: SymbolId, xs: List[Type], ys: List[Type], numeric: Type => Boolean): Solved =
+    xs.zip(ys).zipWithIndex.foldLeft[Solved](Right(this)) { case (u, ((x, y), i)) =>
+      u.flatMap(before =>
+        before.argument(x, y, numeric).orElse(
+          rowParam(data, i).toRight(()).flatMap { p =>
+            def row(t: Type) = EffectRow(List(EffectBound(p, List(t))))
+            before.unifyRows(row(x), row(y), numeric)
+          }
+        )
+      )
+    }
 
   /** `!` fits every type (`spec/type_system.md` §5.6), so it fixes no variable it meets, which a
     * later use may still solve, but as an argument of a type (`List of !`) it is written, never the

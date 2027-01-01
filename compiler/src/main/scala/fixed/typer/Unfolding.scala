@@ -26,6 +26,7 @@ private[fixed] object Unfolding:
   private val plainly = "$unfolded"
   private val forever = "$unfoldedForever"
   private val limited = "$unfoldedN"
+  private val delayed = "$unfoldedCodata"
 
   /** The member that a layered call is of, whether its step may return `$skip`, and whether `$done`. */
   final case class Layered(bounded: Boolean, skips: Boolean, stops: Boolean):
@@ -41,10 +42,13 @@ private[fixed] object Unfolding:
   def layered(method: String): Option[Layered] = layers.get(method)
 
   /** Whether `name` is a prelude function of a plain form, whose result has the type at which it is used. */
-  def plain(name: String): Boolean = name == plainly || name == forever || name == limited
+  def plain(name: String): Boolean = name == plainly || name == forever || name == limited || name == delayed
 
   /** Whether the compiled function `name` is one of them, whichever version. */
   def plainCall(name: String): Boolean = name.contains(plainly)
+
+  /** Whether it is a version of the one for codata. */
+  def codataCall(name: String): Boolean = name == delayed || name.startsWith(s"$delayed[")
 
   /** The calls, by place, that typing showed to need another form: `ordered` ones a plain form, since the layered one
     * runs the children after the other fields, and `endless` ones a row with `Diverge`. `rows`: the row of a step that
@@ -67,15 +71,24 @@ private[fixed] object Unfolding:
       case StaticCall(_, "unfold" | "unfoldN", _, _) => true
       case _                                         => false
 
-  /** `choices` with what the state `typed` of `tree`, whose forms they chose, shows. */
+  /** `choices` with what the state `typed` of `tree`, whose forms they chose, shows; whether an `unfold` ends, only of
+    * code without an error.
+    */
   def revised(choices: Choices, tree: Tree, typed: TyperState): Choices =
+    val termination = UnfoldTermination(typed, tree)
+    def endless(at: Span, ends: => Boolean) = Option.when(typed.errors == 0 && !ends)(at)
     Trees.subtrees(tree).foldLeft(choices.copy(eager = choices.eager ++ Paras.eager(tree, typed))) {
       case (c, StaticCall(_, m, Some(args), at)) if layered(m).isDefined && reorders(typed, args) =>
         c.copy(ordered = c.ordered + at)
+      case (c, t @ StaticCall(_, m, Some(args), at)) if layered(m).exists(!_.bounded) && !choices.endless(at) =>
+        val data = typed.typeOf(t).collect { case Type.TypeRef(d, _) => d }
+        c.copy(endless = c.endless ++ endless(at, data.forall(termination.layered(_, args.last))))
       case (c, Apply(Ident(name, _), args, at)) if plain(name) =>
-        val endless = name == plainly && !UnfoldTermination.plain(typed, args.head, args.last)
         val row = Option.when(!c.rows.contains(at))(handled(typed, args.last)).flatten
-        c.copy(endless = if endless then c.endless + at else c.endless, rows = c.rows ++ row.map(at -> _))
+        c.copy(
+          endless = c.endless ++ endless(at, name != plainly || termination.plain(args.last)),
+          rows = c.rows ++ row.map(at -> _)
+        )
       case (c, _) => c
     }
 
@@ -91,18 +104,17 @@ private[fixed] object Unfolding:
       ))
     }.filter(_.effects.nonEmpty)
 
-  /** Whether function `f` has an effect besides the arithmetic ones and `Diverge`. A row that no type decided has no more
-    * than it shows.
+  /** Whether a function of type `f` has an effect besides the arithmetic ones and `Diverge`. A row that no type decided
+    * has no more than it shows.
     */
-  private[typer] def loud(s: TyperState, f: Tree): Boolean =
+  private[typer] def loud(s: TyperState, f: Type): Boolean =
     val quiet = ("Diverge" :: EffectTables.arithmetic).flatMap(s.symbols.prelude.get).toSet
-    s.typeOf(f).map(_.function).exists {
+    f.function match
       case Type.ArrowType(_, _, fx) =>
         Effects.expand(s, fx.effects).exists(e =>
           !quiet(e.sym) && !e.args.exists { case Type.TypeVar(_) => true; case _ => false }
         )
       case _ => false
-    }
 
   /** Whether a step among `args` has an effect besides the arithmetic ones, and a constructor it returns a
     * field with a call after a child: the layered form would run that call before the child is built.
@@ -121,7 +133,7 @@ private[fixed] object Unfolding:
         from >= 0 && (as.drop(from + 1).exists(runs) || fields(from) != self && runs(as(from)))
       case _ => false
     args.exists {
-      case f: LambdaExpr => loud(s, f) && Ranges.tails(f.body).exists(late)
+      case f: LambdaExpr => s.typeOf(f).exists(loud(s, _)) && Ranges.tails(f.body).exists(late)
       case i: IfExpr     => reorders(s, List(i.thenBranch, i.elseBranch))
       case _             => false
     }
@@ -213,16 +225,37 @@ private[fixed] object Unfolding:
         symbols(d).kind == SymKind.Data && !symbols.variantsOf(d).exists(_.name == c.method)
       )
       data.filter(_ => refused(c).isEmpty).fold(c) { d =>
-        val steps =
-          if choices.ordered(c.span) then Left(("an effect of the step would run before a child is built", step.span))
-          else Steps(d, Set(name, c.qualifier), c.qualifier).in(step)
-        steps match
-          case Right(f) =>
-            val ends = lambdas(f).flatMap(l => Ranges.tails(l.body)).collect { case s: StaticCall => s.method }.toSet
-            val how = Layered(bounded, ends(skip), ends(done))
-            StaticCall(c.qualifier, Selection(how.method, Some(args(f))), c.span)
-          case Left((why, at)) => Ascribed(plain, Built(c.qualifier, why, at), c.span)
+        if Codata.is(symbols, d) then
+          Codata.delayed(symbols, d, c, self).fold(
+            _ => c,
+            f =>
+              Ascribed(
+                Apply(Ident(delayed, c.span), List(c.args.toList.flatten.head, f), c.span),
+                Built(c.qualifier, "", c.span),
+                c.span
+              )
+          )
+        else layers(c, d, name, step, bounded)(args)(plain)
       }
+
+    private def layers(
+        c: StaticCall,
+        d: SymbolId,
+        name: String,
+        step: Tree,
+        bounded: Boolean
+    )(args: Tree => List[Tree])(
+        plain: Tree
+    ): Tree =
+      val steps =
+        if choices.ordered(c.span) then Left(("an effect of the step would run before a child is built", step.span))
+        else Steps(d, Set(name, c.qualifier), c.qualifier).in(step)
+      steps match
+        case Right(f) =>
+          val ends = lambdas(f).flatMap(l => Ranges.tails(l.body)).collect { case s: StaticCall => s.method }.toSet
+          val how = Layered(bounded, ends(skip), ends(done))
+          StaticCall(c.qualifier, Selection(how.method, Some(args(f))), c.span)
+        case Left((why, at)) => Ascribed(plain, Built(c.qualifier, why, at), c.span)
 
     /** The layers of a step of data type `data`, which `names` name and `owner` names in the constructors made here. */
     final private class Steps(data: SymbolId, names: Set[String], owner: String):

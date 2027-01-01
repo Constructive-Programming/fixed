@@ -294,3 +294,45 @@ class MultishotLinkRunSuite extends munit.FunSuite:
       )
       prints(dir, app, lib, "108;115;\n")
     }
+
+  test("a package exports codata, whose values its importer observes, stages and makes, with an effect of its own"):
+    withTempDir("fixed-codata-link") { dir =>
+      val lib = compile(
+        dir,
+        "lib",
+        choice + """pub data Step of (E, A):
+                   |    Done
+                   |    Emit(head: A, rest: Stream of (E, A))
+                   |pub codata Stream of (E, A):
+                   |    step: Step of (E, A) with E
+                   |pub fn range(n: u64) -> Stream of (E, u64) =
+                   |    Stream.unfold(0, (i, build) -> if i >= n: Step.Done else: Step.Emit(i, build(i.wrappingAdd(1))))
+                   |pub fn mapped(s: Stream of (E, A), f: A -> B with E) -> Stream of (E, B) =
+                   |    Stream.unfold(s, (t, build) ->
+                   |        match t.step:
+                   |            Step.Done => Step.Done
+                   |            Step.Emit(a, r) => Step.Emit(f(a), build(r)))
+                   |""".stripMargin
+      )
+      val app = compile(
+        dir,
+        "app",
+        """use lib.{Choice, Step, Stream, range, mapped}
+          |use std.io.Console
+          |fn ones(n: u64) -> Stream of (E, u64) =
+          |    Stream.unfold(n, (k, build) -> if k == 0: Step.Done else: Step.Emit(1, build(k.wrappingSub(1))))
+          |rec fn total(s: Stream of (E, u64), acc: u64) -> u64 with E + Diverge =
+          |    match s.step:
+          |        Step.Done => acc
+          |        Step.Emit(a, r) => total(r, acc.wrappingAdd(a))
+          |fn main() -> () with Console + Diverge =
+          |    Console.printLine(total(range(5) |> mapped((x) -> x.wrappingMul(10)), 0).show())
+          |    Console.printLine(total(ones(7) |> mapped((x) -> x.wrappingAdd(1)), 0).show())
+          |    let flips = handle total(range(3) |> mapped((x) -> if Choice.flip(): x else: 0), 0):
+          |        Choice.flip() => resume(true).wrappingMul(100).wrappingAdd(resume(false))
+          |    Console.printLine(flips.show())
+          |""".stripMargin,
+        Map("lib" -> lib)
+      )
+      prints(dir, app, lib, "100\n14\n3060300\n")
+    }

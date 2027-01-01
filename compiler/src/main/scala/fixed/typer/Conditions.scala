@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.ast.{IntLiteral, Tree, Trees}
 import fixed.core.Arithmetic
-import fixed.prover.{CmpOp, Formula, Term}
+import fixed.prover.{CmpOp, Formula, Term, VarType}
 
 /** The operators of a condition as the prover has them. */
 object Conditions:
@@ -27,6 +27,14 @@ object Conditions:
 
   /** The arithmetic operators of Fixed and the prover's. */
   val arithmetic: Map[Trees.BinOperator, (Term, Term) => Term] = inType.map((b, op) => b -> term(op))
+
+  /** The position `x` is one below `n`. */
+  def placed(n: Term, x: Term): List[Formula] =
+    List(Formula.Cmp(CmpOp.Ge, x, RangeGoal.zeroC), Formula.Cmp(CmpOp.Lt, x, n))
+
+  /** `v` is a value of the type `vt`. */
+  def inRange(v: Term, vt: VarType): Formula =
+    Formula.And(Formula.Cmp(CmpOp.Ge, v, Term.Const(vt.lo)), Formula.Cmp(CmpOp.Le, v, Term.Const(vt.hi)))
 
   /** `a && b`, `a || b` and `a implies b`: the operands, and the formula the connective makes of theirs. */
   object Connective:

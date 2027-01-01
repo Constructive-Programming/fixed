@@ -52,6 +52,9 @@ private[backend] trait Fusion:
     */
   private[backend] val mandatoryDerived = mutable.Set.empty[String]
 
+  /** The two loops of each derived `fold` of linear data ([[Spines]]). */
+  private[backend] val foldLoops = mutable.Set.empty[String]
+
   /** The derived unfolds whose step may return `build(seed)` itself: the next seed in the layer's place. */
   private[backend] val skipping = mutable.Set.empty[String]
 
@@ -702,8 +705,8 @@ private[backend] trait Fusion:
     */
   private def crossesLeave(e: Expr, s: Site): Boolean =
     def leave(rhs: Rhs): Boolean = rhs match
-      case Rhs.Call("fx_ev_leave", _, _) => true
-      case _                             => false
+      case Rhs.Call("fx_ev_leave" | "fx_ev_back", _, _) => true
+      case _                                            => false
     def go(cur: Expr, seen: Boolean): Boolean =
       cur match
         case Expr.Let(x, rhs, b) =>

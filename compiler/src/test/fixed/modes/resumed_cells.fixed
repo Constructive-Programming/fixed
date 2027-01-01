@@ -1,0 +1,27 @@
+/// What `swap` and `big` give back is a cell whose memory the next record takes. Where the operation suspends the code
+/// there is no such cell yet, so nothing may be taken from it (`FlatValuesSuite` runs this with records as cells).
+use std.io.Console
+
+data Rec(n: u64, s: String, m: u64)
+
+data Big(a: u64, b: u64, c: u64)
+
+multishot effect Swap:
+    fn swap(r: Rec) -> Rec
+    fn big(g: Big) -> Big
+
+fn work(n: u64) -> u64 with Swap =
+    let v = Swap.swap(Rec.Rec(n, "b", 5))
+    let _w = Swap.big(match Maybe.Just(v):
+        Maybe.Just(_j) => Big.Big(0, n, n)
+        Maybe.Nothing => Big.Big(n, n, n))
+    n
+
+fn main() -> () with Console =
+    let v = handle work(1):
+        Swap.swap(o) =>
+            let a = resume(Rec.Rec(o.n.wrappingAdd(o.m), o.s.concat(o.s), o.n))
+            a.concat("x")
+        Swap.big(o) => resume(o).concat(resume(o))
+        return(r) => r.show()
+    Console.printLine(v)

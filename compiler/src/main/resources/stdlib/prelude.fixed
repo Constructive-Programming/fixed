@@ -2044,3 +2044,7 @@ singular cap AffineResource
 singular cap Resource of E extends AffineResource:
     fn release -> () with E
 effect Cleanup of T
+
+// The `unfold` of codata (spec/type_system.md Rule 7.7.b): each observation is a function, so it ends at once.
+fn $unfoldedCodata(seed: S, step: (S, (S) -> R) -> R) -> R =
+    step(seed, (next) -> $unfoldedCodata(next, step))

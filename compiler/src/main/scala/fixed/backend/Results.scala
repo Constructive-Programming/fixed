@@ -148,11 +148,14 @@ private[backend] object Results:
         case Dup(_, b)  => go(b, found, after)
         case Drop(_, b) => go(b, found, after)
         case Ret(_)     => found
-    val uses = Core.mapLets(e) {
+    lent ++ go(unreused(e), lent.map(_ -> Set.empty[Var]).toMap, Set.empty).filter(_._2.nonEmpty).keySet
+
+  /** `e` with a new cell for each that takes the memory of another. */
+  def unreused(e: Expr): Expr =
+    Core.mapLets(e) {
       case (_, Rhs.Reuse(_, tag, fs, _)) => Rhs.Con(tag, fs)
       case (_, rhs)                      => rhs
     }
-    lent ++ go(uses, lent.map(_ -> Set.empty[Var]).toMap, Set.empty).filter(_._2.nonEmpty).keySet
 
   /** Whether `root` is used after the last use of `x` on every path of `e` that uses `x`. */
   private def outlived(e: Expr, x: Var, root: Var): Boolean =

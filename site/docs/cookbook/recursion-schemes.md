@@ -6,7 +6,8 @@ Recursion goes through the data type's derived `fold`, `unfold` and
 structural: each call around the cycle passes a strict sub-value bound
 by a `match` on a parameter, or the parameter whole, and every way round
 has at least one call that passes something smaller. A smaller integer
-counts too ([below](#recursion-on-an-integer)). So `fn left = via(self)` in a satisfaction,
+counts too ([below](#recursion-on-an-integer)), and so does a
+[smaller list or tree](#a-smaller-value-that-is-no-part). So `fn left = via(self)` in a satisfaction,
 with `via` matching its tree and calling `l.left()` on a branch, is
 structural.
 Other recursion between functions needs `with Diverge`; without it,
@@ -114,7 +115,8 @@ fn oddsOnto(n: u64, old: List of u64) -> List of u64 =
 ```
 
 `oddsOnto(5, [100])` is `[5, 3, 1, 100]`. An `unfold` ends if the
-compiler sees each seed run out, as `k - 1` does here; otherwise it
+compiler sees each seed run out, as `k - 1` does here, by the rules for
+[recursive functions](#structural-recursion); otherwise it
 performs `Diverge`. `unfoldN(limit, seed, end, step)` needs no such
 proof: `build` gives `end` at depth `limit`.
 
@@ -192,6 +194,10 @@ measurement):
   adding `Diverge` of its own (while preserving any effects `step`
   performs). A right fold of a list, `para`, and effectful steps are
   not fused.
+- A `fold` with a function for each variant, or a `foldRight`, of a short
+  list that the same function writes out may build no list: only the calls
+  of its functions are left (`spec/compilation_model.md` Rule CM5.5). This
+  is no guarantee, and a left fold of such a list stays a loop.
 - The fold may be in another function the structure is passed to (a
   consumer, `fn total(xs: List of N is Numeric, z: N) -> N`), and the
   `map`s in functions between (transformers, `fn twice(xs) =
@@ -315,9 +321,11 @@ has them where its fields do. The elements of an array are its fields, so an
 is `Array(1, 2, 3)`, and an array comes before a longer one that it begins.
 
 Text that grows at its end is cheap: `s.concat(x)` adds to `s` in place when
-nothing else holds `s`, so a loop that hands on `s.concat(x)` is linear. A step
-that puts text *before* `rest()`, as `Print` does above, copies what `rest()`
-gave once for each field. The derived `show` does not.
+nothing else holds `s`, so a loop that hands on `s.concat(x)` is linear. The
+digits of a `u32` in `s.concat(n.show())` go there directly, with no text for
+`n.show()` alone. A step that puts text *before* `rest()`, as `Print` does
+above, copies what `rest()` gave once for each field. The derived `show` does
+not.
 
 ## Folding over the parts
 
@@ -427,6 +435,36 @@ rec fn merge(xs: List of u64, ys: List of u64) -> List of u64 =
             List.Cons(y, u) => if x < y: List.Cons(x, merge(t, ys)) else: List.Cons(y, merge(xs, u))
 ```
 
+## A smaller value that is no part
+
+A quicksort calls itself with lists that are no parts of its parameter,
+but lists that `filter` makes:
+
+```fixed
+rec fn sorted(xs: List of u64) -> List of u64 =
+    match xs:
+        List.Nil => List.Nil
+        List.Cons(h, t) =>
+            let above = sorted(t.filter((x) -> x >= h))
+            sorted(t.filter((x) -> x < h)).foldRight(List.Cons(h, above), (x, r) -> List.Cons(x, r))
+```
+
+The compiler counts constructors. `filter` keeps some of the elements of
+`t`, so its list is no longer than `t`, which is shorter than `xs`. It
+reads this from the body of `filter`, as it would from that of your own
+function: `t.map(f)`, a function that drops the first elements, or a list
+of trees still to visit serve in the same way.
+
+```fixed
+rec fn sum(todo: List of (Tree of u64), total: u64) -> u64 with Overflow =
+    match todo:
+        List.Nil => total
+        List.Cons(Tree.Branch(left, x, right), rest) =>
+            sum(List.Cons(left, List.Cons(right, rest)), total + x)
+        List.Cons(Tree.Leaf(x), rest) => sum(rest, total + x)
+        List.Cons(Tree.Empty, rest) => sum(rest, total)
+```
+
 ## Recursion on an integer
 
 A function may also call itself with a smaller integer. The compiler
@@ -463,6 +501,32 @@ The compiler takes a comparison that the function tests, here `i >= n`
 or `low >= high`, and proves that the distance between its two sides is
 at least 0 and falls. The sides are made of parameters, `let`s, names
 bound outside the function, constants, sizes, `+`, `-` and `*`.
+
+The bound may be the size of an array that each call changes, since `set`
+keeps the size. A counter may also be a field of a record or an element
+of a tuple:
+
+```fixed
+rec fn squares(a: Array of u64, i: u64) -> Array of u64 with Overflow =
+    if i < a.size(): squares(a.set(i, i * i), i + 1) else: a
+
+data Fib:
+    Fib(left: u64, now: u64, next: u64)
+
+rec fn fib(at: Fib) -> u64 with Overflow =
+    if at.left == 0: at.now else: fib(Fib.Fib(at.left - 1, at.next, at.now + at.next))
+```
+
+A generic function is judged at each type it is called with, since a
+bound like `Integral` gives laws and no range:
+
+```fixed
+rec fn up(i: N is Integral + Ord, n: N) -> N with Overflow + Rounding =
+    if i < n: up(i + 1, n) else: i
+```
+
+A `pub fn` may be called at any type by another package, so there such a
+counter needs `with Diverge`.
 
 A function may have several counters, and several functions may count
 together:
@@ -534,8 +598,120 @@ The same holds for an effect whose operation gives a function that
 performs that effect. A function under the result of a field,
 `children: u64 -> Tree`, is no such case.
 
-`Diverge` has no handler, so it reaches `main`'s row. Codata, for
-unbounded processes, is an open question
-([implementation plan, "Codata"](https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/implementation-plan.md)).
+`Diverge` has no handler, so it reaches `main`'s row.
+
+## Streams: `codata`
+
+A `data` type says how its values are built. A `codata` type says what
+you can ask of a value, and each answer is computed when you ask. So a
+value can stand for something that has no end:
+
+```fixed
+data Step of (E, A):
+    Done
+    Skip(rest: Stream of (E, A))
+    Emit(head: A, rest: Stream of (E, A))
+
+codata Stream of (E, A):
+    step: Step of (E, A) with E
+
+fn from(start: u64) -> Stream of (E, u64) =
+    Stream.unfold(start, (i, build) -> Step.Emit(i, build(i.wrappingAdd(1))))
+
+fn filtered(s: Stream of (E, A), keep: A -> bool with E) -> Stream of (E, A) =
+    Stream.unfold(s, (t, build) ->
+        match t.step:
+            Step.Done => Step.Done
+            Step.Skip(r) => Step.Skip(build(r))
+            Step.Emit(a, r) => if keep(a): Step.Emit(a, build(r)) else: Step.Skip(build(r)))
+
+fn mapped(s: Stream of (E, A), f: A -> B with E) -> Stream of (E, B) =
+    Stream.unfold(s, (t, build) ->
+        match t.step:
+            Step.Done => Step.Done
+            Step.Skip(r) => Step.Skip(build(r))
+            Step.Emit(a, r) => Step.Emit(f(a), build(r)))
+
+fn take(s: Stream of (E, A), n: u64) -> Stream of (E, A) =
+    Stream.unfold((n, s), (p, build) ->
+        let (left, t) = p
+        if left == 0: Step.Done
+        else:
+            match t.step:
+                Step.Done => Step.Done
+                Step.Skip(r) => Step.Skip(build((left, r)))
+                Step.Emit(a, r) => Step.Emit(a, build((left.wrappingSub(1), r))))
+
+rec fn total(s: Stream of (E, u64), acc: u64) -> u64 with E + Diverge =
+    match s.step:
+        Step.Done => acc
+        Step.Skip(r) => total(r, acc)
+        Step.Emit(a, r) => total(r, acc.wrappingAdd(a))
+
+fn main() -> () with Console + Diverge =
+    let sum = from(1) |> filtered((x) -> x.and(1) == 1) |> mapped((x) -> x.wrappingMul(3)) |> take(5) |> total(0)
+    Console.printLine(sum.show())
+```
+
+This prints `75`. `unfold` makes a stream from a seed and a step; the step
+runs when `s.step` is read, and `build(next)` stands for the stream from
+the next seed. `E` is the row of effects that a read performs, so the
+function you give to `mapped` may print or fail, and the row of `total`
+says so.
+
+`build` may stand only in the result of the step. This step reads the
+stream it has not made yet:
+
+```fixed
+codata Numbers:
+    next: u64
+
+fn wrong(n: u64) -> Numbers = Numbers.unfold(n, (i, build) -> build(i).next)
+```
+
+```text
+error[T036]: `build` is used before the observation has a result, which may then never come
+```
+
+**What it costs.** Where the compiler knows the stages, as here, it makes
+one loop out of them: no closure and no cell for an element. Stages that
+you write fuse as well as any others. Where it does not know them, for
+instance because a `fold` over a list adds them at run time or because
+they come from another package, a stream is a closure, and
+`fixed compile <file> --explain-memory` names it under `unfused` with the
+reason. See the
+[measurements](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/streams-2026-12-31.md).
+
+A stream made of known stages takes the time of the same loop in C.
+
+**Without `Skip`.** `Step` can do with `Done` and `Emit`. A stage that
+drops elements then looks for the next one itself:
+
+```fixed
+data Step of (E, A):
+    Done
+    Emit(head: A, rest: Stream of (E, A))
+
+codata Stream of (E, A):
+    step: Step of (E, A) with E + Diverge
+
+rec fn sought(s: Stream of (E, A), keep: A -> bool with E) -> Step of (E, A) with E + Diverge =
+    match s.step:
+        Step.Done => Step.Done
+        Step.Emit(a, r) => if keep(a): Step.Emit(a, r) else: sought(r, keep)
+
+fn filtered(s: Stream of (E, A), keep: A -> bool with E) -> Stream of (E, A) =
+    Stream.unfold(s, (t, build) ->
+        match sought(t, keep):
+            Step.Done => Step.Done
+            Step.Emit(a, r) => Step.Emit(a, build(r)))
+```
+
+It fuses to the same loop. The search may never find an element, so
+`step` has `Diverge`; with `Skip`, a single read always ends.
+
+A function that reads a stream to its end has `Diverge`, since the stream
+may have none. The compiler also gives the warning for recursion there
+(`W117`), although no `fold` can take its place.
 
 > Source: [`examples/07_recursive_data.fixed`](https://github.com/Constructive-Programming/fixed/blob/main/examples/07_recursive_data.fixed)

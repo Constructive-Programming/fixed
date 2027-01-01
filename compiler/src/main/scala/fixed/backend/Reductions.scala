@@ -419,7 +419,8 @@ object Reductions:
     val fns = p.placed.fns
     val byName = fns.map(f => f.name -> f).toMap
     val short = LoopHints.short(fns)
-    val found = Find(fns, p.a.laws).loops.filter(l => !short.contains(l.f.name) && fits(p, l))
+    val found =
+      Find(fns, p.a.laws).loops.filter(l => !short.contains(l.f.name) && !FirstStep.isLater(l.f.name) && fits(p, l))
     val sized = found.map(l => l -> least(l.f, byName)).filter((l, n) => called(p, l, n))
     if sized.isEmpty then Nil
     else

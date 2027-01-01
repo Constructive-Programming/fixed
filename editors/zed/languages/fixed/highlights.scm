@@ -25,7 +25,7 @@
 ["do" "let" "forall" "suchThat" "implies" "assume" "strict"] @keyword
 ["is" "of" "with" "as" "extends"] @keyword
 "fn" @keyword
-["cap" "data" "effect" "type" "prop" "satisfies"] @keyword
+["cap" "data" "codata" "effect" "type" "prop" "satisfies"] @keyword
 ["pub" "singular" "linear" "affine" "multishot" "consume" "fip" "rec"] @keyword
 ["use" "using"] @keyword
 
@@ -36,6 +36,7 @@
 (const_decl name: (identifier) @constant)
 (cap_decl name: (type_identifier) @type)
 (data_decl name: (type_identifier) @type)
+(codata_decl name: (type_identifier) @type)
 (effect_decl name: (type_identifier) @type)
 (type_decl name: (type_identifier) @type)
 (prop_decl name: (identifier) @function)

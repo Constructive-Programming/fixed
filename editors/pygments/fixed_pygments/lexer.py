@@ -54,7 +54,7 @@ class FixedLexer(RegexLexer):
             (r"\brec(?=\s+(?:fn|Self)\b)", Keyword.Declaration),
             (r"\bconsume(?=\s+[a-z_][A-Za-z0-9_]*\s*:)", Keyword.Declaration),
             (
-                r"\b(cap|data|effect|type)(\s+)([A-Z][A-Za-z0-9_]*)",
+                r"\b(cap|data|codata|effect|type)(\s+)([A-Z][A-Za-z0-9_]*)",
                 bygroups(Keyword.Declaration, Whitespace, Name.Class),
             ),
             (
@@ -125,7 +125,7 @@ class FixedLexer(RegexLexer):
             (r"\b\d[\d_]*\b", Number.Integer),
 
             # Reserved words. 35 in v0.4.23, plus the contextual
-            # ``assume``/``strict``/``singular``/``rec``/``consume`` handled above.
+            # ``assume``/``strict``/``singular``/``codata``/``rec``/``consume`` handled above.
             (
                 words(
                     (

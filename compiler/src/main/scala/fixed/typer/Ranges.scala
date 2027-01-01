@@ -201,24 +201,21 @@ object Ranges:
     passed(callee(s, t).toList.flatMap(valueParams(s, _)), t.args)
 
   /** The context of lambda `t`'s body: its last parameter is an element if [[elementArg]] says so. */
-  def lambda(t: Trees.LambdaExpr, inner: Context)(using ctx: Context): Context =
+  def lambda(s: TyperState, t: Trees.LambdaExpr, inner: Context)(using ctx: Context): Context =
     val element =
       for
         (_, made, met) <- ctx.elementLambda.toList.filter(_._1 eq t)
         p <- t.params.lastOption.flatMap(p => inner.local.get(p.name))
       yield (p, made, met)
     val filled = ctx.filling.filter(_.args.exists(_.lastOption.exists(_ eq t))).toList.flatMap(c =>
-      t.params.zip(c.args.toList.flatten.init).flatMap((p, n) => inner.local.get(p.name).map((_, n, c, ctx.local)))
+      c.args.toList.flatten.init.map((_, c, ctx.local))
     )
     val met = ctx.passing.filter(_._1 eq t).flatMap { (_, ms) =>
       val own = passed(ms.map(_._1), t.params.map(p => Trees.Ident(p.name, p.span)))(using inner)
       t.params.zip(ms).flatMap((p, m) => inner.local.get(p.name).map(_ -> m._2.copy(args = own ++ m._2.args)))
     }
-    val seeds = ctx.unfolding.toList.flatMap { (step, bounds) =>
-      if step eq t then
-        t.params.headOption.flatMap(p => inner.local.get(p.name).map(_ -> bounds)).toList
-      else Nil
-    }.toMap
+    val seed =
+      t.params.headOption.filter(_ => s.known.unfoldBounds.contains(t.span)).flatMap(p => inner.local.get(p.name))
     inner
       .copy(
         elements = element.flatMap((p, e, _) => e.map((p, _, ctx.local))) ++ inner.elements,
@@ -226,8 +223,7 @@ object Ranges:
         met = inner.met ++ met ++ element.flatMap((p, _, m) => m.map(p -> _)),
         steady = inner.steady ++ Folds.accumulator(t, inner),
         paths = inner.paths ++ Folds.fields(t, inner),
-        seedBounds = inner.seedBounds ++ seeds,
-        unfolding = None
+        seeds = inner.seeds ++ seed.map(_ -> t.span)
       )
 
   /** The context of the arguments of static call `t` of a member of `owner`: the lambda of `Updating.tabulate(n, f)`
@@ -239,8 +235,7 @@ object Ranges:
     if tabulate then ctx.copy(filling = Some(t)) else ctx
 
   /** `let (x, y) = (a, b)`: each binder equals its component's term, as the binder of a plain `let` its
-    * initialiser's ([[let]]). `let (x, y) = s` where `s` is a binding records each binder as the path of its
-    * component of `s` in the context's `paths`, as a `match` does ([[RangeGoal]]).
+    * initialiser's ([[let]]). Any other pattern records its binders as a `match` does ([[Guards.paths]]).
     */
   def components(s: TyperState, let: Trees.LetExpr, bound: Context)(using ctx: Context): (TyperState, Context) =
     (let.pattern, let.init) match
@@ -250,22 +245,9 @@ object Ranges:
           case _                          => None
         }
         (s.copy(lets = s.lets ++ lets), bound)
-      case (Trees.TuplePat(ps, _), init) =>
-        val root = Trees.bare(init) match
-          case Trees.Ident(n, _) =>
-            ctx.lookup(n).filter(id => ctx.local.get(n).contains(id)).map { id =>
-              ctx.paths.get(id).fold(id -> "")((d, suffix) => d -> suffix)
-            }
-          case _ => None
-        root match
-          case None              => (s, bound)
-          case Some((d, suffix)) =>
-            val paths = ps.zipWithIndex.flatMap {
-              case (Trees.BinderPat(n, _), i) => bound.lookup(n).map(_ -> (d, s"$suffix.$i"))
-              case _                          => None
-            }.toMap
-            (s, bound.copy(paths = bound.paths ++ paths))
-      case _ => (s, bound)
+      case (_: Trees.BinderPat, _) => (s, bound)
+      case (pattern, init)         =>
+        s -> s.typeOf(init).fold(bound)(t => Guards.paths(s, Guards.Scrutinee.of(s, init, t), pattern, bound))
 
   /** What a goal knows of an array, its size, and of a grid, its sides: each a value that never changes, named
     * `a.size()`, `g.width` and `g.height` for the binding or the field `a` or `g`.
@@ -315,6 +297,16 @@ object Ranges:
       case other            => List(other)
   )
 
+  /** The type of the prover that a primitive type has, or a type parameter that is one of `types`. */
+  private[typer] def primitive(s: TyperState, t: Type, types: Map[SymbolId, Type]): Option[VarType] =
+    s.unifier.resolve(t) match
+      case Type.PrimType(p)     => VarType.named(p)
+      case Type.TypeRef(p, Nil) => types.get(p).flatMap(primitive(s, _, types))
+      case _                    => None
+
+  private[typer] def integer(s: TyperState, t: Type, types: Map[SymbolId, Type]): Boolean =
+    primitive(s, t, types).exists(_ != VarType.Bool)
+
   /** Whether `t` is the built-in array. */
   private[typer] def isArray(s: TyperState, t: Type): Boolean = isOwn(s, s.unifier.resolve(t), "Array")
 
@@ -338,6 +330,10 @@ object Ranges:
   private def has(s: TyperState, t: Tree, e: Option[Elem]): TyperState =
     e.foreach(s.types.withElements(t, _))
     s
+
+  /** The [[tails]] of `t` that return. */
+  private[typer] def returns(s: TyperState, t: Tree): List[Tree] =
+    tails(t).filterNot(s.typeOf(_).contains(Type.NeverType))
 
   /** The expressions whose value is `b`'s. */
   private[fixed] def tails(b: Tree): List[Tree] = b match
@@ -373,7 +369,7 @@ object Ranges:
       t: Tree,
       outer: Int
   ): Option[List[(Tree, List[(Tree, Map[String, SymbolId])], Map[String, SymbolId])]] =
-    val ends = tails(t).filterNot(s.typeOf(_).contains(Type.NeverType)).map(e => s.contextOf(e).map(e -> _))
+    val ends = returns(s, t).map(e => s.contextOf(e).map(e -> _))
     Option.when(ends.forall(_.isDefined))(ends.flatten.map((e, at) =>
       (e, at.facts.dropRight(outer), at.local)
     ))
@@ -540,6 +536,20 @@ object Ranges:
       case _ => None
     callee.zip(s.typeOf(t)).map { case ((f, a), ty) => s"$f$a:${s.symbols.render(ty)}" }
 
+  /** Whether `t` calls nothing but functions and members without an effect besides the arithmetic ones, which abort, and
+    * `Diverge`: where it gives a value at all, it gives the same again.
+    */
+  private[typer] def repeats(s: TyperState, t: Tree): Boolean =
+    Trees.subtrees(t).forall {
+      case Trees.Apply(f, _, _) => s.typeOf(f).exists(!Unfolding.loud(s, _))
+      case m: Trees.MethodCall  => s.types.resolution(m).exists {
+          case Resolution.CapMember(_, id) => !Unfolding.loud(s, s.symbols(id).info)
+          case _: Resolution.Field         => true
+          case _                           => false
+        }
+      case _ => true
+    }
+
   /** The body `body` of `fn` `id` establishes the refinements of its result on each value it returns, or that value is
     * `E107`.
     */
@@ -550,7 +560,7 @@ object Ranges:
 
   /** Each value of type `ret` that `body` returns has the refinements of `met`. */
   private[typer] def returning(s: TyperState, met: Met, ret: Type, body: Tree)(using ctx: Context): TyperState =
-    tails(body).filterNot(s.typeOf(_).contains(Type.NeverType)).foldLeft(s)((si, e) =>
+    returns(s, body).foldLeft(s)((si, e) =>
       establish(si, met, ret, e, e.span)(using si.contextOf(e).getOrElse(ctx))
     )
 
@@ -682,8 +692,10 @@ object Ranges:
       s"$name is used as a value, and a refinement is established only at a call by name"
     unproved(s, span, msg)
 
-  /** What round `s` learnt: the summary of each builder a body calls, the calls, and the effect summary tables. */
-  def facts(s: TyperState): BuilderFacts =
+  /** What round `s` of the code `tree` learnt: the summary of each builder a body calls, the calls, the effect summary
+    * tables and the rest of [[BuilderFacts]].
+    */
+  def facts(s: TyperState, tree: Tree): BuilderFacts =
     val summaries = s.calls.map(_._2).flatMap(id => s.types.boundOf(id).flatMap(summaryOf(s, id, _)).map(id -> _))
     BuilderFacts(
       summaries.toMap,
@@ -691,7 +703,7 @@ object Ranges:
       s.tables,
       s.steady,
       s.ownSizes,
-      unfoldBounds = s.unfoldBounds,
+      unfoldBounds = UnfoldBounds(s, tree).found,
       locals = LocalCalls.found(s)
     )
 
@@ -753,10 +765,15 @@ object Ranges:
     case _ if ctx.erased                                                => s
     case _ => Effects.perform(s, EffectRow(effect(s, "Rounding").toList), t.span)
 
+  /** [[exact]] of a typed call `t` of the member that `origin` names, if it names one. */
+  def exactly(typed: (TyperState, Type), t: Tree, on: Type, origin: Resolution): (TyperState, Type) = origin match
+    case Resolution.CapMember(_, m) => (exact(typed._1, t, on, typed._1.symbols(m)), typed._2)
+    case _                          => typed
+
   /** `s` without the `Rounding` of `t`, a call of a prelude member on the primitive type `on` whose result every such
     * value has: all of an integer type's, and a conversion to a float type whose significand holds each value.
     */
-  def exact(s: TyperState, t: Tree, on: Type, member: Denotation): TyperState = s.unifier.resolve(on) match
+  private def exact(s: TyperState, t: Tree, on: Type, member: Denotation): TyperState = s.unifier.resolve(on) match
     case Type.PrimType(n) =>
       val bits = if member.name == "toF32" then 24 else 53
       val held = s.symbols.preludeName(member.owner) match
@@ -853,7 +870,7 @@ object Ranges:
   /** The range goals of `t` at type `vt` in `g`: the one of `Overflow` and the one of `DivideByZero`. */
   private def goals(g: RangeGoal, t: Tree, vt: VarType)(using ctx: Context): (Option[Formula], Option[Formula]) =
     import Trees.BinOperator.*
-    def inRange(v: Term) = g.inRange(v, vt)
+    def inRange(v: Term) = Conditions.inRange(v, vt)
     t match
       case Trees.BinOp(op, a, b, _) =>
         val (x, y) = (g.term(a, ctx.local), g.term(b, ctx.local))

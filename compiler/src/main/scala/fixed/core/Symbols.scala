@@ -123,6 +123,10 @@ final case class SymbolTable(
   /** The type variables `owner` declared (`of` parameters, signature variables), in order. */
   def typeParamsOf(owner: SymbolId): List[SymbolId] = typeParams.getOrElse(owner.toInt, Nil)
 
+  /** The type variables that `t` names, each as often as it does. */
+  def typeParamsIn(t: Type): List[SymbolId] =
+    t.folded { case TypeF.TypeRefF(q, Nil) if apply(q).kind == SymKind.TypeParam => List(q) }
+
   /** The parameters of `id` in the order of its arguments in a type: a data type's value parameters, then its type
     * parameters, so that the last argument is an element type (`spec/type_system.md` §7.3); any other's type parameters.
     */

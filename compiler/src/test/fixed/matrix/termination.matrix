@@ -85,10 +85,62 @@ rec fn sum(t: R) -> u64 =
 
 ## row filling an array
 @code
-fn fill(a: Array of u64, i: u64) -> Array of u64 = if i < a.size(): fill(a.set(i, i), i + 1) else: a
+rec fn fill(a: Array of u64, i: u64) -> Array of u64 = if i < a.size(): fill(a.set(i, i), i + 1) else: a
 @call fill(Updating.tabulate(4, (_i) -> 0), 0).size()
 @more
-=> T027 (gap 13) | T027 (gap 13)
+=> yes | yes
+
+## row a count in a record
+@code
+data St:
+    St(k: u64, v: u64)
+
+rec fn go(s: St) -> u64 = if s.k == 0: s.v else: go(St.St(s.k - 1, s.v))
+@call go(St.St(3, 5))
+@more
+=> yes | yes
+
+## row a list that gets shorter
+@code
+rec fn go(xs: List of u64) -> u64 =
+    match xs:
+        List.Nil => 0
+        List.Cons(h, t) => h.wrappingAdd(go(t.filter((x) -> x > h)))
+@call go([3, 1, 4])
+@more
+=> yes | yes
+
+## row a list that may stay as long
+@code
+rec fn go(xs: List of u64) -> u64 =
+    match xs:
+        List.Nil => 0
+        List.Cons(h, t) => if h == 0: go(t) else: go(List.Cons(h.wrappingAdd(1), t))
+@call go([3, 1, 4])
+@more
+=> T027 | T027
+
+## row a counter of a generic function
+@code
+rec fn up(i: N is Integral + Ord, n: N) -> N with Overflow + Rounding = if i < n: up(i + 1, n) else: i
+@call up(0, 5)
+@more  + Overflow + Rounding
+=> yes | yes
+
+## row an unfold between two ends
+@code
+data At:
+    At(lo: u64, hi: u64)
+
+fn made(n: u64) -> List of u64 =
+    List.unfold(At.At(0, n), (at, build) ->
+        if at.lo < at.hi:
+            let mid = at.lo + (at.hi - at.lo) / 2
+            if mid > 2: List.Cons(mid, build(At.At(at.lo, mid))) else: List.Cons(mid, build(At.At(mid + 1, at.hi)))
+        else: List.Nil)
+@call made(3).fold(0, (s, x) -> s.wrappingAdd(x))
+@more
+=> yes | yes
 
 ## row an unfold of a record taken apart
 @code

@@ -7,11 +7,11 @@ import fixed.backend.Atom.Var
 /** Post-fusion promotion of handler evidence from `fx_ev_put` / `fx_ev_get` to direct parameters
   * (`spec/compilation_model.md` Rule CM5.5, `spec/effects.md` Rule E7.8). Lowering brackets an effect-polymorphic call
   * with `fx_ev_enter` .. `fx_ev_leave` and pushes the handler clauses onto the current handlers; a lambda inlined by
-  * [[Fusion]] then looks each clause up with `fx_ev_get` on every step. When the fused loop has only one call site
-  * and neither it nor anything it reaches reads any other handler or calls an unknown closure or table, the loop takes
-  * the clauses as parameters instead: the bracket disappears, and the caller passes the clauses directly. The
-  * rewrite matches runtime calls by name and keeps each clause variable's Core type, so it is independent of the
-  * representation of evidence handles.
+  * [[Fusion]] or [[CodataFusion]] then looks each clause up with `fx_ev_get` on every step. When the fused loop has
+  * only one call site and neither it nor anything it reaches reads any other handler or calls an unknown closure or
+  * table, the loop takes the clauses as parameters instead: the bracket disappears, and the caller passes the clauses
+  * directly. The rewrite matches runtime calls by name and keeps each clause variable's Core type, so it is
+  * independent of the representation of evidence handles.
   */
 private[backend] object DirectEvidence:
 
@@ -37,10 +37,13 @@ private[backend] object DirectEvidence:
     case Rhs.Call("fx_ev_enter", List(Atom.Var(n, _)), _) => Some(n)
     case _                                                => None
 
+  /** Whether `f` is a loop that fusion made, of a list ([[Fusion]]) or of codata ([[CodataFusion]]). */
+  private def loop(f: String): Boolean = f.startsWith("fused.") || CodataFusion.copied(f)
+
   private object GetPair:
     def unapply(rhs: Rhs): Option[(BigInt, BigInt)] = rhs match
-      case Rhs.Call("fx_ev_get", List(Atom.IntC(effect, _), Atom.IntC(op, _)), _) => Some(effect -> op)
-      case _                                                                      => None
+      case Rhs.Call("fx_ev_get", Atom.IntC(effect, _) :: Atom.IntC(op, _) :: _, _) => Some(effect -> op)
+      case _                                                                       => None
 
   /** Promote every bracket that satisfies the soundness conditions, one at a time until none is left. */
   def promote(fns: mutable.Map[String, Fn], yieldClosures: mutable.Set[String] = mutable.HashSet.empty): Unit =
@@ -175,7 +178,7 @@ private[backend] object DirectEvidence:
           target.map { case (tv, tn, ta, trt) =>
             Plan(caller, tn, tv, ta, trt, pushes, kept.reverse, b, dropped :+ (x.name -> 0))
           }
-        case Expr.Let(x, Rhs.Call(f, args, rt), b) if f.startsWith("fused.") =>
+        case Expr.Let(x, Rhs.Call(f, args, rt), b) if loop(f) =>
           if target.isDefined then None
           else go(b, (x, Rhs.Call(f, args, rt)) :: kept, Some((x, f, args, rt)), dropped)
         case Expr.Let(x, rhs, b) if plain(rhs) =>
@@ -188,8 +191,10 @@ private[backend] object DirectEvidence:
       fns: mutable.Map[String, Fn],
       yieldClosures: mutable.Set[String]
   ): Option[Expr] =
-    val group = Set(plan.target, s"${plan.target}.up", s"${plan.target}.end").filter(fns.contains)
-    if !plan.target.startsWith("fused.") || !fns.contains(plan.target) then None
+    val group =
+      if CodataFusion.copied(plan.target) then Core.reach(Set(plan.target), fns).filter(CodataFusion.copied)
+      else Set(plan.target, s"${plan.target}.up", s"${plan.target}.end").filter(fns.contains)
+    if !loop(plan.target) || !fns.contains(plan.target) then None
     else if plan.pushes.map(p => (p.effect, p.op)).distinct.size != plan.pushes.size then None
     else if plan.targetRuntime then None
     else
@@ -209,7 +214,8 @@ private[backend] object DirectEvidence:
               case Rhs.Catch(f, _) if group(f)   => List(f)
               case _                             => Nil
           yield n -> g
-        val callOk = externalCalls == List(plan.caller -> plan.target)
+        val callOk = externalCalls == List(plan.caller -> plan.target) &&
+          !fns.values.exists(Core.closures(_).exists(group))
         val externalOk =
           val reachable = Core.reach(group, fns) -- group
           reachable.forall(f => fns.get(f).forall(fn => cleanExternal(fn.body)))

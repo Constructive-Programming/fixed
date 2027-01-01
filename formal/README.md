@@ -65,6 +65,20 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
 - `Concurrent.lean`: `par` and `race` (`spec/effects.md` Rule E4.7). `quiet_unique`: a program without
   `race` has one result. `race_differs`: with it there may be two. `leftFirst_ends`: a handler that runs
   the left side only gives a result the program may have.
+- `LocalClause.lean`: a handler with clauses that resume, built with no saved continuation
+  (`backend/LocalClauses.scala`), over the machine of `Continuation.lean`. `local_clause_equiv`: where each operation is
+  followed by the rest of the subject as a function, the `handle` and a copy of its subject that runs the clause at the
+  operation, with a call of the rest for each `resume`, reach the same outcomes on every stack. This holds for any number
+  of resumptions, also none, for a failure that the `handle` catches in one of them, and for a clause that fails after
+  some. `uninstalled`: the copy finds the handlers of other effects that the subject found, though it installs none;
+  `uninstalled_needs_no_border`: not at a border of `Handlers.lean`. Runs without an end are not covered.
+- `Spines.lean`: a `fold` of cells that the same function has made, without the cells (`backend/Spines.scala`,
+  `spec/compilation_model.md` Rule CM5.5). `read_eval`: for a Core of cells, branches, calls, and operations that may fail
+  and act on a world, running code while some of its cells are in sight leaves the same operations in the same order, with
+  the same value or failure, for any functions and number of steps. `fold_unfolds`: of the two loops of a derived `fold`
+  and any list in sight, that leaves the callbacks alone; `fold_correct`: with the result of the recursive definition.
+  `part_refused`: a list whose end is not in sight is left whole. Scope: the model, without reference counts, the limit on
+  size, or the Scala pass.
 - `Continuation.lean`: multi-prompt delimited continuations with mixed per-operation contracts
   (`spec/effects.md` Rules E3.5, E6.4, E7.4; `spec/quantities.md` Rule Q5.11). `bubble_equiv`:
   direct delimited semantics and yield-bubbling agree on every expression and observation.
@@ -75,6 +89,10 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
   `mixed_ops_equiv`: on one prompt, linear, multishot and abortive operations dispatch by contract; the
   linear operation runs in place, the multishot one bubbles and resumes twice, the abortive one aborts
   without frames, and the optimized mixed machine agrees with the uniform direct and yield semantics.
+- `Handlers.lean`: which handlers resumed code finds (`spec/effects.md` Rules E7.4 and E7.8), with the register of the current
+  handlers that compiled code reads. `finds_nearest`: whatever a program did, with any number of continuations resumed anywhere, a
+  lookup finds the nearest handler on the stack where it runs, if a handler whose clause may resume elsewhere is a border.
+  `whole_is_wrong`: with a register that is saved whole and restored it does not.
 - `Facts.lean`: checks that the prover removes (`spec/effects.md` Rule E3.6.d), in order and in lanes. `remove_ok`: under a true
   premise the check changes nothing. `after_ok`: what follows a call may rely on what holds where the call returns. `lanes_same`: a
   lane may rely on what holds before the fork. `lanes_wrong`: on what its neighbour gives, it may not, even if it uses no value of it.
@@ -108,12 +126,19 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
   `spec/compilation_model.md` §5.5). Over a first-order call-by-value ANF model with deterministic pure/trapping
   operations and fueled evaluation (modelling divergence): `splice_equiv` and `split_equiv` prove ANF splicing
   and continuation splitting across `if` preserve exact outcomes; `inline_call_equiv` proves once-only ANF
-  self-inlining preserves values, traps, and divergence; `share_dominating_equiv` proves replacing a later
+  self-inlining preserves values, traps, and divergence; `helper_equiv` proves the same of another function's body in
+  place of its call (`backend/Rebuilds.scala`), and `helper_needs_its_body` why that function may not call itself; `share_dominating_equiv` proves replacing a later
   self-call with the result of a dominating pure deterministic call on the same argument preserves values, traps,
   and divergence for duplicable values; `affine_add_assoc`, `affine_add_sub_cancel`, and `affine_fib_overlap`
   verify modular `BitVec w` affine identities; `saturating_not_affine`, `effectful_share_differs`,
   `linear_resource_share_differs`, and `trap_reorder_differs` exhibit why saturating arithmetic, observable
   effects, linear/affine resources, and trap reordering are excluded. Scope: proves soundness of the modeled
+- `FirstStep.lean`: the first round of a loop as a function of its own (`backend/FirstStep.scala`,
+  `spec/compilation_model.md` §5.5). `peel_equiv`: if every state a round makes has a property on which the later step does
+  what the step did, the split loop has the loop's result, failure or lack of an end. `add_range`, `sub_range`,
+  `mul_range`, `div_range` and `rem_range`: the ranges of the pass hold. `checksum_peel` and `checksum_boundary` are
+  the loop of `bench/runtime/nat_loop` and the greatest start that does not fail. `unproved_start_differs`: the first
+  round needs its checks. Scope: the model of the change, not the Scala pass or LLVM.
 - `BitOps.lean`: fixed-width bit manipulation over `BitVec w` (`spec/stdlib.md` Rule S4.9.m,
   `docs/plans/bit-manipulation.md`). Proves poison-free safe-count shift lowering agrees with total `u64`
   shifts (`safeZeroDist_lt`, `safeClampDist_lt`, `safeDist_trunc_exact`, `safeShl_eq_total`,
@@ -130,7 +155,9 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
   ANF rewrites under explicit purity, determinism, and duplicability assumptions, not a verified translation
   from the Scala pass or LLVM code generation.
 - `Measure.lean`: the measures of `spec/type_system.md` Rule 7.4.h. `remove`: a measure that rises at no call takes away the calls at which it
-  falls, and if the others end, all do. `fill_ends`, `kids_end`: two recursions the compiler refuses that do end.
+  falls, and if the others end, all do. `fill_ends`, `kids_end`: filling an array and
+  a walk over children in a list end. `fold_list`, `fold_tree`: what a `fold` builds weighs no more than what it folds, if no step gives
+  more than its variant weighs; `quick_ends`: so a quicksort ends.
 - `Packages.lean`: `export_needs_witness`, `at_instance` and `all_released`: what an interface must carry about witnesses and releases.
 - `Layout.lean`: how many words a value takes (`spec/compilation_model.md` Rules CM3.8 and CM3.9). `size_small`:
   every type has a size, of one to eight words, given those of its parameters. `size_subst`: code compiled once for all

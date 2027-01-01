@@ -27,7 +27,9 @@ capturing and multi-shot clauses lower through yield-bubbling
 continuation frames in Perceus cells (or a local LIFO `fx_kframe` area
 for local, non-escaping capturing handlers), with per-site monomorphic
 `fx.resume.<site>` dispatchers in whole-program code and link-tagged
-closures (`ClosureLink`) in packages. A lane may install and handle its
+closures (`ClosureLink`) in packages. Resumed code finds the handlers
+around `resume`, not those of the time when it was suspended
+([Resume under another handler](#resume-under-another-handler)). A lane may install and handle its
 own local capturing or multi-shot handlers inside `tabulate` and `par`;
 only an unhandled resuming effect that escapes a lane is `E113`.
 
@@ -282,6 +284,45 @@ the exception: a `Resource of E` or `AffineResource` cannot stay live
 across a multishot operation, so release or move it first (`E072`); a
 borrowed resource may be read by every shot, and capturing a borrow in
 an escaping continuation is `E085` (`spec/quantities.md` Rule Q7.6.d).
+
+### Resume under another handler
+
+`resume(v)` runs the rest of the handled code where `resume` stands. So
+its operations go to the nearest handler around that `resume`, as those
+of any other call do:
+
+```fixed
+use std.io.Console
+
+multishot effect Pick:
+    fn pick() -> String
+
+effect Ask:
+    fn ask() -> String
+
+fn work() -> String with Pick + Ask = Pick.pick().concat(Ask.ask())
+
+// The clause runs the rest of `work` twice, once under a handler of its own.
+fn both() -> String with Ask =
+    handle work():
+        Pick.pick() =>
+            let second = handle resume(" 2"):
+                Ask.ask() => resume("inner")
+            resume("1").concat(second)
+
+fn main() -> () with Console =
+    let text = handle both():
+        Ask.ask() => resume("outer")
+    Console.printLine(text)
+```
+
+It prints `1outer 2inner`: the `Ask` of the second shot goes to the
+handler around `resume(" 2")`, and `main` does not see it.
+
+`resume` performs what its `handle` performs ([`effects.md`](../effects.md)
+Rule E6.4.a). A function with a `resume` in it has these effects in its
+type: `() -> resume("1")` in the clause above is a `() -> String with
+Ask`, and a field of type `() -> String` does not take it (`E080`).
 
 Swapping a handler keeps the program: the same `work` can run under a
 handler that prints, one that collects the lines, or one that drops

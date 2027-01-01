@@ -739,6 +739,35 @@ class PropsLockSuite extends fixed.SlowTests:
     assertEquals(otherCalls, 0)
     assert(otherAgain.props.forall(_.recorded))
 
+  test("Rule E3.6.e: a unit typed again in another form asks the prover for no goal twice, and tells of them the same"):
+    val between = "fn between(min: N is Ord, max: N) -> cap of N =\n    prop inRange: min <= Self && Self <= max\n" +
+      "fn small(n: u64 is between(0, 1000)) -> u64 = n * 3\n"
+    val falling = "data Range:\n    Range(lo: u64, hi: u64)\n    prop falls: self.lo >= self.hi\n"
+
+    /** A `para` whose rest is counted only where it is needed: its form is known once the types are. */
+    val again = "fn count(xs: List of u64) -> u64 with Overflow =\n" +
+      "    xs.para((h, rest, acc) -> acc() + rest.fold(0, (c, y) -> if y < h: c + 1 else: c), () -> 0)\n"
+    val wrong = "fn far(m: u64, k: u64) -> u64 = if k < m: small(m) else: small(k % 9)\n" +
+      "fn turned(a: u64, b: u64) -> Range = if a < b: Range.Range(a, b) else: Range.Range(a, b)\nfn main() -> () = ()\n"
+    def compiled(code: String): (List[(String, String)], List[Obligation]) =
+      val asked = java.util.concurrent.ConcurrentLinkedQueue[Obligation]()
+      val unit = Compiler.compile(CompilationUnit(
+        SourceFile.fromString("<unit>", code),
+        prover = (ob, steps) =>
+          val _ = asked.add(ob)
+          Prover.prove(ob, steps)
+      ))
+      (
+        unit.diagnostics.filter(_.isError).map(d => d.code.toString -> s"${d.message} ${d.suggestion}"),
+        asked.asScala.toList
+      )
+    val (once, _) = compiled(between + falling + wrong)
+    val (twice, asked) = compiled(between + falling + wrong + again)
+    assertEquals(twice, once)
+    assertEquals(once.map(_._1), List("E107", "E111"))
+    assert(once.forall(_._2.contains("counterexample")), once.toString)
+    assertEquals(asked.diff(asked.distinct), Nil)
+
   test("malformed records are never reused and the next write repairs the file"):
     val d = dir("malformed")
     val file = d.resolve("a.fixed")

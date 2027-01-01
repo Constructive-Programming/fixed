@@ -114,8 +114,7 @@ object OwnSizes:
     g.sizeHere(body).zip(g.here(Trees.Ident(n, body.span))).exists((a, b) => g.shows(Formula.Cmp(CmpOp.Eq, a, b)))
 
   /** `x` is a position below the size or side `n`. */
-  private def within(x: Term, n: Term): Formula =
-    Formula.And(Formula.Cmp(CmpOp.Ge, x, RangeGoal.zeroC), Formula.Cmp(CmpOp.Lt, x, n))
+  private def within(x: Term, n: Term): Formula = Conditions.placed(n, x).reduce(Formula.And(_, _))
 
   /** That each of `is` is a position of `a` below the measure it goes with, at `g`'s site. */
   private def positions(g: RangeGoal, a: Tree, is: List[Tree], measures: List[String]): Option[Formula] =
@@ -138,7 +137,7 @@ object OwnSizes:
   private def ends(s: TyperState, g: RangeGoal, e: Tree, f: Trees.FnLike): Boolean =
     optional(e).contains("none") || {
       read(s, e, "Updating").foreach((a, j) =>
-        g.sizeHere(a).zip(g.here(j)).foreach((n, x) => g.hyps ++= g.placed(n, x))
+        g.sizeHere(a).zip(g.here(j)).foreach((n, x) => g.hyps ++= Conditions.placed(n, x))
       )
       valid(g, f, List(Ranges.sizeOf)).exists(g.shows)
     }

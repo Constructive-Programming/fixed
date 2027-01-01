@@ -4,6 +4,7 @@ import Fixed.Indexed
 import Fixed.Quantity
 import Fixed.Parallel
 import Fixed.Continuation
+import Fixed.Handlers
 import Fixed.Concurrent
 import Fixed.Derived
 import Fixed.Derivation
@@ -12,6 +13,7 @@ import Fixed.Facts
 import Fixed.Divergence
 import Fixed.Reduce
 import Fixed.RecursiveInline
+import Fixed.FirstStep
 import Fixed.BitOps
 import Fixed.Measure
 import Fixed.Packages
@@ -35,6 +37,8 @@ import Fixed.Memory.Runtime.Framed
 import Fixed.Memory.Runtime.Spare
 import Fixed.Memory.Runtime.Results
 import Fixed.Layout
+import Fixed.LocalClause
+import Fixed.Spines
 import Fixed.Address
 import Fixed.Memory.Runtime.Flat
 import Fixed.Memory.Runtime.Continuation

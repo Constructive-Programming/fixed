@@ -46,6 +46,7 @@ If you start from a task rather than a feature:
 | traverse a recursive structure | [Fold it](recursion-schemes.md#fold-catamorphism) |
 | build a structure from a seed | [Unfold it](recursion-schemes.md#unfold-anamorphism) |
 | rebuild one path of a tree, keep the rest | [Use a paramorphism](recursion-schemes.md#para-paramorphism) |
+| work with a stream that may have no end | [Make it `codata`](recursion-schemes.md#streams-codata) |
 | put values in a text | [Text and interpolation](text.md) |
 | parse or pretty-print a nested format | [Working with JSON](working-with-json.md) |
 | make an illegal state unrepresentable | [Track state in the type](phantom-types.md#state-machines-in-the-type) |

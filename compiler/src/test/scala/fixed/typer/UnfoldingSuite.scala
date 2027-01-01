@@ -47,12 +47,17 @@ class UnfoldingSuite extends FunSuite:
       of("u8", "if 9 >= k: build(2 * k + 1) else: []")
     )
     ending.foreach(accepted)
-    val endless = List(
-      of("u32", "if k < 0: [] else: build(k / 2)"),
-      of("u32", "if k >= 0: build(0) else: []"),
+
+    /** Each ends by the `Overflow` of its row, so it has no `Diverge`. */
+    val aborting = List(
       of("u8", "if k <= 255: build(k + 1) else: []"),
       of("u32", "if k <= 2: build(k - 1) else: []"),
       of("u32", "if n < k: [] else: build(k + 1)")
+    )
+    aborting.foreach(accepted)
+    val endless = List(
+      of("u32", "if k < 0: [] else: build(k / 2)"),
+      of("u32", "if k >= 0: build(0) else: []")
     )
     endless.foreach(p => assertEquals(errors(p).map(_._1), List(DiagCode.E080), p))
 
@@ -65,9 +70,11 @@ class UnfoldingSuite extends FunSuite:
          |""".stripMargin
     accepted(of("u32", "if y == 0: [] else: List.Cons(y, build((y, x % y)))"))
     accepted(of("u64", "if y > 0: (if x > 9: build((y, x % y)) else: build((x, y / 2))) else: []"))
+
+    /** Each ends by the `DivideByZero` of its row. */
+    accepted(of("u32", "List.Cons(y, build((y, x % y)))"))
+    accepted(of("u32", "if x == 0: [] else: build((y, x % y))"))
     val endless = List(
-      of("u32", "List.Cons(y, build((y, x % y)))"),
-      of("u32", "if x == 0: [] else: build((y, x % y))"),
       of("u32", "if y == 0: [] else: build((x, y % x))"),
       of("u32", "if y == 0: [] else: build((y, x % 7))"),
       of("u32", "if y == 0: [] else: build((y, (x % y) + 1))"),
@@ -146,7 +153,7 @@ class UnfoldingSuite extends FunSuite:
     ))
     refused(counted("At.At(at.k, at.v)"))
     refused(counted("At.At(at.k + 1, at.v)"))
-    refused(counted("At.At(at.k - 1, at.v)", "at.v == 0"))
+    refused(counted("At.At(at.k.wrappingSub(1), at.v)", "at.v == 0"))
     refused(counted("At.At(at.v - 1, at.k)"))
     refused(counted("at"))
     refused(unfold(
