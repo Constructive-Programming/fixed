@@ -23,7 +23,8 @@ private[packages] object EarlyCodec:
         e.marks.get(m).filter(_.nonEmpty).map(names => m.toString -> strArr(names.toList.sorted))
       )),
       "failures" -> Value.Obj(e.failures.toList.sorted.map((id, key) => id.toString -> Value.Str(key))),
-      "arithmetic" -> Value.Bool(e.arithmetic)
+      "arithmetic" -> Value.Bool(e.arithmetic),
+      "laws" -> Value.Obj(e.laws.toList.sorted.map((f, z) => f -> Value.Str(z)))
     )
 
   def decode(pkg: String, v: Value): Option[Early] =
@@ -41,7 +42,8 @@ private[packages] object EarlyCodec:
       failures <- mapField(fs, "failures") { case Value.Str(key) => Some(key); case _ => None }
       ids <- traverse(failures.toList)((id, key) => scala.util.Try(BigInt(id)).toOption.map(_ -> key))
       arithmetic <- bool(fs, "arithmetic")
-    yield Early(pkg, fns, names, marks.toMap, ids.toMap, arithmetic)
+      laws <- mapField(fs, "laws")(text)
+    yield Early(pkg, fns, names, marks.toMap, ids.toMap, arithmetic, laws)
 
   /** The names of types, each written once, and the type of each variable by its number among them. */
   private def encodeNames(names: Shape.Names): Value =

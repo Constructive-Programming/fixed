@@ -494,7 +494,7 @@ object Backend:
         lower.exportedNeeds,
         flat,
         unit.items.collect { case s: SatisfiesDecl => s.capRef.span }.toSet,
-        (for case ((t, "combine"), f) <- lower.monoids.toList; z <- lower.monoids.get((t, "zero")) yield f -> z).toMap,
+        lower.laws,
         infer = Demands.analyse(lower, _, render)._2
       )
 

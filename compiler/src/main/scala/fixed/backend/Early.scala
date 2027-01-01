@@ -8,7 +8,7 @@ import fixed.qtt.Ownership
   * (`spec/compilation_model.md` Rules CM7.3, CM8.7), so that codata fuses across packages. It has `fns` that a link can
   * compile without their types, and of these what the passes ask of types, by name (`types`), and the facts of variables
   * and functions that lowering keeps ([[Early.Mark]]). `failures`: the identity of each failure that the code names;
-  * `arithmetic`: whether it handles a failed check.
+  * `arithmetic`: whether it handles a failed check; `laws`: the identity of each associative operation ([[Reductions]]).
   */
 final case class Early(
     pkg: String,
@@ -16,7 +16,8 @@ final case class Early(
     types: Shape.Names,
     marks: Map[Early.Mark, Set[String]],
     failures: Map[BigInt, String],
-    arithmetic: Boolean
+    arithmetic: Boolean,
+    laws: Map[String, String]
 )
 
 object Early:
@@ -63,7 +64,8 @@ object Early:
       types,
       kept(lower).map((m, s) => m -> s.toSet.intersect(names)).toMap,
       lower.failureKeys.toMap,
-      lower.arithHandled.nonEmpty
+      lower.arithHandled.nonEmpty,
+      lower.laws.filter((f, z) => names(f) && names(z))
     )
   }
 
@@ -141,6 +143,8 @@ object Early:
       lower.mandatoryDerived ++= lower.derivedMembers.filterNot(open)
       lower.types ++= (types.of.filterNot(_._1.startsWith("w.of.")) ++ to.types).view.mapValues(Type.PrimType(_))
       lower.failureKeys ++= failures
+      for n <- named; (f, z) <- n.part.laws; t = Type.PrimType(n.fn(f)) do
+        lower.monoids ++= List((t, "combine") -> n.fn(f), (t, "zero") -> n.fn(z))
       if parts.exists(_.arithmetic) then lower.arithHandled += "Overflow"
       Right((to.fns, lower))
 

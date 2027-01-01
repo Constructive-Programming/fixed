@@ -164,6 +164,10 @@ final class Lower(
   /** The code of `zero` and `combine` of each type lowered whose `combine` lanes may regroup ([[Reductions]]). */
   val monoids: mutable.Map[(Type, String), String] = mutable.HashMap.empty
 
+  /** The `zero` of each `combine` of [[monoids]]. */
+  def laws: Map[String, String] =
+    (for case ((t, "combine"), f) <- monoids.toList; z <- monoids.get((t, "zero")) yield f -> z).toMap
+
   /** The name in the source of each nested function's code, `fip` or not, for messages. */
   val nestedNames: mutable.Map[String, String] = mutable.HashMap.empty
 

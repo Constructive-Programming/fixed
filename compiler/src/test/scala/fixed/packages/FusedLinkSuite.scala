@@ -93,7 +93,8 @@ pub fn rebuilt(x: A, y: B, f: A -> A, g: A -> u64) -> u64 =
 
   private val uses = "use lib.{Flow, altered, count, each, find, first, gather, listed}\n"
   private val plus = "(acc, x) -> acc.wrappingAdd(x)"
-  private def prints(e: String): String = s"\nfn main() -> () with Console + Diverge = Console.printLine($e)\n"
+  private def prints(e: String, row: String = "Console + Diverge"): String =
+    s"\nfn main() -> () with $row = Console.printLine($e)\n"
 
   private val sums = s"gather(first(each(count(1), (x) -> x.wrappingMul(3)), 100), 0, $plus).show()"
 
@@ -306,6 +307,49 @@ fn main() -> () with Console + Diverge =
     Console.printLine(ys.fold(0, (acc, x) -> acc.wrappingAdd(x)).show())
 """
   )
+
+  dir.test("Rule CM8.7: a type of which a link sees one variant built is not taken for a type with no other"): at =>
+    val wide = """
+pub data Wide of A:
+    Large(a: A, b: A, next: Wide of A)
+    Small(n: A, next: Wide of A)
+    End
+
+fn weigh(w: Wide of A, f: A -> u64) -> u64 =
+    match w:
+        Wide.Large(a, b, _) => f(a).wrappingAdd(f(b))
+        Wide.Small(n, _) => f(n)
+        Wide.End => 0
+
+pub fn weight(x: A, f: A -> u64) -> u64 =
+    weigh(Wide.Large(Box.Box(x, 1), Box.Box(x, 2), Wide.End), (b) -> f(b.item).wrappingAdd(b.n))
+"""
+    val app = "use lib.{weight}\n\ndata Mine: Mine(s: String, k: u64)\n" +
+      prints("weight(Mine.Mine(1.show(), 4), (m) -> m.k).show()")
+    both(at, app, lib + holders + wide)
+    assertEquals(ran(at, List("app", "lib"))._1, "11\n")
+    val parts = List("app", "lib").flatMap(body(at, _).fuse).map(_.early)
+    val shape = OpenTypes.shape(parts, "lib::Wide of lib::Box of app::Mine").getOrElse(fail("no such type"))
+    assertEquals((shape.cells, shape.slots), (Nil, Nil))
+
+  dir.test("Rules CM8.7, Q5.13.a: the loops of a library that combine by a proved law are cut as in one unit"): at =>
+    val sum = """
+fn upto(n: u64) -> List of u64 =
+    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
+
+rec fn spin(k: u64, x: u64) -> u64 = if k == 0: x else: spin(k - 1, x.wrappingMul(31).wrappingAdd(k))
+
+pub data Sum: Sum(n: u64)
+Sum satisfies Monoid:
+    Self.fn zero = Sum.Sum(0)
+    fn combine(other: Self) = Sum.Sum(self.n.wrappingAdd(other.n))
+
+pub fn total(n: u64) -> u64 with Arithmetic = upto(n).foldMap((i) -> Sum.Sum(spin(9, i) % 1000)).n
+"""
+    both(at, "use lib.{total}\n" + prints("total(1000).show()", "Console + Arithmetic"), lib + sum)
+    val ir = PackageCompiler.relinked(List("app", "lib").map(at.resolve), internal = true).toOption.flatten.get
+    assert(ir.contains("#runs"))
+    assertEquals(ran(at, List("app", "lib"))._1, "499500\n")
 
   fuses(
     "numbers with a rounding, in a stream and its sum",

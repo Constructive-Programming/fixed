@@ -214,7 +214,7 @@ object PackageCodec:
       _ <-
         if fmt == expectedFormat then Right(()) else Left(bad(s"unexpected format `$fmt` (expected `$expectedFormat`)"))
       ver <- num(fs, "version").toRight(bad("missing `version`"))
-      _ <- if ver >= FormatVersion && ver <= latest then Right(())
+      _ <- if ver == FormatVersion || ver == latest then Right(())
       else Left(PackageError.UnsupportedVersion(file, fmt, ver))
     yield fs
 

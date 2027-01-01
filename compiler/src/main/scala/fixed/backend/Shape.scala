@@ -20,16 +20,21 @@ final case class Shape(
     copy(slots = slots.map(_.map(name)), words = words.map(_.map(name)), fields = fields.map(_.map(name)))
 
   /** With the slots of the cells of its variants whose fields, by number, are of `cells`, or with the words of `flat`, where
-    * `words` are those of a type of that many.
+    * `words` are those of a type of that many. The slots are known only if those of every variant are: a type of which the
+    * second variant has no size is one without a second variant ([[Demands]]).
     */
   private[backend] def laid(cells: Map[Int, List[CType]], flat: Option[CType.Flat])(
       words: (String, Int) => List[Option[String]]
   ): Shape =
-    val slots = cells.view.filterKeys(fields.isDefinedAt).map { (tag, ts) =>
-      tag -> fields(tag).zip(ts.map(Layout.within(_, Layout.most(ts.size)).size)).zip(ts).flatMap { case ((n, k), t) =>
-        if t.words.sizeIs == k then words(n, k) else List(None)
-      }
-    }.toMap
+    val slots = fields.zipWithIndex.flatMap { (names, tag) =>
+      val types = if names.isEmpty then Some(Nil) else cells.get(tag)
+      types.map(ts =>
+        names.zip(ts.map(Layout.within(_, Layout.most(ts.size)).size)).zip(ts).flatMap { case ((n, k), t) =>
+          if t.words.sizeIs == k then words(n, k) else List(None)
+        }
+      )
+    }
+    val all = if slots.sizeIs == fields.size then slots else Nil
     val whole = flat.toList.flatMap(f =>
       f.form match
         case Form.Among(large, _) =>
@@ -37,10 +42,10 @@ final case class Shape(
         case _ => Nil
     )
     copy(
-      cells = if slots.isEmpty then Nil else fields.indices.map(slots.get(_).map(_.size)).toList,
-      slots = List.tabulate(slots.valuesIterator.map(_.size).maxOption.getOrElse(0))(i =>
-        slots.values.flatMap(_.lift(i).flatten).toList.distinct match
-          case List(one) => Some(one)
+      cells = all.map(s => Some(s.size)),
+      slots = List.tabulate(all.map(_.size).maxOption.getOrElse(0))(i =>
+        all.flatMap(_.lift(i)).distinct.match
+          case List(one) => one
           case _         => None
       ),
       words = if flat.exists(_.laid.sizeIs == whole.size) then whole else Nil

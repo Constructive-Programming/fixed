@@ -178,10 +178,10 @@ private[backend] object Instances:
           ))
           made(name) = to
           named(key) = name
-          if whole(f) then Core.callees(fn.body).filter(base.contains).foreach(instance(_, Nil))
-          else
-            made(name) = to.copy(body = at.withValue(copied)(body(fn.body, facts)))
-            Core.tableEntries(made(name).body).foreach(instance(_, Nil))
+          if !whole(f) then made(name) = to.copy(body = at.withValue(copied)(body(fn.body, facts)))
+          val asIs =
+            if whole(f) then Core.callees(fn.body).filter(base.contains) else Core.tableEntries(made(name).body)
+          at.withValue(Nil)(asIs.foreach(instance(_, Nil)))
           name
         }
       )
