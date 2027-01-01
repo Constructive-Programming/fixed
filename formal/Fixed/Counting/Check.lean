@@ -256,7 +256,7 @@ def State.unfilled (s : State) : List (Var × Option Nat) := s.open'.filter (s.u
 /-- `x` is one of the `params`, or in one, which the caller goes on using. -/
 def State.lent (s : State) (params : List Param) : Nat → Var → Bool
   | 0, _ => false
-  | n + 1, x => let r := s.root x; params.any (·.var = r) || (s.lenders r).any (s.lent params n)
+  | n + 1, x => let r := s.root x; params.any (·.var = r) || (s.lender.lookup r).any (s.lent params n)
 
 /-- The frame cells with one of the `holes` are given up, as a counted one would be dropped; but for holes in
     `params`. -/
@@ -350,11 +350,11 @@ def lasts (s : State) (a : Atom) (what : String) : M Unit := do
 /-- `y` may be taken without a test: on a frame too it is gone then, with what it is a part of, and with its parts if
     a callee takes it (`deep`), which may take them as well. -/
 def spend (s : State) (y : Var) (deep : Bool) : M State := do
-  let old := s.known y
-  if old.lasting then return s
-  if s.lent (g.self.params.filter (·.borrowed)) fuel y then throw s!"{shown names y}, which is lent, is reused without a test"
-  for i in old.from'.getD [] do unless g.sig.spent.contains i do demote (.spent g.self.name i)
+  if (s.known y).lasting then return s
   let gone := s.kin y deep
+  for (p, i) in g.self.params.zipIdx do if gone.contains p.var then
+    if p.borrowed then throw s!"{shown names y}, which is lent, is reused without a test"
+    unless g.sig.spent.contains i do demote (.spent g.self.name i)
   return { s with free := s.free.filter fun z => (s.known z).isStatic || !gone.contains z }
 
 /-- A cell `x` with fields `as`, in the memory of a cell of which `old` is known if that was taken without a test;

@@ -391,6 +391,11 @@ def reusedAlone (x y : String) := s!"L bt r fx_reuse_excl 0 0 0 1 {x} L bn k 0 0
 -- Also where the callee does not know whether its destination is a frame.
 #guard both 3 (s!"{down} fd f 1 bx 0 L bz i _ L bp k 2 1 bx R bp L bq k 2 1 bx R bq R bz fn main 0 L bc k 0 0 L bh k 0 1 bc " ++
   s!"L ba c f 1 bh X ba L bv k 1 1 bc L br d 1 f 1 bv {takenApart "br"}") = reusedSince "bv is read"
+-- Nor an argument that the callee put into a cell which another callee may reuse; one that is only lent is not put there.
+def wrapped (borrowed : Nat) := s!"{down} fn f 2 bx 0 by {borrowed} L bc k 0 0 L bt r fx_reuse_excl 0 0 0 1 bx L bz u bt 1 by " ++
+  s!"L br c down 2 bz bc R _ fn main 0 {value 1} L bw k 1 1 bc L ou c f 2 bw bv L bo g bv 0 R _"
+#guard both 3 (wrapped 0) = reusedSince "bv is read"
+#guard both 3 (wrapped 1) = some (["f: bz, which is lent, is reused without a test"], some "reads a cell reused since")
 -- Two fields of a cell are two cells: one may be taken, and the other read.
 #guard both 3 (s!"{down} fn f 1 bk 0 L bc k 0 0 L bx g bk 0 L by g bk 1 L be c down 2 bx bc L bz g by 0 R _ " ++
   s!"fn main 0 {two 1} L bh k 1 1 bc L bk k 1 2 bw bh L ou c f 1 bk R _") = some ([], none)
