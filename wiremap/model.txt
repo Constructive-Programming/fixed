@@ -59,7 +59,6 @@ service json on scala {
 }
 service linker on scala {
   call ast
-  call backend
   call core
   call diagnostics
   call packages

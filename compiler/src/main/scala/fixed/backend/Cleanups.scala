@@ -77,7 +77,8 @@ private[backend] trait Cleanups:
     * symbol ([[Generated.R]], an implicit one) counts as a declared one.
     */
   private lazy val requiresCleanup: Type => Boolean =
-    val (required, declared) = (Ownership.cleanupRequired(symbols), ownParams(symbols.prelude("List")).head)
+    val (required, declared) =
+      (Ownership.cleanupRequired(symbols, represent(_)), ownParams(symbols.prelude("List")).head)
     t =>
       val unnamed = typeParamsIn(t).collect { case p: Type.TypeVar => p -> declared }
       required(if unnamed.isEmpty then t else Members.replaced(t, unnamed.toMap))

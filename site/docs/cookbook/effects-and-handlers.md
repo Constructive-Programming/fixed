@@ -395,9 +395,21 @@ opens is released where the body ends, and the member's row must name
 the effects. A caller does not see which body runs, so the capability
 says what a member takes. A call `x.m(h)` lends `x` and `h`; declare the
 parameter `consume` in the capability to hand `h` over. A static member
-takes its arguments. A `fold` or a `map` gives each element to your
+takes its arguments. A default body that returns `self`, or a closure
+that reads it, works for types without a release only: a call on a
+handle is `E072`, also in a function that calls it on a `T is Late`.
+So does a default body that drops a value of its own type: one that it
+takes with `consume o: Self`, or makes with `Self.mk(7)`.
+The same holds of `xs.tail()` on a list of handles. Write the
+member in the handle's own `satisfies` block instead. A `fold` or a `map` gives each element to your
 function once, which then owns it, so the list itself is used up
 (Rule Q7.6.c).
+
+A value that only a bound names, such as `let a = Optional.some(h)` or
+a field `it: is Optional of A`, owns the handle as a `Maybe` would
+(Rule Q7.6.e). The capability needs a data type that satisfies it: a
+value of a capability without one does not release what it holds, so
+giving it a handle is `E085`.
 
 Package interfaces preserve these rules. If a library exports `discard`
 and a `Handle` whose release uses `Console + Log`, a caller must handle
