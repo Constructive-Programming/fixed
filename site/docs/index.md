@@ -122,7 +122,7 @@ fn main() -&gt; () with Console =
 
 <div class="fx-feature-grid">
   <div class="fx-feature-card">
-    <h3><a href="tour.html#update-in-place-without-mutation">Zero-GC memory at C speed</a></h3>
+    <h3><a href="tour.html#update-in-place-without-mutation">Pure FP, no loops, no gc, faster than C</a></h3>
     <p>Compiler-placed reference counts eliminate most allocations and update uniquely owned values in place. Files and handles close deterministically where their owner ends.</p>
   </div>
   <div class="fx-feature-card">
