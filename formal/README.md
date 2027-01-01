@@ -65,6 +65,20 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
 - `Concurrent.lean`: `par` and `race` (`spec/effects.md` Rule E4.7). `quiet_unique`: a program without
   `race` has one result. `race_differs`: with it there may be two. `leftFirst_ends`: a handler that runs
   the left side only gives a result the program may have.
+- `LocalClause.lean`: a handler with clauses that resume, built with no saved continuation
+  (`backend/LocalClauses.scala`), over the machine of `Continuation.lean`. `local_clause_equiv`: where each operation is
+  followed by the rest of the subject as a function, the `handle` and a copy of its subject that runs the clause at the
+  operation, with a call of the rest for each `resume`, reach the same outcomes on every stack. This holds for any number
+  of resumptions, also none, for a failure that the `handle` catches in one of them, and for a clause that fails after
+  some. `uninstalled`: the copy finds the handlers of other effects that the subject found, though it installs none;
+  `uninstalled_needs_no_border`: not at a border of `Handlers.lean`. Runs without an end are not covered.
+- `Spines.lean`: a `fold` of cells that the same function has made, without the cells (`backend/Spines.scala`,
+  `spec/compilation_model.md` Rule CM5.5). `read_eval`: for a Core of cells, branches, calls, and operations that may fail
+  and act on a world, running code while some of its cells are in sight leaves the same operations in the same order, with
+  the same value or failure, for any functions and number of steps. `fold_unfolds`: of the two loops of a derived `fold`
+  and any list in sight, that leaves the callbacks alone; `fold_correct`: with the result of the recursive definition.
+  `part_refused`: a list whose end is not in sight is left whole. Scope: the model, without reference counts, the limit on
+  size, or the Scala pass.
 - `Continuation.lean`: multi-prompt delimited continuations with mixed per-operation contracts
   (`spec/effects.md` Rules E3.5, E6.4, E7.4; `spec/quantities.md` Rule Q5.11). `bubble_equiv`:
   direct delimited semantics and yield-bubbling agree on every expression and observation.
@@ -112,12 +126,19 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
   `spec/compilation_model.md` §5.5). Over a first-order call-by-value ANF model with deterministic pure/trapping
   operations and fueled evaluation (modelling divergence): `splice_equiv` and `split_equiv` prove ANF splicing
   and continuation splitting across `if` preserve exact outcomes; `inline_call_equiv` proves once-only ANF
-  self-inlining preserves values, traps, and divergence; `share_dominating_equiv` proves replacing a later
+  self-inlining preserves values, traps, and divergence; `helper_equiv` proves the same of another function's body in
+  place of its call (`backend/Rebuilds.scala`), and `helper_needs_its_body` why that function may not call itself; `share_dominating_equiv` proves replacing a later
   self-call with the result of a dominating pure deterministic call on the same argument preserves values, traps,
   and divergence for duplicable values; `affine_add_assoc`, `affine_add_sub_cancel`, and `affine_fib_overlap`
   verify modular `BitVec w` affine identities; `saturating_not_affine`, `effectful_share_differs`,
   `linear_resource_share_differs`, and `trap_reorder_differs` exhibit why saturating arithmetic, observable
   effects, linear/affine resources, and trap reordering are excluded. Scope: proves soundness of the modeled
+- `FirstStep.lean`: the first round of a loop as a function of its own (`backend/FirstStep.scala`,
+  `spec/compilation_model.md` §5.5). `peel_equiv`: if every state a round makes has a property on which the later step does
+  what the step did, the split loop has the loop's result, failure or lack of an end. `add_range`, `sub_range`,
+  `mul_range`, `div_range` and `rem_range`: the ranges of the pass hold. `checksum_peel` and `checksum_boundary` are
+  the loop of `bench/runtime/nat_loop` and the greatest start that does not fail. `unproved_start_differs`: the first
+  round needs its checks. Scope: the model of the change, not the Scala pass or LLVM.
 - `BitOps.lean`: fixed-width bit manipulation over `BitVec w` (`spec/stdlib.md` Rule S4.9.m,
   `docs/plans/bit-manipulation.md`). Proves poison-free safe-count shift lowering agrees with total `u64`
   shifts (`safeZeroDist_lt`, `safeClampDist_lt`, `safeDist_trunc_exact`, `safeShl_eq_total`,

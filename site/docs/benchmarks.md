@@ -413,6 +413,15 @@ record of example 01 is checked in as
 (`FipSuite`) compares it on every run, so a change to it shows up as a
 test failure.
 
+To see how often a site allocates, run
+`python3 bench/comparison/placement.py` from the repository root.
+The [local list probes](https://github.com/Constructive-Programming/fixed/tree/main/bench/comparison/placement)
+compare two folds with two recursive readers of the same list. They check
+the answers and count heap allocations, frame allocations and reference
+duplications over one million iterations. A list that is written out in
+the function that folds it is not built: the two folds make no allocation
+for each iteration, where they made four.
+
 ## Hosted runs
 
 The workflow

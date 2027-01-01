@@ -120,9 +120,9 @@ object Yields:
     Core.fix(code.keySet)(proved)
 
   /** The functions of a program that may yield; none if no operation captures. */
-  def yieldingFunctions(fns: List[Fn], sites: Map[String, YieldSite]): Set[String] =
+  def yieldingFunctions(fns: List[Fn], sites: Map[String, YieldSite], tables: Set[String]): Set[String] =
     if !hasYields(fns, YieldCtx(false, Set.empty, Set.empty)) then Set.empty
-    else Rewriter(fns, Nil, false, sites, Set.empty, Set.empty, true).yieldingFunctions
+    else Rewriter(fns, Nil, false, sites, Set.empty, tables, true).yieldingFunctions
 
   sealed private trait SlotTree
   final private case class Leaf(index: Int, ctype: CType) extends SlotTree

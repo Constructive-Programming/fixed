@@ -282,7 +282,7 @@ object Backend:
       unseen(f) || p.placed.takes(f) || Consume.fip(p.a, p.placed.origin(f)) || Consume.fip(p.a, p.version(f))
     val lends = Results(fns, p.lent, owning).withDefaultValue(Set.empty)
     p.copy(
-      counted = fns.map(f => Rc(f, p.lent, p.placed.frame.getOrElse(f.name, Set.empty), lends = lends)),
+      counted = Digits(fns.map(f => Rc(f, p.lent, p.placed.frame.getOrElse(f.name, Set.empty), lends = lends))),
       lends = lends
     )
 
@@ -330,18 +330,51 @@ object Backend:
       val spread = Forwarders(if flat then FlatValues.spread(called) else called)
       val fip = (f: String) => lower.fips.contains(f) || lower.nestedFips.contains(Steps.origin(f))
       val inFip = Core.reach(spread.map(_.name).filter(fip).toSet, spread.map(f => f.name -> f).toMap)
-      val apart = spread.flatMap(f => if inFip(f.name) then List(f) else Forks.apart(f))
+      val split = FirstStep(spread, inFip)
+      val apart = split.flatMap(f => if inFip(f.name) then List(f) else Forks.apart(f))
       val trackedType = fixed.qtt.Ownership.ownershipTracked(unit.symbols)
       val tracked = (v: String) => lower.types.get(v).exists(trackedType)
       val copyMeta = (from: Atom.Var, to: Atom.Var) =>
         lower.types.get(from.name).foreach(lower.types(to.name) = _)
         lower.spans.get(from.name).foreach(lower.spans(to.name) = _)
-      val inlined = if recursiveInline then RecursiveInline(apart, inFip, tracked, copyMeta) else apart
+        if lower.yieldTables(from.name) then lower.yieldTables += to.name
+      val running = (fns: List[Fn]) => Core.running(fns, versionRoots)
+      val inlined =
+        if !recursiveInline then apart
+        else
+          val unfolded = Spines(
+            apart,
+            tracked,
+            copyMeta,
+            f => lower.foldLoops(Steps.origin(f)),
+            f => inFip(f) || Forks.lane(f)
+          ).run(running)
+          RecursiveInline(unfolded, inFip, tracked, copyMeta)
       val yielding = if unit.packageName.isEmpty && recursiveInline then
-        Yields.yieldingFunctions(inlined, lower.yieldSites.toMap)
+        Yields.yieldingFunctions(inlined, lower.yieldSites.toMap, lower.yieldTables.toSet)
       else Set.empty[String]
-      val rested = YieldRests.Mover(inlined, yielding, f => inFip(f) || Forks.lane(f), tracked, copyMeta).run()
-      val cleaned = if unit.packageName.nonEmpty then rested else CurrentHandlers.stripUnusedEvidence(rested)
+      val (rebuilt, grown) =
+        if unit.packageName.nonEmpty || !recursiveInline then (inlined, Set.empty[String])
+        else
+          val size = (v: Atom.Var, tag: Int) => lower.types.get(v.name).flatMap(lower.cellSize(_, tag))
+          Rebuilds(inlined, f => inFip(f) || Forks.lane(f) || yielding(f), size, tracked, copyMeta)
+            .run(running)
+      val rested = YieldRests.Mover(rebuilt, yielding, f => inFip(f) || Forks.lane(f), tracked, copyMeta).run()
+      val id = (name: String) => unit.symbols.prelude(name).toInt.toLong
+      val direct =
+        if yielding.isEmpty then rested
+        else
+          val (sites, checks) = (lower.yieldSites.toMap, Set("Overflow", "DivideByZero").map(e => BigInt(id(e))))
+          LocalClauses(
+            rested,
+            Yields.yieldingFunctions(rested, sites, lower.yieldTables.toSet),
+            sites,
+            f => inFip(f) || Forks.lane(f),
+            tracked,
+            checks,
+            copyMeta
+          ).run(running)
+      val cleaned = if unit.packageName.nonEmpty then direct else CurrentHandlers.stripUnusedEvidence(direct)
       val fns =
         Yields(
           cleaned,
@@ -350,7 +383,7 @@ object Backend:
           lower.yieldClosures.toSet,
           lower.yieldTables.toSet,
           lower.flat,
-          Core.running(cleaned, versionRoots)
+          running(cleaned)
         )
 
       /** A part's type by name, without effect rows: one cell passes for `V of (u64 -> u64)` and for the same with a
@@ -371,9 +404,10 @@ object Backend:
       lazy val before = s.fns.map(f => f.name -> Core.lets(f.body).size).toMap
       val sizes = (f: String) => before.getOrElse(f, 0)
       val versions =
-        Versions(demands, table, fns, owns, budget, typeClones, s.spent, known, ownership, versionRoots, sizes)
+        Versions(demands, table, fns, owns, budget, typeClones, s.spent, known, ownership, versionRoots, sizes, grown)
       val versioned = versions.run()
-      val present = versioned.map(f => Steps.origin(f.name)).toSet
+      val placed = running(apart) -- running(direct)
+      val present = (placed ++ versioned.map(_.name)).map(Steps.origin)
       val cloneNamed = typeClones.toList.groupMap(_._2)(_._1)
       val typeAxis = s.candidates.map((f, cs) =>
         f -> cs.map(c =>
@@ -384,7 +418,6 @@ object Backend:
       val candidates = Core.merge(typeAxis, versions.candidates)(_ ++ _).view.mapValues(_.sortBy(_.key)).toMap
       val all = Kept(versioned, fip, table, lanesOnly = !ownership || budget <= 0)
       val memory = Memory(all, table, spans, closures.built).run()
-      val id = (name: String) => unit.symbols.prelude(name).toInt.toLong
       val arithmetic = Option.when(lower.arithHandled.nonEmpty && handles(all))((id("Overflow"), id("DivideByZero")))
       Analysed(
         all,
