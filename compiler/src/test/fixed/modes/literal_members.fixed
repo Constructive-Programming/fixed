@@ -26,3 +26,5 @@ fn main() -> () with Console + Rounding =
     let n = 4
     Console.printLine((n + 2.5).sqrt().show())
     Console.printLine(Float.sqrt(2.0).show())
+    let bits = 3
+    Console.printLine(bits.xor(18446744073709551615 is u64).show())
