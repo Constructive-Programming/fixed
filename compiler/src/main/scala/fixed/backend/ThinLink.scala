@@ -65,7 +65,8 @@ private[fixed] object ThinLink:
     private val thin = Seq(cc, "-O2", "-flto=thin") ++ flags
     private val fresh = List.newBuilder[(String, Path)]
 
-    /** Files have names in `dir`, which are in what the steps make, so that they do not depend on where `dir` is. */
+    /** Files have names in `dir`, which are in what the steps make, so that they do not depend on where `dir` is.
+      * The name of a unit is there too, so it is part of the key of what it makes. */
     private def start(command: Seq[String]): Process =
       ProcessBuilder(command*).directory(dir.toFile).redirectErrorStream(true).redirectOutput(Redirect.DISCARD).start()
 
@@ -80,7 +81,7 @@ private[fixed] object ThinLink:
       for
         tools <- KeptRuntime.known(runtime, source)
         if KeptRuntime.write(runtime, source, dir.resolve("fx-runtime.o"), c => if here(c) then 0 else 1) == 0
-        bitcode <- steps(names.map(n => (n, s"$n.o", hash(tools, texts(n))))) { n =>
+        bitcode <- steps(names.map(n => (n, s"$n.o", hash(tools, n, texts(n))))) { n =>
           val _ = Files.writeString(dir.resolve(s"$n.ll"), texts(n))
           thin ++ Seq("-Wno-override-module", "-c", "-o", s"$n.o", s"$n.ll")
         }
@@ -91,7 +92,7 @@ private[fixed] object ThinLink:
         objects <- steps(every.map { n =>
           val taken = Files.readAllLines(dir.resolve(s"$n.o.imports")).asScala.toList.map(i => s"$i ${made(i)}")
           val said = hash(Files.readAllBytes(dir.resolve(s"$n.o.thinlto.bc")))
-          (n, s"$n-native.o", hash((tools :: made(s"$n.o") :: said :: taken)*))
+          (n, s"$n-native.o", hash((tools :: n :: made(s"$n.o") :: said :: taken)*))
         }) { n =>
           Seq(cc, "-O2", "-ffunction-sections", "-fdata-sections") ++ flags ++
             Seq("-x", "ir", "-c", s"-fthinlto-index=$n.o.thinlto.bc", "-o", s"$n-native.o", s"$n.o")

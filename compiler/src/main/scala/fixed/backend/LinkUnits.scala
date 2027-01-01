@@ -19,7 +19,7 @@ private[backend] object LinkUnits:
     "c\"[^\"]*\"|!\"[^\"]*\"|@\"[^\"]*\"|(%)(\"[^\"]*\"|[\\w.$-]+)|(?m)^()(\"[^\"]*\"|[\\w.$-]+)(?=:)".r
 
   /** A name that the compiler made by counting. */
-  private val counted = "(@(?:str|nullary|fx_site|fx_lane)\\.|!)0*\\d+".r
+  private val counted = "(@(?:str|static|nullary|fx_site|fx_lane)\\.|!)0*\\d+".r
 
   final private case class Item(name: String, text: String):
     lazy val refs: List[String] =
@@ -76,8 +76,8 @@ private[backend] object LinkUnits:
     */
   private def owner(name: String, packages: List[String]): String =
     val root = packages.head
-    val own = s"${Pattern.quote(root)}::|(?:lambda|fused)\\.\\d+(?![\\d:\\[])".r
-    def marked(p: String) = s"[:\\[]${Pattern.quote(p.replace('.', '/'))}(?![\\w/])|${Pattern.quote(p)}::".r
+    val own = s"(?<![\\w.])${Pattern.quote(root)}::|(?:lambda|fused)\\.\\d+(?![\\d:\\[])".r
+    def marked(p: String) = s"[:\\[]${Pattern.quote(p.replace('.', '/'))}(?![\\w/])|(?<![\\w.])${Pattern.quote(p)}::".r
     if own.findFirstIn(name).isDefined then root
     else packages.tail.find(marked(_).findFirstIn(name).isDefined).getOrElse(root)
 

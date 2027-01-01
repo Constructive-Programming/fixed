@@ -332,7 +332,8 @@ object LinkCli:
           whole.fold(
             identity,
             fused =>
-              val units = fused.orElse(joined).filter(_ => native && cfg.sysroot.isEmpty && !cfg.saveTemps)
+              val units =
+                if native && cfg.sysroot.isEmpty && !cfg.saveTemps then fused.map(_.units).orElse(joined) else None
               units.flatMap(ThinLink(
                 _,
                 out,
@@ -343,7 +344,7 @@ object LinkCli:
               )) match
                 case Some(made) => if cfg.stats then Console.err.println(made.map(_.line).mkString("\n")); 0
                 case None       =>
-                  val all = fused.fold(modules)(_.map(_._2))
+                  val all = fused.fold(modules)(p => List(p.ir))
                   writeOrShipIr(all.head, out, cfg, all.tail)
           )
         case Right(List(ir)) => writeOrShipIr(ir, out, cfg)
@@ -356,7 +357,7 @@ object LinkCli:
   private def relinked(
       packages: List[PackageArtifact],
       internal: Boolean
-  ): Either[Int, Option[List[(String, String)]]] =
+  ): Either[Int, Option[Backend.Linked]] =
     val dirs = packages.flatMap(p => p.bodyPath.filter(_ => p.shipBodies && p.choicePoints.isEmpty).map(_.getParent))
     if dirs.size != packages.size then Right(None)
     else PackageCompiler.relinked(dirs, internal).left.map(e => linkError(e.message))

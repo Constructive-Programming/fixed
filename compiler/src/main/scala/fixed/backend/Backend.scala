@@ -327,17 +327,22 @@ object Backend:
     }
   }
 
-  /** The program of packages `parts` compiled as one from the Core they ship ([[Early]]), as a module of LLVM IR for each
-    * package ([[LinkUnits]]), or why it is not. `unit` is a program without code.
+  /** A program that a link compiled as one: its LLVM IR, and its packages, that of `main` first. */
+  final private[fixed] case class Linked(ir: String, packages: List[String]):
+    /** A module for each package. */
+    def units: List[(String, String)] = LinkUnits(ir, packages)
+
+  /** The program of packages `parts` compiled as one from the Core they ship ([[Early]]), or why it is not. `unit` is a
+    * program without code.
     */
-  def fused(parts: List[Early], unit: Checked, internal: Boolean): Either[String, List[(String, String)]] = Deep.run {
+  def fused(parts: List[Early], unit: Checked, internal: Boolean): Either[String, Linked] = Deep.run {
     for
       (fns, lower) <- Early.linked(parts, shapes => Lower(unit, flat = true, shapes = shapes))
       s = Specialise.Result(lower, fns, Map.empty, Map.empty)
       said = (ds: List[Diagnostic]) => ds.map(_.message).mkString("; ")
       a <- analysed(unit, s, CodataFusion(fns, lower), Nil, Passes()).left.map(said)
       ir <- emit(a, frames = true, internal = internal).left.map(said)
-    yield LinkUnits(ir, Early.ordered(parts).map(_.pkg))
+    yield Linked(ir, Early.ordered(parts).map(_.pkg))
   }
 
   /** The settings of the passes after fusion, as [[analyse]] takes them. */

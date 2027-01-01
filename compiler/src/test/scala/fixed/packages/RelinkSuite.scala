@@ -201,7 +201,7 @@ class RelinkSuite extends fixed.SlowTests, LinkedPackages:
       fixed.driver.PackageCompiler.relinked(
         List("app", "lib").map(at.resolve),
         internal = true
-      ).toOption.flatten.get.map(_._2).mkString
+      ).toOption.flatten.get.ir
     assertEquals((before, sites(ir)), (1, 1), "the digits of a number")
 
   dir.test("Rule CM7.3: a link that reads a body tier refuses one that does not fit its package"): at =>

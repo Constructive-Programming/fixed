@@ -90,6 +90,15 @@ class ThinLinkSuite extends fixed.SlowTests, LinkedPackages:
     assertEquals(units(at, prints(0, 7)).removed("fx-runtime").values.toSet, Set(made))
     assertEquals(bytes(at.resolve("exe")), edited, "nothing kept")
 
+  dir.test("Rule CM8.9: modules with the same LLVM IR keep a file each, since it has the name of its unit"): at =>
+    val same = "@own = internal constant i64 7\n@llvm.used = appending global [1 x ptr] [ptr @own]\n"
+    val modules = ("app" -> "define i8 @fx_u_main() {\n  ret i8 0\n}\n") :: List("one", "two").map(_ -> same)
+    def kept = fixed.backend.ThinLink(modules, at.resolve("exe"), at.resolve("link")).get.map(_.kept).toSet
+    assertEquals(kept, Set(false))
+    val first = bytes(at.resolve("exe"))
+    assertEquals(kept, Set(true))
+    assertEquals(bytes(at.resolve("exe")), first)
+
   each("a closure more in the client leaves the library as it was"): (at, flags) =>
     build(at, flags = flags)
     val _ = units(at, prints(0, 0))
@@ -173,4 +182,7 @@ class ThinLinkSuite extends fixed.SlowTests, LinkedPackages:
     ).foreach { config =>
       assertEquals(units(at, prints(0, 0), config), Map.empty, s"$config")
       assert(!Files.exists(store(at)), s"$config")
+      if config.saveTemps then
+        val saved = Files.list(at).iterator.asScala.map(_.getFileName.toString).filter(_.matches("exe.*[.]ll")).toList
+        assertEquals(saved.size, 1, s"one module: $saved")
     }

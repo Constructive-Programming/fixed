@@ -40,6 +40,27 @@ class LinkUnitsSuite extends munit.FunSuite:
     assertEquals(edited("lib"), before("lib"))
     assertNotEquals(edited("app"), before("app"))
 
+  test("Rule CM8.9: a constant cell more in one package renumbers none in the unit of another"):
+    def cells(ks: Int*) = ks.map(k => s"@static.$k = private constant [1 x i64] [i64 7]\n").mkString
+    def one(own: Int, before: String) =
+      program(before).replace("  ret i64 2", s"  call void @fx_print(ptr @static.$own)\n  ret i64 2")
+    val edited = one(1, "  call void @fx_print(ptr @static.0)\n") + cells(0, 1)
+    assertEquals(
+      LinkUnits(edited, packages).toMap.apply("lib"),
+      LinkUnits(one(0, "") + cells(0), packages).toMap.apply("lib")
+    )
+
+  test("Rule CM8.9: a package whose name ends in that of another has its own functions"):
+    val ir = types + List("app::a", "my_lib::b", "my.lib::c", "lib::d").map(n =>
+      s"define i64 @\"$n\"() {\n  ret i64 1\n}\n"
+    ).mkString
+    val units = LinkUnits(ir, List("app", "lib", "my_lib", "my.lib"))
+    assertEquals(
+      units.map((p, text) => p -> text.linesIterator.count(_.startsWith("define"))).toSet,
+      Set("app" -> 1, "lib" -> 1, "my_lib" -> 1, "my.lib" -> 1)
+    )
+    assert(units.toMap.apply("lib").contains("lib::d"))
+
   test("Rule CM8.9: a program is one unit if two would have the same variable"):
     val both = program("  store i8 1, ptr @once\n").replace("  ret i64 2", "  store i8 1, ptr @once\n  ret i64 2") +
       "@once = internal global i8 0\n"
