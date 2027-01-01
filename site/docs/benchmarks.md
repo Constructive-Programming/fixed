@@ -112,8 +112,8 @@ What they show:
   It is an `unfoldN` and a `fold` over the tree of moves, which the compiler
   joins, so that the tree is never built.
 - **Do not read Fibonacci and the tree shapes as a race.** The Fixed
-  compiler puts a recursive function into itself a few levels deep and
-  makes identical pure calls once. Both programs repeat the same calls all
+  compiler puts a recursive function into itself a few levels deep, also one
+  that calls itself through a closure, and makes identical pure calls once. Both programs repeat the same calls all
   the time, so Fixed makes far fewer of them than the others do. With that
   turned off (`--no-recursive-inline`) they take 176 ms and 101 ms: the time
   of C for Fibonacci, and 1.8 times it for the shapes.

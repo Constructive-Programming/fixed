@@ -22,6 +22,12 @@ import fixed.backend.Expr.{Let, Ret}
   *     trap, arithmetic abort or divergence has already occurred at the first call, and reaching the second guarantees
   *     the same scalar result without reordering any check or effect.
   *
+  * A function that calls itself only through a partner is joined with it first ([[Partners]]), and then may walk a list
+  * or a tree, so that its self-calls get parts of a parameter: the pass runs before demands are inferred and references
+  * counted ([[Rc]]), so the expanded body owns or borrows each part by the same rules. Each call left in it first tests
+  * for a leaf, whose code runs in place of the call. A walk that calls itself directly stays as it is: its calls may be
+  * the sides of a fork, and the report says of each why not ([[Forks]]).
+  *
   * Turned off with `--no-recursive-inline` (`Mode.recursiveInline = false`) for differential testing and measurement.
   */
 private[backend] object RecursiveInline:
@@ -37,6 +43,9 @@ private[backend] object RecursiveInline:
 
   /** Maximum expansion rounds (2 rounds = up to 3 recursive levels in the body). */
   val maxRounds: Int = 2
+
+  /** Maximum size of the code for a leaf that runs in place of a call. */
+  private val maxLeafLets: Int = 4
 
   /** Maximum body size after round 1 to allow a second expansion round. */
   private val maxRound2StartLets: Int = 64
@@ -61,16 +70,66 @@ private[backend] object RecursiveInline:
     * @param inFip    the functions that run in a `fip fn` (top-level or nested); skipped
     * @param tracked  whether a variable's source type carries an affine or linear resource obligation
     * @param onFresh  metadata hook copying source type/span from an original binder to its fresh alpha-renamed copy
+    * @param running  the functions that run, of those given
     */
   def apply(
       fns: List[Fn],
       inFip: Set[String] = Set.empty,
       tracked: String => Boolean = _ => false,
-      onFresh: (Var, Var) => Unit = (_, _) => ()
+      onFresh: (Var, Var) => Unit = (_, _) => (),
+      running: List[Fn] => Set[String] = _.map(_.name).toSet
   ): List[Fn] =
     val indirect = Core.indirectEntries(fns) + "main"
     val pure = deterministicPure(fns, tracked)
-    fns.map(f => if eligible(f, pure, indirect, inFip) then expand(f, onFresh) else f)
+    val whole = (f: String) => pure(f) && !indirect(f) && !inFip(f) && !Forks.lane(f)
+    val partners = Partners(fns, running(fns), tracked, onFresh, whole)
+    fns.map { f =>
+      val joined = partners.joined(f)
+      val walks = joined ne f
+      if eligible(joined, pure, indirect, inFip) && (walks || boxedParamsInvariant(f)) then
+        expand(joined, walks, onFresh)
+      else f
+    }
+
+  /** Functions that call themselves only through another one: the code of a closure, through the function that calls it
+    * ([[Dispatch]]), or what follows an operation, through the copy that it is of ([[LocalClauses]]).
+    *
+    * @param runs  the functions that run
+    * @param whole whether a function may be joined with another
+    */
+  final private class Partners(
+      fns: List[Fn],
+      runs: Set[String],
+      tracked: String => Boolean,
+      onFresh: (Var, Var) => Unit,
+      whole: String => Boolean
+  ) extends YieldRests.Moving(fns, tracked, onFresh, 'p'):
+    private val callers =
+      fns.filter(f => runs(f.name)).flatMap(f => Core.callees(f.body).map(_ -> f.name)).groupMap(_._1)(_._2)
+
+    /** `f`, if it does not call itself, with the code of its partners, which call it and which nothing else calls, in place
+      * of their calls.
+      */
+    def joined(f: Fn): Fn =
+      val partners =
+        if whole(f.name) && !hasSelfCall(f.body, f.name) then
+          Core.callees(f.body).filter(g => g != f.name && whole(g) && of(byName(g), f.name))
+        else Set.empty[String]
+      def put(e: Expr): Expr = e match
+        case Let(x, Rhs.Call(g, as, false), b) if partners(g) =>
+          val code = renamed(byName(g).body, byName(g).params.map(_.name).zip(as).toMap)
+          if b == Ret(x) then code
+          else
+            LocalClauses.onto(code)(a =>
+              if YieldRests.dead(a, x.ctype) then Ret(a) else Let(x, Rhs.Move(a), put(Needs.instead(b, x, code)))
+            )
+        case Let(x, rhs, b) => Let(x, rhs.mapBranches(put), put(b))
+        case _              => e
+      if partners.isEmpty then f else f.copy(body = put(f.body))
+
+    private def of(g: Fn, f: String): Boolean =
+      callers.get(g.name).contains(List(f)) && hasSelfCall(g.body, f) && !hasSelfCall(g.body, g.name) &&
+        Core.lets(g.body).sizeIs <= maxOriginalLets
 
   /** Whether `t` is an uncounted scalar, immediate, or tuple of such words (no references, slots, witnesses, tables, or holes). */
   private def scalarLike(t: CType): Boolean =
@@ -121,11 +180,10 @@ private[backend] object RecursiveInline:
         */
       nonTail >= 2 && nonTail <= maxOriginalSelfCalls &&
       lets.sizeIs <= maxOriginalLets &&
-      boxedParamsInvariant(f) &&
       Core.returnsAs(f.body, f.ret)
 
-  /** Every `CType.Boxed` parameter must be passed unchanged (possibly via `Move` aliases) to every self-call,
-    * admitting invariant read-only inputs such as a fused `unfoldN`'s `end` value while skipping structural tree walks.
+  /** Whether every `CType.Boxed` parameter is passed unchanged (possibly via `Move` aliases) to every self-call, as a
+    * fused `unfoldN`'s `end` value is, and a part of a tree is not.
     */
   private def boxedParamsInvariant(f: Fn): Boolean =
     val boxed = f.params.zipWithIndex.filter(_._1.ctype == CType.Boxed)
@@ -386,8 +444,10 @@ private[backend] object RecursiveInline:
       case PrimOp.Ge => Some(PrimOp.Le)
       case _         => None
 
-  /** Bounded expansion driver for one eligible function `f`. */
-  private def expand(f: Fn, onFresh: (Var, Var) => Unit): Fn =
+  /** Bounded expansion driver for one eligible function `f`. One that `walks` was joined with its partners: it had no fork
+    * to keep, and its calls may first test for a leaf.
+    */
+  private def expand(f: Fn, walks: Boolean, onFresh: (Var, Var) => Unit): Fn =
     val origBody = f.body
     val ids = Iterator.from(1)
 
@@ -621,7 +681,7 @@ private[backend] object RecursiveInline:
           case Expr.Dup(z, b)  => Expr.Dup(z, spliceSimple(b, y, k))
           case Expr.Drop(z, b) => Expr.Drop(z, spliceSimple(b, y, k))
 
-    val hadFork = Forks.hasSelfFork(f)
+    val hadFork = !walks && Forks.hasSelfFork(f)
     def keepsFork(body: Expr): Boolean = !hadFork || Forks.hasSelfFork(f.copy(body = body))
 
     @tailrec
@@ -636,5 +696,28 @@ private[backend] object RecursiveInline:
           case Some((next, _, _)) => runRounds(next, round + 1)
           case None               => cur
 
+    def leaf(e: Expr): Boolean = !hasSelfCall(e, f.name) && Core.lets(e).sizeIs <= maxLeafLets
+
+    /** The parameter that says whether a call is for a leaf, and the code for each case. */
+    val leaves = origBody match
+      case Let(y, Rhs.Switch(p: Var, cases), Ret(r))
+          if walks && r == y && p.ctype == CType.Boxed && f.params.contains(p) && cases.exists((_, c) => leaf(c)) =>
+        Some(p -> cases)
+      case _ => None
+
+    /** `e` with the code for a leaf in place of each call that is for one, but for a call in tail position. */
+    def tested(e: Expr, p: Var, cases: List[(Int, Expr)], inTail: Boolean): Expr = e match
+      case Let(x, c @ Rhs.Call(g, args, false), b) if g == f.name && !(inTail && b == Ret(x)) =>
+        val sub = f.params.zip(args).toMap[Var, Atom]
+        val each = cases.map { (tag, code) =>
+          val v = freshVar(x)
+          tag -> (if leaf(code) then rename(code, sub) else Let(v, c, Ret(v)))
+        }
+        Let(x, Rhs.Switch(sub(p), each), tested(b, p, cases, inTail))
+      case Let(x, rhs, b) =>
+        Let(x, rhs.mapBranches(tested(_, p, cases, inTail && b == Ret(x))), tested(b, p, cases, inTail))
+      case _ => e
+
     val out = runRounds(f.body, 0)
-    if out == f.body then f else f.copy(body = out)
+    if out == f.body then f
+    else f.copy(body = leaves.fold(out)(tested(out, _, _, inTail = true)))

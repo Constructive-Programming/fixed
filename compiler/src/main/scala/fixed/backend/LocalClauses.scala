@@ -112,7 +112,13 @@ final private[backend] class LocalClauses(
       if all.exists(f => !(f.body.freeVars -- f.params).isEmpty) then refuse
       val others = Core.reach(called.toSet, byName).toList.flatMap(byName.get)
       if !others.forall(quiet) || !(all ++ others).forall(finds) then refuse
-      all
+      all.map(f => f.copy(body = read(f.body)))
+
+    /** `e` without the moves that nothing reads, as of the payload of a failure whose clause leaves it. */
+    private def read(e: Expr): Expr = without(e, collection.mutable.Set.empty) {
+      case (_, _: Rhs.Move) => true
+      case _                => false
+    }
 
     private def kept(v: Var): Boolean = plain(v.ctype) && !tracked(v.name)
 
@@ -321,7 +327,7 @@ private[backend] object LocalClauses:
   )
 
   /** `e`, which has no branch around its end, with `rest` of its value for that. */
-  private def onto(e: Expr)(rest: Atom => Expr): Expr = e match
+  private[backend] def onto(e: Expr)(rest: Atom => Expr): Expr = e match
     case Let(x, r, b)    => Let(x, r, onto(b)(rest))
     case Expr.Dup(x, b)  => Expr.Dup(x, onto(b)(rest))
     case Expr.Drop(x, b) => Expr.Drop(x, onto(b)(rest))

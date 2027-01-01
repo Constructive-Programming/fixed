@@ -39,6 +39,7 @@ cause of noise, the alignment of the code, and not over others, such as the orde
 | [Other vector settings](#vector-settings) | a setting that no kernel loses by | refused: each setting costs some kernel 3% to 12% |
 | [One store of proofs per compile](#one-store-of-proofs-per-compile) | a check after an edit at least 20% faster, a first check no slower | kept: 31.8% faster on `mri_sense` |
 | [Proofs kept between compiles](#one-store-of-proofs-per-compile) | the same | not built: no process lives longer than a compile |
+| [Recursion through a partner](#recursion-through-a-partner) | one subset sum at least 15% faster with fewer instructions, a second program that gains or stays, text and build time within 5% and 3% on average | kept: 56.9% and 56.4% faster, 41% fewer instructions; `fork` of the continuations 23% faster |
 
 ## Digits at the end of a text
 
@@ -561,3 +562,32 @@ filter. The native artifact includes the raw samples, per-program counters and t
 Both published summaries matched a fresh call to `summarize` in [ci.py](../../bench/comparison/ci.py).
 The front-end job measures individual phases. Its timings also vary between runners, even for the scanner
 and parser, whose sources are identical in the two revisions.
+
+## Recursion through a partner
+
+Base `6b9cb7c6`, on an AMD Ryzen AI Max+ 395. The figures are in
+[recursion-2027-01-01-walks.md](../baselines/recursion-2027-01-01-walks.md).
+
+On the hosted runner Goose won both subset sums. Its C was built here with and without each of two things: the tests for
+a leaf that Goose writes before a call of itself, and GCC's recursive inlining. Either one gives the gain. Without both
+the program runs 307 million instructions, with one of them 263 or 235. With Goose's tests, GCC inlines no recursion
+here. Clang does neither for Rust or for Fixed.
+
+`RecursiveInline` was to do this for Fixed, and skipped both programs for two reasons. Neither calls itself directly: the
+closure of the `fold` calls itself through the function that dispatches it, and the code after an operation through the
+copy that it is of. And both pass on a part of a list, which the pass refused. Now the body of such a partner first takes
+the place of its calls. For such a function, parts of a list or a tree are allowed, and each call left over tests for a
+leaf. The pass therefore runs after `LocalClauses`, which makes the second kind of partner, and still before counts.
+
+Tried and refused:
+
+- Expansion without the tests for a leaf: 370 and 386 million instructions, more than the base. How many calls it saves
+  depends on the depth modulo the levels expanded.
+- Expansion of every walk of a tree, also one that calls itself directly (from `kryptt/inline-tree-walks`). On one lane
+  `bintrees` and `scratch_tree` gained 15% and 17%, but `bintrees` lost 36% on four lanes, and the report no longer said
+  why two calls run in order (Rule Q5.13.d).
+- Forks at all levels of the joined subset sum, without the tests for a leaf: text +28.8%, and slower on one lane.
+
+The direct program had been 15% faster here and 6.8% slower on the hosted runner from `d8ae99c0` to `3f87ccf6`. Its hot
+function is the same to the last instruction in both and only starts at another address. Over 8 placements both versions
+have the same times, 36 to 39 ms, and 43 to 48 ms where the function starts 32 bytes into a cache line. It was placement.

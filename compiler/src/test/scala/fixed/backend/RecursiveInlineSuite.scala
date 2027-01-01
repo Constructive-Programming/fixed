@@ -381,6 +381,59 @@ class RecursiveInlineSuite extends munit.FunSuite, EmitHarness:
     assertEquals(fnByPrefix(on, "fipFib").body, fnByPrefix(off, "fipFib").body)
     val _ = check("ri_boxed_fip", src, "5\n55\n", in = List(Mode.Default, noInline))
 
+  test("positive: a closure that calls itself through others expands, and a leaf is no call"):
+    val src = header +
+      """fn ways(weights: List of u64, load: u64) -> u64 with Overflow =
+        |    let count = weights.foldRight((left: u64) -> if left == 0: 1 is u64 else: 0, (w, rest) ->
+        |        (left: u64) -> if w > left: rest(left) else: rest(left - w) + rest(left))
+        |    count(load)
+        |
+        |fn steep(weights: List of u8, load: u8) -> u8 with Overflow =
+        |    let count = weights.foldRight((left: u8) -> if left == 0: 200 is u8 else: 1, (w, rest) ->
+        |        (left: u8) -> if w > left: rest(left) else: rest(left - w) + rest(left))
+        |    count(load)
+        |
+        |fn main() -> () with Console =
+        |    handle Console.printLine(ways([1, 2, 3, 4, 5, 6, 7], 14).show()):
+        |        Overflow.overflow() => Console.printLine("overflow")
+        |    handle Console.printLine(steep([1, 2], 1).show()):
+        |        Overflow.overflow() => Console.printLine("overflow")
+        |    handle Console.printLine(steep([1, 2, 3], 3).show()):
+        |        Overflow.overflow() => Console.printLine("overflow")
+        |""".stripMargin
+    val on = analysed(src, Mode.Default)
+    assertWellFormed(on)
+    assert(on.fns.exists(f => Dispatch.calls(f.name) && selfCalls(f) > 2), on.fns.map(_.name))
+    val _ = check("ri_closure", src, "8\n201\noverflow\n", in = diffModes)
+
+  test("positive: what follows an operation is joined with the copy that it is of"):
+    val src = header +
+      """multishot effect Choice:
+        |    fn choose -> bool
+        |
+        |effect Stuck:
+        |    fn stuck -> !
+        |
+        |fn fill(weights: List of u64, load: u64) -> u64 with Choice + Stuck =
+        |    let left = weights.fold(load, (left, w) ->
+        |        if Choice.choose():
+        |            if w > left: Stuck.stuck() else: left - w
+        |        else: left)
+        |    if left == 0: 1 else: Stuck.stuck()
+        |
+        |fn ways(weights: List of u64, load: u64) -> u64 with Overflow =
+        |    handle fill(weights, load):
+        |        Choice.choose() => resume(true) + resume(false)
+        |        Stuck.stuck() => 0
+        |
+        |fn main() -> () with Console + Overflow =
+        |    Console.printLine(ways([1, 2, 3, 4, 5, 6, 7], 14).show())
+        |""".stripMargin
+    val on = analysed(src, Mode.Default)
+    assertWellFormed(on)
+    assert(on.fns.exists(f => f.name.contains("@answer:") && selfCalls(f) > 2), on.fns.map(_.name))
+    val _ = check("ri_answer", src, "8\n", in = diffModes)
+
   test("negative: high-fanout recursion exceeds self-call limit and stays untouched"):
     val src = header +
       """rec fn wide(n: u32) -> u32 =

@@ -349,14 +349,13 @@ object Backend:
       val inlined =
         if !recursiveInline then apart
         else
-          val unfolded = Spines(
+          Spines(
             apart,
             tracked,
             copyMeta,
             f => lower.foldLoops(Steps.origin(f)),
             f => inFip(f) || Forks.lane(f)
           ).run(running)
-          RecursiveInline(unfolded, inFip, tracked, copyMeta)
       val yielding = if unit.packageName.isEmpty && recursiveInline then
         Yields.yieldingFunctions(inlined, lower.yieldSites.toMap, lower.yieldTables.toSet)
       else Set.empty[String]
@@ -381,7 +380,8 @@ object Backend:
             checks,
             copyMeta
           ).run(running)
-      val cleaned = if unit.packageName.nonEmpty then direct else CurrentHandlers.stripUnusedEvidence(direct)
+      val expanded = if recursiveInline then RecursiveInline(direct, inFip, tracked, copyMeta, running) else direct
+      val cleaned = if unit.packageName.nonEmpty then expanded else CurrentHandlers.stripUnusedEvidence(expanded)
       val fns =
         Yields(
           cleaned,
