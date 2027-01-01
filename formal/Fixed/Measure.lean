@@ -1,7 +1,7 @@
 /- Measures: why a recursion that `spec/type_system.md` Rule 7.4.h accepts ends.
 
    A state is a function of the cycle with its arguments; `call s t` says that `s` calls `t`. A measure is an integer
-   for each state. At a call it falls, being 0 or above before, or it does not rise. A weight is one, and what a `fold`
+   for each state. At a call it falls, or it does not rise, and it has a least value (`finite`). A weight is one, and what a `fold`
    says of it is below. Not modelled: how the prover shows this, and which measures the compiler tries. -/
 namespace Fixed.Measure
 
@@ -41,6 +41,33 @@ theorem nothing : Ends (fun _ _ : S => False) := fun s => ⟨s, fun _ h => h.eli
 /-- One measure that falls at every call. -/
 theorem one {call : S → S → Prop} (m : S → Int) (h : ∀ s t, call s t → 0 ≤ m s ∧ m t < m s) : Ends call :=
   remove m _ (fun s t c => .inl (h s t c)) nothing
+
+/-- **An integer made of machine integers needs no 0.** It has finitely many values, so a least one, and may start
+    anywhere. This is the check of the rule for each integer; one that rises is `-m`, with its greatest value. -/
+theorem finite {call : S → S → Prop} (m : S → Int) (least : Int) (low : ∀ s, least ≤ m s) (kept : S → S → Prop)
+    (steps : ∀ s t, call s t → m t < m s ∨ (m t ≤ m s ∧ kept s t)) (rest : Ends kept) : Ends call :=
+  remove (fun s => m s - least) kept
+    (fun s t c => (steps s t c).imp (fun h => ⟨by have := low s; omega, by omega⟩) (fun h => ⟨by omega, h.2⟩)) rest
+
+/-- A machine integer from `lo` to `hi`. -/
+abbrev Machine (lo hi : Int) := { n : Int // lo ≤ n ∧ n ≤ hi }
+
+/-- `spin(n + 1)` with no test: the call is made only where the sum fits, since the addition aborts otherwise. -/
+theorem spin_ends (lo hi : Int) : Ends fun (s t : Machine lo hi) => t.1 = s.1 + 1 :=
+  finite (fun s => -s.1) (-hi) (fun s => by have := s.2; omega) _ (fun s t h => .inl (by omega)) nothing
+
+/-- `spin(n - 1)`, also from below 0. -/
+theorem spin_down_ends (lo hi : Int) : Ends fun (s t : Machine lo hi) => t.1 = s.1 - 1 :=
+  finite (fun s => s.1) lo (fun s => s.2.1) _ (fun s t h => .inl (by omega)) nothing
+
+/-- `spin(n.wrappingAdd(1))` goes round for ever, so `T027` is right: here on a type of two values. -/
+theorem wrap_spins : ¬Ends fun (s t : Machine 0 1) => t.1 = (s.1 + 1) % 2 := by
+  intro e
+  have : ∀ s, Acc (fun (t s : Machine 0 1) => t.1 = (s.1 + 1) % 2) s → False := by
+    intro s h
+    induction h with
+    | intro s _ ih => exact ih ⟨(s.1 + 1) % 2, by omega⟩ rfl
+  exact this ⟨0, by omega⟩ (e _)
 
 /-- Counting up: `if i >= n: i else: upTo(i + 1, n)`. -/
 example : Ends fun (s t : Int × Int) => s.1 < s.2 ∧ t = (s.1 + 1, s.2) :=

@@ -88,26 +88,31 @@ class CountingSuite extends munit.FunSuite:
       "rec fn f(n: u64) -> u64 = g(n / 2)\nrec fn g(n: u64) -> u64 = if n == 0: 0 else: f(n / 3)\n",
     "a step below 0" ->
       "rec fn f(n: i64) -> i64 with Overflow = if n > 0: f(n - 2) else: n\n",
+    "a range that one end or the other makes smaller" ->
+      ("rec fn f(i: u64, n: u64, low: bool) -> u64 =\n" +
+        "    if i < n: f(if low: i + 1 else: i, if low: n else: n - 1, low) else: i\n"),
     "a shadowed name in an argument" ->
       "rec fn f(i: u64, n: u64) -> u64 with Overflow =\n    if i >= n: i\n    else:\n        let i = i + 1\n        f(i, n)\n"
   )
 
-  private val open = List(
+  /** Counters that no test stops in time: the addition or the subtraction aborts at the end of the type. */
+  private val aborting = List(
     "`i` may start above `n`" ->
       "rec fn f(i: u64, n: u64) -> u64 with Overflow = if i == n: i else: f(i + 1, n)\n",
-    "a condition that does not bound `i`" ->
-      "rec fn f(i: u64, n: u64) -> u64 with Overflow = if i < n || i > 3: f(i + 1, n) else: i\n",
     "the bound moves too" ->
       "rec fn f(i: u64, n: u64) -> u64 with Overflow = if i < n: f(i + 1, n + 1) else: i\n",
+    "away from the bound" ->
+      "rec fn f(n: u64) -> u64 with Overflow = if n > 3: f(n + 1) else: n\n",
+    "no test" -> "rec fn f(n: u8) -> ! with Overflow = f(n + 1)\n",
+    "no test, below 0" -> "rec fn f(n: i8) -> ! with Overflow = f(n - 1)\n",
+    "past the test, below 0" -> "rec fn f(n: i64) -> i64 with Overflow = if n == 0: 0 else: f(n - 1)\n",
+    "two functions" ->
+      "rec fn f(i: i64) -> i64 with Overflow = go(i + 1)\nrec fn go(i: i64) -> i64 with Overflow = f(i + 1)\n"
+  )
+
+  private val open = List(
     "the step may be 0" ->
       "rec fn f(i: u64, n: u64, s: u64) -> u64 with Overflow = if i < n: f(i + s, n, s) else: i\n",
-    "away from the bound: the type's largest value is none" ->
-      "rec fn f(n: u64) -> u64 with Overflow = if n > 3: f(n + 1) else: n\n",
-    "a `let` that hides the bound" ->
-      ("rec fn f(i: u64, n: u64) -> u64 with Overflow =\n    let m = n\n    let n = i + 9\n" +
-        "    if i < n: f(i + 1, m) else: i\n"),
-    "a bound made anew in each call" ->
-      "rec fn f(i: u64, k: u64) -> u64 with Overflow =\n    let n = k + i\n    if i < n: f(i + 1, k) else: i\n",
     "a counter set back while no other moves on" ->
       ("rec fn f(x: u64, y: u64) -> u64 with Overflow =\n    if y >= 9: 0\n    else if x >= 9: f(0, y)\n" +
         "    else: f(x + 1, y)\n"),
@@ -117,9 +122,6 @@ class CountingSuite extends munit.FunSuite:
       "rec fn f(i: u64, n: u64) -> u64 = if i <= n: f(i.wrappingAdd(1), n) else: i\n",
     "a `wrappingSub` that may wrap" ->
       "rec fn f(n: u64) -> u64 = if n > 0: f(n.wrappingSub(2)) else: n\n",
-    "the case of a `match` where the condition is false" ->
-      ("rec fn f(i: u64, n: u64) -> u64 with Overflow =\n    match i < n:\n        true => i\n" +
-        "        false => f(i + 1, n)\n"),
     "a list and a counter that set each other back" ->
       ("rec fn f(xs: List of u64, i: u64) -> u64 with Overflow =\n    match xs:\n        List.Nil => 0\n" +
         "        List.Cons(_, t) => if i < 9: f([1, 2], i + 1) else: f(t, 0)\n"),
@@ -130,8 +132,18 @@ class CountingSuite extends munit.FunSuite:
   test("Rule 7.4.h: a distance that is at least 0 and falls at every call is a descent"):
     counting.foreach((_, src) => accepted(src))
 
-  test("Rule 7.4.h: a distance that may be negative, stay or grow is T027"):
-    open.foreach((why, src) => assertEquals(rejected(src).map(_.message), List("`f` calls itself"), why))
+  test("Rule 7.4.h: a counter that only rises, or only falls, ends by its abort, which its row names"):
+    aborting.foreach { (_, src) =>
+      accepted(src)
+      assertEquals(
+        compileCode(src.replace(" with Overflow", "")).diagnostics.filter(_.isError).map(_.code).distinct,
+        List(DiagCode.E080),
+        src
+      )
+    }
+
+  test("Rule 7.4.h: a counter that may stay, wrap or go back is T027"):
+    assertEquals(open.filter((_, src) => rejected(src).map(_.message) != List("`f` calls itself")).map(_._1), Nil)
 
   test("Rule E3.6.d, item 2: a `match` on a condition states it, as an `if` does"):
     val src = "fn next(i: u64) -> u64 =\n    match i < 9:\n        true => i + 1\n        false => i\n"
@@ -141,17 +153,12 @@ class CountingSuite extends munit.FunSuite:
 
   test("Rule 7.4.h: a cycle of functions where each measure rises at a call is T027"):
     List(
-      "a bound that the cycle binds again" ->
-        ("rec fn f(n: u64) -> u64 with Overflow =\n" +
-          "    rec fn go(k: u64) -> u64 with Overflow = if k < n: f(n + 1) else: k\n    go(0)\n"),
-      "that, and a function that ends alone" ->
+      "a bound that the cycle binds again, and a function that ends alone" ->
         ("rec fn f(n: u64) -> u64 with Overflow =\n" +
           "    rec fn go(k: u64) -> u64 with Overflow = if k < n: f(k + 1) else: go(k - 1)\n    go(n)\n"),
       "one goes back what the other goes on" ->
         ("rec fn f(n: u64) -> u64 with Overflow = if n == 0: 0 else: go(n - 1)\n" +
           "rec fn go(n: u64) -> u64 with Overflow = f(n + 1)\n"),
-      "nothing says 0 or above" ->
-        "rec fn f(i: i64) -> i64 with Overflow = go(i + 1)\nrec fn go(i: i64) -> i64 with Overflow = f(i + 1)\n",
       "each sets the other's counter back" ->
         ("rec fn f(i: u64, j: u64) -> u64 with Overflow = if i < 9: go(i + 1, 0) else: 0\n" +
           "rec fn go(i: u64, j: u64) -> u64 with Overflow = if j < 9: f(0, j + 1) else: 0\n")
@@ -159,11 +166,9 @@ class CountingSuite extends munit.FunSuite:
       assertEquals(rejected(src).map(_.message), List("`f` and `go` call each other"), why)
     )
 
-  test("the hint of T027 names the distance"):
+  test("the hint of T027 says what the prover did not show of an integer"):
     val hint = rejected(open.head._2).flatMap(_.suggestion).mkString
     assert(
-      hint.contains(
-        "nor that the distance between `i` and `n` is at least 0 and falls at every call: test it with `<` or `>=`"
-      ),
+      hint.contains("less than the parameter in that position at every call, or greater at every call: test it"),
       hint
     )

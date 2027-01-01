@@ -23,8 +23,8 @@ class TotalitySuite extends munit.FunSuite:
 
   /** The hint for `fn` where a call passes an integer. */
   private def notBelow(fn: String): String =
-    s"`$fn` does not recurse on a part of a parameter, and the prover does not show that an integer it passes is at " +
-      "least 0 and below the parameter in that position"
+    s"`$fn` does not recurse on a part of a parameter, and the prover does not show that an integer it passes is " +
+      "less than the parameter in that position at every call, or greater at every call"
 
   /** The first way out the hint names. */
   private def first(d: Diagnostic): String = d.suggestion.getOrElse("").split(". Other ways out").head
@@ -73,12 +73,14 @@ class TotalitySuite extends munit.FunSuite:
     accepted(cycle("t"))
     assertEquals(rejected(cycle("xs")).map(_.message), List("`fa`, `fb`, `fc` and `fd` call each other"))
 
-  test("a count up a u64 is T027 with a test and `with Diverge` first; the Diverge, u64 and Nat twins pass"):
-    val src = "rec fn sum(n: u64, acc: u64) -> u64 with Overflow = if n == 9: acc else: sum(n + 1, acc + n)\n"
+  test("a count that may wrap is T027 with a test and `with Diverge` first; the Diverge, u64 and Nat twins pass"):
+    val src =
+      "rec fn sum(n: u64, acc: u64) -> u64 with Overflow = if n == 9: acc else: sum(n.wrappingAdd(1), acc + n)\n"
     val List(d) = rejected(src): @unchecked
-    assertEquals((d.message, d.span.start), ("`sum` calls itself", at(src, "sum(n + 1")))
+    assertEquals((d.message, d.span.start), ("`sum` calls itself", at(src, "sum(n.wrapping")))
     assert(first(d).startsWith(notBelow("sum")), d)
-    accepted(src.replace("n == 9", "n == 0").replace("n + 1", "n - 1"))
+    accepted(src.replace("n == 9", "n == 0").replace("n.wrappingAdd(1)", "n - 1"))
+    accepted(src.replace("n.wrappingAdd(1)", "n + 1"))
     accepted(src.replace("with Overflow =", "with Diverge + Overflow ="))
     accepted(
       "rec fn sum(n: Nat, acc: u64) -> u64 with Overflow =\n    match n:\n        Nat.Zero => acc\n        Nat.Succ(k) => sum(k, acc + 1)\n"
@@ -91,10 +93,10 @@ class TotalitySuite extends munit.FunSuite:
     accepted(src + "fn main() -> () with Diverge + Overflow =\n    let _x = spin(0)\n    ()\n")
 
   test("a `-> !` function that calls itself needs Diverge"):
-    val src = "rec fn spin(n: u64) -> ! with Overflow = spin(n + 1)\n"
+    val src = "rec fn spin(n: u64) -> ! = spin(n)\n"
     val List(d) = rejected(src): @unchecked
     assert(first(d).startsWith(notBelow("spin")), d)
-    accepted(src.replace("with Overflow =", "with Diverge + Overflow ="))
+    accepted(src.replace("-> ! =", "-> ! with Diverge ="))
 
   test("a call on the whole parameter is not structural"):
     val src = list +
@@ -386,7 +388,7 @@ class TotalitySuite extends munit.FunSuite:
     assertEquals(rejected(three).map(_.message), List("`f`, `g` and `h` call each other"))
     accepted(three.replace("else: g(n)", "else: g(n - 1)"))
 
-  test("Rule 7.4.h: a call is smaller where the prover shows its integer at least 0 and below the parameter"):
+  test("Rule 7.4.h: a call is smaller where the prover shows its integer below the parameter"):
     List(
       "rec fn gcd(a: u64, b: u64) -> u64 = if b == 0: a else: gcd(b, a % b)\n",
       "rec fn aborts(n: u64) -> u64 with Overflow = aborts(n - 1)\n",
@@ -402,9 +404,9 @@ class TotalitySuite extends munit.FunSuite:
         "    let q = p.at(i)\n    if q < i: root(p, q) else: i\n"
     ).foreach(accepted)
 
-  test("Rule 7.4.h: a call whose integer is not shown to be from 0 up to the parameter is T027"):
+  test("Rule 7.4.h: a call whose integer is not shown to be another one is T027"):
     List(
-      "rec fn f(n: i64) -> i64 with Overflow = if n == 0: 0 else: f(n - 1)\n",
+      "rec fn f(n: i64) -> i64 = if n == 0: 0 else: f(n.wrappingSub(1))\n",
       "rec fn f(n: u64) -> u64 = if n == 0: 0 else: f(n)\n",
       "rec fn f(a: u64, b: u64) -> u64 = if a == 0: b else: f(b, a - 1)\n",
       "rec fn f(n: u64) -> u64 =\n    let k = n\n    let n = 10\n    if n == 0: k else: f(n - 1)\n",
@@ -461,9 +463,10 @@ class TotalitySuite extends munit.FunSuite:
     accepted(src.replace("List.Cons(_, _) => 1 + len(xs.tail())", "List.Cons(_, t) => 1 + len(t)"))
 
   test("a function that builds data from a seed: `unfold` first"):
-    val src = list + "rec fn upto(i: u64, n: u64) -> L with Overflow = if i == n: L.E else: L.C(i, upto(i + 1, n))\n"
+    val src = list +
+      "rec fn upto(i: u64, n: u64) -> L with Overflow = if i == n: L.E else: L.C(i, upto(i.wrappingAdd(1), n))\n"
     val List(d) = rejected(src): @unchecked
-    assertEquals(d.span.start, at(src, "upto(i + 1"))
+    assertEquals(d.span.start, at(src, "upto(i.wrapping"))
     assert(first(d).contains("with `unfold`"), d)
     accepted(list +
       "fn upto(i: u64, n: u64) -> L = L.unfold(i, (k, build) -> if k >= n: L.E else: L.C(k, build(k + 1)))\n")
@@ -852,12 +855,7 @@ class TotalitySuite extends munit.FunSuite:
     val wrap =
       "fn badWrap(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i.wrappingAdd(2))))\n"
     assertEquals(compileCode(wrap).diagnostics.filter(_.isError).map(_.code), List(DiagCode.E080))
-    val noGuard =
-      "fn unguarded() -> List of u64 with Overflow = List.unfold(0, (i, build) -> List.Cons(i, build(i + 1)))\n"
-    assertEquals(compileCode(noGuard).diagnostics.filter(_.isError).map(_.code), List(DiagCode.E080))
-    val wrongDir =
-      "fn wrongDir(n: u64) -> List of u64 with Overflow = List.unfold(n, (i, build) -> if i == 0: List.Nil else: List.Cons(i, build(i + 1)))\n"
-    assertEquals(compileCode(wrongDir).diagnostics.filter(_.isError).map(_.code), List(DiagCode.E080))
+    accepted("fn unguarded() -> List of u64 with Overflow = List.unfold(0, (i, build) -> List.Cons(i, build(i + 1)))\n")
     val tree = "data Tree:\n    Leaf\n    Node(l: Tree, r: Tree)\n\n"
     val oneBadSeed =
       tree +
@@ -939,7 +937,7 @@ class TotalitySuite extends munit.FunSuite:
     accepted(shadow.replace("with Overflow =", "with Overflow + Diverge ="))
 
     val shadowCond =
-      "fn badCond(n: i64) -> List of i64 with Overflow =\n" +
+      "fn badCond(n: i64) -> List of i64 =\n" +
         "    List.unfold(n, (k, build) ->\n" +
         "        let orig = k\n" +
         "        let k = n\n" +
@@ -947,7 +945,7 @@ class TotalitySuite extends munit.FunSuite:
         "            List.Nil\n" +
         "        else:\n" +
         "            let k = orig\n" +
-        "            List.Cons(k, build(k - 1))\n" +
+        "            List.Cons(k, build(k.wrappingSub(1)))\n" +
         "    )\n"
     val condErr = compileCode(shadowCond).diagnostics.filter(_.isError)
     assertEquals(condErr.map(_.code), List(DiagCode.E080), condErr)

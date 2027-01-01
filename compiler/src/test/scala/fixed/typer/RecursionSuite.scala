@@ -60,7 +60,7 @@ class RecursionSuite extends munit.FunSuite:
     assertEquals(found("fn f(n: u64) -> String = n.show()\n"), Nil)
 
   test("a refused recursion is reported alone; a `rec` that is not needed is a warning, and `rec` is a name elsewhere"):
-    assertEquals(found("fn up(n: u64) -> u64 with Overflow = up(n + 1)\n"), List(T027 -> "up"))
+    assertEquals(found("fn up(n: u64) -> u64 = up(n)\n"), List(T027 -> "up"))
     assertEquals(found("cap Sz:\n    fn sz() -> u64 = self.sz()\n"), List(T028 -> "Sz.sz"))
     assertEquals(found("rec fn f(rec: u64) -> u64 = rec\n"), List(W118 -> "f"))
     assertEquals(found("cap Sz:\n    rec fn sz() -> u64\n").map(_._1), List(P001))

@@ -247,6 +247,13 @@ object Parser:
     val start = src.lineOffsets(src.lineOf(offset) - 1)
     src.content.indexWhere(_ != ' ', start) - start + 1
 
+  /** Skip what stands on indented lines, and their DEDENTs: a declaration starts in column 1. */
+  @tailrec
+  private def skipIndented(s: ParserState)(using Reporter): ParserState =
+    val kind = s.current.kind
+    if kind == TokenKind.Eof || (kind != TokenKind.Dedent && lineIndent(s.current.span.start) == 1) then s
+    else skipIndented(s.advance)
+
   /** True where a construct that ends with its line, on a line indented at `indent`, has ended:
     * at EOF, a DEDENT, a [[waited]] token, or a token at column `indent` or less, which starts a
     * line indented no deeper: a NEWLINE (its span is the next line's first token), or a token on
@@ -371,7 +378,8 @@ object Parser:
     val s1 = skipNewlines(s0)
     val (s2, items) = withAnchors(s1, Anchors.topLevel) { st =>
       /** Items at top level are separated by NEWLINE; allow blank lines. An item that parsed
-        * without error must end with its line; after one with an error, its own recovery decides.
+        * without error must end with its line; after one with an error, its own recovery decides, and what
+        * is left on indented lines belongs to it.
         */
       @tailrec
       def loop(state: ParserState, acc: List[Tree]): Parsed[List[Tree]] =
@@ -380,7 +388,7 @@ object Parser:
           val errors = reporter.errorCount
           val (state1, item) = parseTopItem(state)
           val state2 = skipNewlines(
-            if reporter.errorCount > errors then state1
+            if reporter.errorCount > errors then skipIndented(state1)
             else
               expectLineEnd(
                 state1,

@@ -69,7 +69,7 @@ fn top(t: Tree of H) -> u64 with Console =
         Tree.Leaf => 0
         Tree.Node(_, h, _) => h.n
 
-fn run(i: u64) -> u64 with Console + Fail of String + Diverge =
+fn run(i: u64) -> u64 with Console + Fail of String =
     if i == 0: [1, 2, 3].map((n) -> open(n)).size()
     else if i == 1: top(tree().map((n) -> open(n)))
     else if i == 2: List.unfold(1, (n, build) -> if n > 4: List.Nil else: List.Cons(open(n), build(n.wrappingAdd(1)))).size()
@@ -88,12 +88,12 @@ fn run(i: u64) -> u64 with Console + Fail of String + Diverge =
             if s.n > 1: Tree.Leaf
             else: Tree.Node(build(H.H(s.n.wrappingAdd(2))), open(s.n.wrappingAdd(if i == 13: 13 else: 2)), build(H.H(s.n.wrappingAdd(1))))))
 
-fn show(i: u64) -> () with Console + Diverge =
+fn show(i: u64) -> () with Console =
     let said = handle run(i).show():
         Fail.fail(e) => e
     Console.printLine(s"$i: $said")
 
-fn main() -> () with Console + Diverge =
+fn main() -> () with Console =
     show(0)
     show(1)
     show(2)
