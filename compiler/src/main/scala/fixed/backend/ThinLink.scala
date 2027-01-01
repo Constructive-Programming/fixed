@@ -4,7 +4,7 @@ import java.io.IOException
 import java.lang.ProcessBuilder.Redirect
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.attribute.FileTime
-import java.nio.file.{Files, Path, StandardCopyOption}
+import java.nio.file.{Files, LinkOption, Path, StandardCopyOption}
 import java.security.MessageDigest
 
 import scala.jdk.CollectionConverters.*
@@ -25,10 +25,16 @@ private[fixed] object ThinLink:
       s"link: $name: bitcode ${if bitcode then "kept" else "made"}, object ${if kept then "kept" else "made"}"
 
   /** The start of `main`, which the runtime calls: inlined there, an edit of it would change the runtime's object. */
-  private val entry = "(?m)^(define [^\n]*@\"?fx_u_main\"?\\(.*)\\{$".r
+  private val start = "(?m)^(define [^\n]*@\"?fx_u_main\"?\\(.*)\\{$".r
 
   /** How many files `store` keeps, those used last. */
   private val most = 1024
+
+  /** Whether `file` is one that a link keeps: a file itself, not a link to one, with a hash for a name. Nothing else in
+    * `store` is read or deleted. A `.part` file is none, so that of a link which was killed stays.
+    */
+  private def entry(file: Path): Boolean =
+    file.getFileName.toString.matches("[0-9a-f]{64}") && Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)
 
   /** Link `modules`, each with a name that can be a file's, into `out`. None if it cannot be done so: without `ld.lld`,
     * elsewhere than on Linux, or where a step fails; [[Backend.ship]] then does it, or says what is wrong.
@@ -59,7 +65,7 @@ private[fixed] object ThinLink:
       cpu: Option[String],
       compiler: Option[String]
   ):
-    private val texts = modules.toMap.view.mapValues(entry.replaceFirstIn(_, "$1noinline {")).toMap
+    private val texts = modules.toMap.view.mapValues(start.replaceFirstIn(_, "$1noinline {")).toMap
     private val cc = Backend.compilerFor(None, compiler)
     private val flags = Backend.cpuFlags(None, cpu)
     private val thin = Seq(cc, "-O2", "-flto=thin") ++ flags
@@ -67,11 +73,11 @@ private[fixed] object ThinLink:
 
     /** Files have names in `dir`, which are in what the steps make, so that they do not depend on where `dir` is.
       * The name of a unit is there too, so it is part of the key of what it makes. */
-    private def start(command: Seq[String]): Process =
+    private def begin(command: Seq[String]): Process =
       ProcessBuilder(command*).directory(dir.toFile).redirectErrorStream(true).redirectOutput(Redirect.DISCARD).start()
 
     private def all(commands: List[Seq[String]]): Boolean =
-      commands.grouped(sys.runtime.availableProcessors).forall(_.map(start).map(_.waitFor()).forall(_ == 0))
+      commands.grouped(sys.runtime.availableProcessors).forall(_.map(begin).map(_.waitFor()).forall(_ == 0))
 
     def run(): Option[List[Unit]] =
       val source = Backend.writeRuntime(dir, "fixed_rt.c")
@@ -107,22 +113,25 @@ private[fixed] object ThinLink:
     private def steps(files: List[(String, String, String)])(command: String => Seq[String])
         : Option[Map[String, Boolean]] =
       val had = files.map { (n, file, key) =>
-        val kept = read(store.resolve(key))
+        val kept = if Files.isSymbolicLink(store) then None else read(store.resolve(key))
         kept.foreach(Files.write(dir.resolve(file), _))
         if kept.isEmpty then fresh += key -> dir.resolve(file)
         n -> kept.isDefined
       }.toMap
       Option.when(all(files.map(_._1).filterNot(had).map(command)))(had)
 
-    /** Keep what this link made, now that all of it is known to be good, and no more than [[most]] files. */
+    /** Keep what this link made, now that all of it is known to be good, and no more than [[most]] files. A `store` that is
+      * a symbolic link may lead to a directory of something else: nothing is kept there.
+      */
     private def keep(): scala.Unit =
       try
-        val _ = Files.createDirectories(store)
-        fresh.result().foreach((key, file) => write(store.resolve(key), Files.readAllBytes(file)))
-        val files = Using.resource(Files.list(store))(_.iterator.asScala.toList)
-        if files.sizeIs > most then
-          files.map(f => Try(Files.getLastModifiedTime(f)).getOrElse(FileTime.fromMillis(0)) -> f)
-            .sortBy(-_._1.toMillis).drop(most).foreach((_, f) => Files.deleteIfExists(f))
+        if !Files.isSymbolicLink(store) then
+          val _ = Files.createDirectories(store)
+          fresh.result().foreach((key, file) => write(store.resolve(key), Files.readAllBytes(file)))
+          val files = Using.resource(Files.list(store))(_.iterator.asScala.filter(entry).toList)
+          if files.sizeIs > most then
+            files.map(f => Try(Files.getLastModifiedTime(f)).getOrElse(FileTime.fromMillis(0)) -> f)
+              .sortBy(-_._1.toMillis).drop(most).foreach((_, f) => Files.deleteIfExists(f))
       catch case _: IOException => ()
 
   private def digest(bytes: Array[Byte]): Array[Byte] = MessageDigest.getInstance("SHA-256").digest(bytes)
@@ -131,7 +140,7 @@ private[fixed] object ThinLink:
 
   /** What `file` has, which ends in its hash; none if it is not there, or not whole. Used now, it is kept longer. */
   private def read(file: Path): Option[Array[Byte]] =
-    Try(Files.readAllBytes(file)).toOption.map(_.splitAt(32)).collect {
+    Option.when(entry(file))(file).flatMap(f => Try(Files.readAllBytes(f)).toOption).map(_.splitAt(32)).collect {
       case (sum, content) if java.util.Arrays.equals(sum, digest(content)) =>
         val _ = Try(Files.setLastModifiedTime(file, FileTime.fromMillis(System.currentTimeMillis())))
         content

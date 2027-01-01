@@ -132,6 +132,43 @@ class ThinLinkSuite extends fixed.SlowTests, LinkedPackages:
     val _ = Files.writeString(store(at), "")
     (1 to 2).foreach(_ => assertEquals(units(at, prints(0, 0))("app"), made))
 
+  dir.test("Rule CM8.9: a full store loses the files of links used longest ago, and nothing else"): at =>
+    build(at)
+    val _ = units(at, prints(0, 0))
+    val mine = files(at).toSet
+    def old(file: Path): Path = Files.setLastModifiedTime(file, java.nio.file.attribute.FileTime.fromMillis(0))
+    def name(k: Int) = f"$k%064x"
+    val entries = (1 to 1030).map(k => old(Files.writeString(store(at).resolve(name(k)), ""))).toSet
+    val outside = old(Files.writeString(at.resolve("outside"), "outside"))
+    val others = List("notes.txt", "1234.part", name(1) + ".part", name(2).toUpperCase + "A", "a" * 63)
+      .map(n => old(Files.writeString(store(at).resolve(n), n)))
+    val linked = Files.createSymbolicLink(store(at).resolve(name(2000)), outside)
+    val folder = old(Files.createDirectory(store(at).resolve(name(2001))))
+    assertEquals(units(at, prints(0, 0)).values.toSet, Set(kept))
+    val now = files(at).toSet
+    assertEquals((now & (entries ++ mine)).size, 1024)
+    assert(mine.subsetOf(now), "the files used last")
+    others.foreach(f => assertEquals(Files.readString(f), f.getFileName.toString))
+    assert(Files.isSymbolicLink(linked) && Files.isDirectory(folder))
+    assertEquals(Files.readString(outside), "outside")
+    assertEquals(units(at, prints(0, 0)).values.toSet, Set(kept))
+
+  dir.test("Rule CM8.9: a store that is a symbolic link is not read and not written, and the link is done"): at =>
+    build(at)
+    val first = units(at, prints(0, 0))
+    val whole = bytes(at.resolve("exe"))
+    val away = Files.move(store(at), at.resolve("away"))
+    val _ = Files.createSymbolicLink(store(at), away)
+    (1 to 1030).foreach(k => Files.writeString(away.resolve(f"$k%064x"), ""))
+    def state = Files.list(away).iterator.asScala.map(f => f -> Files.getLastModifiedTime(f)).toMap
+    val before = state
+    (1 to 2).foreach(_ => assertEquals(units(at, prints(0, 0)).removed("fx-runtime"), first.removed("fx-runtime")))
+    assertEquals(bytes(at.resolve("exe")), whole)
+    assertEquals(state, before)
+    Files.delete(store(at))
+    val _ = Files.move(away, store(at))
+    assertEquals(units(at, prints(0, 0)).values.toSet, Set(kept), "the same files in a folder of their own")
+
   dir.test("Rule CM8.9: links at the same time use one store"): at =>
     build(at)
     val one = units(at, prints(0, 0))
