@@ -347,8 +347,8 @@ Sum satisfies Monoid:
 pub fn total(n: u64) -> u64 with Arithmetic = upto(n).foldMap((i) -> Sum.Sum(spin(9, i) % 1000)).n
 """
     both(at, "use lib.{total}\n" + prints("total(1000).show()", "Console + Arithmetic"), lib + sum)
-    val ir = PackageCompiler.relinked(List("app", "lib").map(at.resolve), internal = true).toOption.flatten.get
-    assert(ir.contains("#runs"))
+    val units = PackageCompiler.relinked(List("app", "lib").map(at.resolve), internal = true).toOption.flatten.get
+    assert(units.exists(_._2.contains("#runs")))
     assertEquals(ran(at, List("app", "lib"))._1, "499500\n")
 
   fuses(

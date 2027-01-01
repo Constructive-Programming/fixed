@@ -175,7 +175,7 @@ object PackageCompiler:
     * LLVM IR they have now ([[Backend.fused]]). Core that this reads and that is not valid is an error; where the body tier
     * of one begins as one without such Core ([[PackageCodec.hasEarly]]), it reads none.
     */
-  def relinked(dirs: List[Path], internal: Boolean): Either[PackageError, Option[String]] =
+  def relinked(dirs: List[Path], internal: Boolean): Either[PackageError, Option[List[(String, String)]]] =
     if !dirs.forall(PackageCodec.hasEarly) then Right(None)
     else
       Deep.run {
@@ -185,7 +185,7 @@ object PackageCompiler:
       }
 
   /** The program of `ps` with fusion across them, or why there is none. */
-  private[fixed] def fused(ps: List[PackageArtifact], internal: Boolean): Either[String, String] =
+  private[fixed] def fused(ps: List[PackageArtifact], internal: Boolean): Either[String, List[(String, String)]] =
     val none = CompilationUnit(SourceFile("link", ""), typing = Some(TyperPhase.prelude))
     val parts =
       for p <- ps; b <- p.body; f <- b.fuse; ir <- p.llvmIr if ArtifactJson.sha256(ir) == f.llvmHash yield f.early

@@ -410,6 +410,10 @@ A program that this does not take is linked as before: one that reaches a handle
 value that has to be released. `FusedLinkSuite` compares each supported form with the same sources in one package, by
 output, cells, counts and reuse, and has one program for each refusal. `RelinkSuite` has programs without codata.
 
+`clang` then compiles the program in a part for each package, which inline from each other, so that a later link can use
+the parts again ([step 7 of incremental compilation](incremental-compilation.md#step-7-a-release-link-that-uses-its-work-again)).
+The tables above are of one module; the numbers of parts are there.
+
 ## Fields of a one-word record
 
 A pair of two `u32` is one word (`spec/compilation_model.md` Rule CM3.5). A loop that has such a pair as its state joins

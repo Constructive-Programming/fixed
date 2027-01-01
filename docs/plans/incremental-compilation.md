@@ -1,8 +1,8 @@
 # Incremental compilation
 
-**Status: agreed, 2026-12-29. Steps 1 to 4 are built. The owner took all eight decisions in the table below. Steps 1 to 4 are built in order; steps 5 and 6 wait for the conditions they name.** The owner asked for a design of incremental compilation as a whole, of which a stored typed prelude is one part. Reviewed once for unneeded complexity, coherence, feasibility, scope and hidden assumptions; the findings are worked in.
+**Status: agreed, 2026-12-29. Steps 1 to 4 are built, and step 7, which the owner asked for on 2027-01-01. The owner took all eight decisions in the table below. Steps 1 to 4 are built in order; steps 5 and 6 wait for the conditions they name.** The owner asked for a design of incremental compilation as a whole, of which a stored typed prelude is one part. Reviewed once for unneeded complexity, coherence, feasibility, scope and hidden assumptions; the findings are worked in.
 
-**In short.** For the programs we have, the wait is not work repeated from the last compile. It is the JVM warming up, a proof's question built again although its answer is on disk, and `clang`. Steps 1 to 3 remove these. They make every compile faster and reuse nothing between two versions of a program. Steps 4 to 6 are the incremental part: packages, then bodies, then machine code.
+**In short.** For the programs we have, the wait is not work repeated from the last compile. It is the JVM warming up, a proof's question built again although its answer is on disk, and `clang`. Steps 1 to 3 remove these. They make every compile faster and reuse nothing between two versions of a program. Steps 4 to 7 are the incremental part: packages, then bodies, then machine code, of a development build and of a release link.
 
 ## The problem, measured
 
@@ -188,6 +188,47 @@ A development build would compile each function once, against the fixed conventi
 
 It does not wait for step 5, since `ship` is already the longer wait. **Starts when** `ship --dev` is too slow for a program someone works on. It needs its own plan.
 
+### Step 7. A release link that uses its work again
+
+A release link compiles all packages of a program as one (`spec/compilation_model.md` Rule CM8.7) and gave `clang` one module with the program and the runtime, so an edit of one line cost all of it again. The program is now divided again by package, `clang` compiles each part and the runtime apart, and ThinLTO inlines between them. What `clang` made is kept, and used again where all that it was made from is the same.
+
+**Built, 2027-01-01** (Rule CM8.9; `backend/LinkUnits.scala`, `backend/ThinLink.scala`), for programs that are linked as they were compiled too.
+
+Times of a link in ms, each after a real edit, with warm JVMs on four cores and the median of six rounds (`bench/packages/times.py`). `Before fusion` links the packages' own LLVM IR as one module, `one module` is the link of Rule CM8.7 before this step, and `units` is this step. The client is the application, and the library is the source of `std.stream` or the functions of the program in a package of their own:
+
+| Link | | Nothing new | Client edited | Library edited | First link |
+|---|---|---:|---:|---:|---:|
+| `numbers` and the library | before fusion | 2,546 | 2,548 | 2,537 | 2,522 |
+| | one module | 342 | 357 | 334 | 356 |
+| | units | **209** | **295** | **280** | 390 |
+| `series` and the library | before fusion | 2,462 | 2,459 | 2,440 | 2,456 |
+| | one module | 352 | 349 | 348 | 366 |
+| | units | **188** | **240** | **250** | 374 |
+| `median_filter` | before fusion | 607 | 604 | 604 | 610 |
+| | one module | 591 | 617 | 585 | 602 |
+| | units | **323** | **524** | **372** | 574 |
+| `rbset` | before fusion | 420 | 420 | 417 | 419 |
+| | one module | 449 | 444 | 423 | 414 |
+| | units | **186** | **302** | **289** | 417 |
+| `rstr` | before fusion | 206 | 205 | 207 | 201 |
+| | one module | 208 | 208 | 210 | 207 |
+| | units | **83** | **148** | **143** | 248 |
+
+Over all ten pairs of packages and against one module, a link with nothing new takes 48 % less, one after an edit of the client 23 % less, one after an edit of the library 25 % less, and a first link 4 % more.
+
+- **A first link of a small program is slower**: `rstr` by 40 ms, which is more than the 10 % that a program may lose. The runtime is compiled apart, which takes 140 ms of one core however little of it a program uses. Later links use that object again, unless the program starts or stops to use a function of the runtime.
+- **What is left is mostly the compiler's own**: reading the packages and its passes over the whole program run each time, about 150 of the 209 ms of `numbers`. To keep their results needs what step 5 needs.
+- **An edit in a stage of a stream changes the client's code**, since the stages fuse into it. So both parts are made again, and only the runtime's is not.
+- **The programs run as before.** They take at most 5.1 % more instructions than as one module and at most 2.5 % more cycles, but for `series` with the library: 11.2 million instructions in place of 9.5, in the same number of cycles. A call between two packages that `clang` does not inline is the cause. The code of a program grows by 3 % at most, and of `median_filter` by 9 %.
+- **Programs that are not compiled as one gain most.** Linked from the packages' own IR, a first link of `numbers` takes 1.0 s in place of 2.5 s, one with nothing new 0.1 s, and its code halves, since what nothing uses is left out.
+
+Two calls decide how much is used again, and both were measured:
+
+- The runtime calls `main`. Inlined there, every edit of `main` would change the runtime's object, so it is not inlined.
+- The functions that call closures (Rule CM8.8.a) may be inlined, although a library then depends on the closures of its clients. Without that, a loop over closures of another package took 3,300 million instructions in place of 2,070 million (and 2,700 million as one module).
+
+`ThinLinkSuite` has an edit of each side, an edit that is undone, options, another `clang`, damaged and missing files, a folder that cannot be written and links at the same time, and compares the bytes of the executable with those of a first link. `LinkUnitsSuite` has the division. The programs of the corpus were also linked with their functions divided at random into three parts, in four variants each: 1,212 links gave the results of a build from source. That run found a fault that no package had shown, a table in one part that names a function of another.
+
 ### Not proposed
 
 - **Keeping the output of whole commands.** After step 2 a repeated check costs 0.05 to 0.4 s, and a key would have to name every input of a command: `props.lock`, the paths, the tools, the environment. A forgotten one gives a wrong answer. `a + b` can pass the checked program from stage to stage in one process.
@@ -213,6 +254,7 @@ Each step changes its documents with it: step 1 the key in `spec/properties.md`;
 | D6 | Do packages get a hash of their public surface? | Yes, after steps 1 to 3. **Agreed, 2026-12-29** |
 | D7 | Is the outline of step 5 right, and does it wait for a package that takes a second? | Yes to both. **Agreed, 2026-12-29** |
 | D8 | Does machine code per definition wait for `ship --dev` to be too slow? | Yes. **Agreed, 2026-12-29** |
+| D9 | Does a release link keep what it made, and where? | Yes, beside the application's compiled package and not in the user's cache (D4). **Asked for by the owner, 2027-01-01** |
 
 ## Sources
 

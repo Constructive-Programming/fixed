@@ -112,11 +112,14 @@ object Early:
       case Drop(x, b)   => Drop(x, mapped(b)(to))
       case Ret(a)       => Ret(atom(a))
 
+  /** `parts` with that of `main` first. */
+  private[backend] def ordered(parts: List[Early]): List[Early] = parts.sortBy(p => !p.fns.exists(_.name == "main"))
+
   /** `parts` as one program, in which each function has copies for the types it is used at ([[Instances]]), and the
     * lowering `make` of what is known of its types, with the facts of all packages; or why the link cannot compile it so.
     */
   def linked(parts: List[Early], make: Map[String, Shape] => Lower): Either[String, (List[Fn], Lower)] =
-    val named = parts.sortBy(p => !p.fns.exists(_.name == "main")).zipWithIndex.map((p, i) => Named(p, i))
+    val named = ordered(parts).zipWithIndex.map((p, i) => Named(p, i))
     val symbols = named.flatMap(n => n.part.fns.map(f => s"${n.part.pkg}::${f.name}" -> n.fn(f.name))).toMap
     val (types, all) = named.foldLeft((Shape.Names(), List.empty[Fn])) { case ((types, fns), n) =>
       (types ++ n.part.types.marked(n.mark), fns ++ n.part.fns.map(Renaming(n.mark, n.fn, symbols.get, n.mark)(_)))

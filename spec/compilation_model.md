@@ -2,10 +2,12 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.65
+**Status:** Draft v0.3.66
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2027-01-01
 **Why this document exists.** Until v0.3 of `spec/memory_management.md` the compilation model was implicit: lowering monomorphised every function from `main`, and code that could not be monomorphised (higher-order code, separate compilation) was a special case handled by class witnesses. This document reverses the default. Every function has one **baseline** version that is polymorphic and passes witnesses, in the style of Neut. Specialised versions are an optimisation added where the compiler can identify the types, ownership and classes that matter. A package cannot know how the rest of the program uses an abstract type it declares, so a choice of representation that depends on that use is made when the application is linked, from summaries, and bound by the linker: **decide late, compile early** (§8). The decisions behind it are recorded in `docs/decisions/P1`–`P6`.
+
+**Changes from v0.3.65.** New Rule CM8.9: a release link uses again what earlier links made, where all that it was made from is the same. Rule CM8.8.a, as built: the link writes each dispatch function once, in a module of its own. No program changes its result.
 
 **Changes from v0.3.64.** Rules CM7.3 and CM8.7, as built: a release link compiles every program as one whose packages ship the Core that it needs for that, with codata or without. The part `link` of a body tier, which served programs without codata, is gone. No program changes its result.
 
@@ -1068,7 +1070,22 @@ A release build strips `inspect` and `trace` unless a flag keeps them; the table
 - A package's own code cannot see which closures there will be. Its calls hand over the closure and every argument (demand `own`), and assume nothing about the escape of either, as for a floor entry (Rule CM6.4). A closure's code owns what it is given and drops what it only reads. A release build may clone callers for what the link knows (Rule CM8.7).
 - Adding, removing or changing a closure body is no ABI change: the interface does not name it, and the next link writes the calls again.
 
-*As built:* a program compiled from its source is its own link unit. The compiler gives its closures the tags 0, 1, … of a type of their own, and writes the dispatch functions, each with the closures that can reach its calls, before it infers demands (`backend/Dispatch.scala`), so the calls are not limited to `own`. The link of packages (`backend/ClosureLink.scala`) gives the closures of all packages one range of tags, not yet distinct from the tags of data. It writes a dispatch function into each package that calls it, with every closure whose kinds agree, and the linker keeps one. It then compiles the packages and the runtime as one module, so that the optimiser may inline a dispatch function, a closure's code and a function of another package. It refuses a package whose closures hold code pointers, as compilers before this rule made them
+*As built:* a program compiled from its source is its own link unit. The compiler gives its closures the tags 0, 1, … of a type of their own, and writes the dispatch functions, each with the closures that can reach its calls, before it infers demands (`backend/Dispatch.scala`), so the calls are not limited to `own`. The link of packages (`backend/ClosureLink.scala`) gives the closures of all packages one range of tags, not yet distinct from the tags of data. The tags go from the last package to the first, the application's, so a closure more in the application changes no tag of a library. It writes each dispatch function once, with every closure whose kinds agree, in a module of its own. The optimiser may inline a dispatch function, a closure's code and a function of another package: a release link compiles the packages in units that take such functions from each other (Rule CM8.9), and any other link compiles the packages and the runtime as one module. It refuses a package whose closures hold code pointers, as compilers before this rule made them
+
+### 8.9 Work that a link uses again (Rule CM8.9)
+
+**Rule CM8.9.** A link may use again what an earlier link made, if all that it was made from is the same. This changes no result: the executable has the same bytes as one linked with nothing kept. What is kept may be deleted at any time.
+
+*As built* (`backend/ThinLink.scala`), for a release link of an executable for the machine it runs on, which is a Linux with `ld.lld`:
+
+- **The units** are the packages, the C runtime, and the dispatch functions where Rule CM8.8.a needs them. A program that the link compiles as one (Rule CM8.7) is divided again by the package that each function is from (`backend/LinkUnits.scala`). A copy for the types of a caller belongs to the package of the function that it copies. In each unit, what the compiler named by counting is numbered by its place there, so an edit of one package changes no name in another.
+- **The steps.** `clang` compiles each unit to bitcode. `ld.lld` reads a summary of all units and says which functions each takes from the others to inline them, and which names others use (LLVM calls this ThinLTO). `clang` compiles each unit to an object with that. A last link joins the objects and leaves out what nothing uses. The summary and the last link are made each time.
+- **What is kept** is the bitcode and the object of each unit, in the folder `link` of the application's compiled package, beside its artifacts: nothing of a program goes to the user's cache.
+- **Keys.** Bitcode is found by the hash of the LLVM IR, of the version of `clang` with its flags, the processor among them, and of the runtime's source with the headers it includes. An object is found by the hash of its bitcode, of what `ld.lld` said of the unit, and of the bitcode of each unit that it takes from. So a library whose body changed makes an application's object stale only if the application has code of it, or uses other names of it than before.
+- **Safety.** A file ends up in the folder only after the whole link succeeded. Each has the hash of its content, and one that does not match is made again. A file is written under another name and then renamed, and a link works on copies of its own, so links at the same time can share a folder. The folder keeps the 1,024 files used last.
+- **Otherwise** a link makes everything again, as one module: with `--dev`, `--target`, `--sysroot` or `--save-temps`, for a `.ll` output, without `ld.lld`, and where a step fails, so that the message is that of the ordinary build.
+
+A link reads all packages and runs the compiler's own passes over the program each time; only the work of `clang` is kept.
 
 ## 9. Open questions
 

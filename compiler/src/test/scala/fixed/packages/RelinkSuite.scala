@@ -198,7 +198,10 @@ class RelinkSuite extends fixed.SlowTests, LinkedPackages:
     val sites = (ir: String) => ir.linesIterator.count(_.contains("call ptr @fx_lanes("))
     val before = List("app", "lib").map(p => sites(Files.readString(at.resolve(s"$p/package.ll")))).sum
     val ir =
-      fixed.driver.PackageCompiler.relinked(List("app", "lib").map(at.resolve), internal = true).toOption.flatten.get
+      fixed.driver.PackageCompiler.relinked(
+        List("app", "lib").map(at.resolve),
+        internal = true
+      ).toOption.flatten.get.map(_._2).mkString
     assertEquals((before, sites(ir)), (1, 1), "the digits of a number")
 
   dir.test("Rule CM7.3: a link that reads a body tier refuses one that does not fit its package"): at =>
