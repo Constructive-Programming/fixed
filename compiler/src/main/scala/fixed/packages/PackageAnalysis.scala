@@ -54,7 +54,9 @@ object PackageAnalysis:
         val link =
           for a <- analysed if relink; ir <- llvmIr; origins <- Relink.origins(a, ir)
           yield RelinkTier(origins, ArtifactJson.sha256(ir))
-        Some(BodyTier(manifest.name, interfaceHash = "", bodies = shipped, link))
+        val fuse =
+          for a <- analysed if relink; ir <- llvmIr; early <- a.early yield FuseTier(early, ArtifactJson.sha256(ir))
+        Some(BodyTier(manifest.name, interfaceHash = "", bodies = shipped, link, fuse))
 
     val iface = InterfaceTier(
       name = manifest.name,

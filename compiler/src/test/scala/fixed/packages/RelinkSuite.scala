@@ -1,22 +1,14 @@
 package fixed.packages
 
-import java.io.ByteArrayOutputStream
-import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
 
-import fixed.backend.{Backend, Native, Relink}
-import fixed.cli.{Commands, CommonOptions, LinkCli, ShipConfig}
+import fixed.backend.{Backend, Relink}
 
 /** Which programs of several packages a release link compiles again from the Core that the packages ship, so that frame
   * cells can borrow across them (`spec/compilation_model.md` Rules CM7.3, CM8.7), and that every other one is linked from
   * the packages' LLVM IR as before.
   */
-class RelinkSuite extends fixed.SlowTests:
-
-  private val dir = FunFixture[Path](
-    _ => Files.createTempDirectory("fixed-relink"),
-    d => Files.walk(d).sorted(java.util.Comparator.reverseOrder()).forEach(Files.delete(_))
-  )
+class RelinkSuite extends fixed.SlowTests, LinkedPackages:
 
   private val two = "pub data Two:\n    End\n    More(v: String, k: u64, next: Two)\n\n" +
     "rec fn sum(t: Two) -> u64 =\n    match t:\n        Two.End => 0\n" +
@@ -34,47 +26,6 @@ class RelinkSuite extends fixed.SlowTests:
     "fn main() -> () with Console = Console.printLine(go(100, \"a\".concat(3.show()), 0).show())\n"
 
   private val printed = "1200\n"
-
-  private def quiet(f: => Int): (Int, String) =
-    val err = ByteArrayOutputStream()
-    (Console.withOut(ByteArrayOutputStream())(Console.withErr(err)(f)), err.toString(UTF_8))
-
-  private def compile(at: Path, name: String, source: String, deps: List[String] = Nil, flags: List[String] = Nil)(
-      ships: Boolean = true
-  ): Unit =
-    val src = Files.createDirectories(at.resolve(s"$name-src"))
-    val of = deps.map(d => s"\"$d\":\"${at.resolve(d)}\"").mkString("{", ",", "}")
-    val _ = Files.writeString(src.resolve("src.fixed"), source)
-    val _ = Files.writeString(
-      src.resolve("fixed.json"),
-      s"""{"format":"fixed-package-manifest","version":1,"name":"$name","versionLabel":"0.1.0",""" +
-        s""""sources":["src.fixed"],"dependencies":$of,"ship-bodies":$ships}"""
-    )
-    val args = List("compile", src.toString, "-o", at.resolve(name).toString) ++ flags
-    val (code, errors) = quiet(Commands.run(args.toArray))
-    assertEquals(code, 0, errors)
-
-  private def link(at: Path, packages: List[String], flags: String*): (Int, String) =
-    val args = "link" :: packages.map(at.resolve(_).toString) ++
-      List("-o", at.resolve("exe").toString, "--lock", at.resolve("lock").toString) ++ flags
-    quiet(LinkCli.run(args, CommonOptions(), ShipConfig(stats = true)))
-
-  /** What the linked program prints, and its counters. */
-  private def ran(at: Path, packages: List[String], flags: String*): (String, Map[String, Long]) =
-    val (code, errors) = link(at, packages, flags*)
-    assertEquals(code, 0, errors)
-    ran(at.resolve("exe"))
-
-  private def ran(exe: Path): (String, Map[String, Long]) =
-    val (status, out, err) = Native.run(exe)
-    assertEquals(status, 0, err)
-    val counts = Native.counters(err)
-    assertEquals(counts("allocs"), counts("frees"), err)
-    assertEquals(counts("frame_allocs"), counts("frame_frees"), err)
-    (out, counts)
-
-  private def body(at: Path, pkg: String): BodyTier =
-    PackageCodec.readPackage(at.resolve(pkg)).fold(e => fail(e.message), _.body.get)
 
   private def part(b: BodyTier): Relink.Part =
     Relink.Part(b.pkg, b.bodies.map(f => f.symbol -> f.fn), b.link.get.origins)
@@ -121,6 +72,21 @@ class RelinkSuite extends fixed.SlowTests:
     compile(at, "mid", "use lib.{Two}\n\npub fn more(t: Two) -> Two = Two.More(\"a\", 1, t)\n", List("lib"))()
     compile(at, "app", main, List("lib", "mid"))()
     List(Nil, List("--dev")).foreach(flags => assertEquals(ran(at, List("app", "mid", "lib"), flags*)._1, "6\n"))
+
+  dir.test("Rule CM7.1: a declaration that names a type of a package that the importer does not list is an error"):
+    at =>
+      compile(at, "lib", lib.replace("rec fn sum", "pub rec fn sum"))()
+      val mid = "use lib.{Two, sum}\n\npub fn none() -> Two = Two.End\n\npub fn counted(t: Two) -> u64 = sum(t)\n\n" +
+        "pub data Held:\n    Held(t: Two)\n\npub fn held() -> Held = Held.Held(Two.End)\n\npub fn one() -> u64 = 1\n"
+      compile(at, "mid", mid, List("lib"))()
+      def app(of: String, e: String) =
+        s"use mid.{$of}\nuse std.io.Console\n\nfn main() -> () with Console = Console.printLine(($e).show())\n"
+      List(app("none, counted", "counted(none())"), app("held", "match held():\n        _ => 1")).foreach { source =>
+        val (code, errors) = compiled(at, "app", source, List("mid"))
+        assert(code == 2 && errors.contains("`Two` of package `lib`"), s"$code $errors")
+      }
+      compile(at, "app", app("one", "one()"), List("mid"))()
+      assertEquals(ran(at, List("app", "mid", "lib"))._1, "1\n")
 
   dir.test("Rule CM8.7: a closure that a copy of its caller does without is no hindrance"): at =>
     compile(at, "lib", lib)()
@@ -178,7 +144,7 @@ class RelinkSuite extends fixed.SlowTests:
   asBefore("a package ships no bodies")(at => compile(at, "lib", lib)(ships = false))
   asBefore("a body tier of version 1"): at =>
     val p = PackageCodec.readPackage(at.resolve("lib")).fold(e => fail(e.message), identity)
-    val _ = PackageCodec.writePackage(at.resolve("lib"), p.copy(body = p.body.map(_.copy(link = None))))
+    val _ = PackageCodec.writePackage(at.resolve("lib"), p.copy(body = p.body.map(_.copy(link = None, fuse = None))))
     assert(Files.readString(at.resolve("lib/body.json")).contains("\"version\":1"))
   asBefore("the LLVM IR is not the one the bodies were shipped with"): at =>
     val ll = at.resolve("lib/package.ll")
@@ -239,7 +205,7 @@ class RelinkSuite extends fixed.SlowTests:
       assertEquals(link(at, List("app", "lib"), "--dev")._1, 0, why)
     refused("another function", text.replace("\"once\"", "\"ones\""))
     refused("not JSON", text.dropRight(20))
-    refused("a version to come", text.replace("\"version\":2", "\"version\":3"))
+    refused("a version to come", text.replace("\"version\":3", "\"version\":4"))
     refused("no link tier", text.replace("\"link\"", "\"lint\""))
     Files.delete(file)
     val missing = fixed.driver.PackageCompiler.relinked(List("app", "lib").map(at.resolve), internal = true)

@@ -101,7 +101,7 @@ fixed compile app -o out/app
 fixed link out/app out/lib -o out/program --explain-selection --format json
 ```
 
-List the application first, followed by its compiled dependencies. The default `fixed.lock` lives in the first input directory or beside a source input. Use `--lock <path>` to override it. Native linking uses Clang. A link without `--dev` compiles the packages again as one program where the bodies they ship allow it and it saves allocations ([Rule CM8.7](spec/compilation_model.md#87-clones-at-link-rule-cm87)); any other program is linked from the `package.ll` files. Combining multiple modules into a single `.ll` file requires `llvm-link`.
+List the application first, followed by its compiled dependencies. The default `fixed.lock` lives in the first input directory or beside a source input. Use `--lock <path>` to override it. Native linking uses Clang. A link without `--dev` compiles the packages again as one program where the bodies they ship allow it and it can save allocations, by fusing codata across them or by lending ([Rule CM8.7](spec/compilation_model.md#87-clones-at-link-rule-cm87)); any other program is linked from the `package.ll` files. Combining multiple modules into a single `.ll` file requires `llvm-link`.
 
 For a single source, try `fixed ship app.fixed -o app --profile profile.json --objective energy --explain-selection`. The built-in objectives are `cycles` (default), `elapsed-time`, `energy` and `average-power`. Use `--cost-fn <file.json>` for a declarative objective. The [linker tests](compiler/src/test/scala/fixed/linker/LinkerSuite.scala) include a complete example that divides total energy by elapsed time. The v1 profile, objective and lock formats are provisional.
 

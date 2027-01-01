@@ -57,7 +57,7 @@ private[backend] trait Generated:
     val ws = hidden(args :+ r)
     val making = makingOf(name, List(r), span, noHoles)
     if !para then fusible(name, Fusion.Kind.Fold, data, making)
-    if form != Form.Eager && args.forall(typeParamsIn(_).isEmpty) then mandatoryDerived += name
+    if form != Form.Eager then derived(args, name)
     instance(name) {
       val x = typed(fresh("x", ctype(Type.TypeRef(data, args), span)), Type.TypeRef(data, args), span)
       val callbacks = foldCallbacks(data)
@@ -129,7 +129,7 @@ private[backend] trait Generated:
       (generatedName(data, args, s"${member}Down", shown(r)), generatedName(data, args, s"${member}Up", shown(r)))
     if member == "fold" then
       foldLoops ++= List(down, up)
-      if args.forall(typeParamsIn(_).isEmpty) then mandatoryDerived ++= List(down, up)
+      derived(args, down, up)
     val bottom = emptyTag(data)
 
     /** A frame's tag differs from that of the empty cell `enterLoop` passes, the bottom of the
@@ -210,13 +210,12 @@ private[backend] trait Generated:
     val name = generatedName(data, args, if noHoles then s"$member$rec" else member, at)
     val making = makingOf(name, args :+ seed, span, noHoles)
     val ws = hidden(args :+ seed) ++ making.params
-    val known = args.forall(typeParamsIn(_).isEmpty)
     val kind =
       if how.stops then Fusion.Kind.UnfoldDone else if how.bounded then Fusion.Kind.UnfoldN else Fusion.Kind.Unfold
     fusible(name, kind, data, making)
     if how.skips then skipping += name
     if noHoles then holeless += name
-    if known then mandatoryDerived += name
+    derived(args, name)
     instance(name) {
       val limit = Option.when(how.bounded)(fresh("limit", u64))
       val (s, step) = (fresh("seed", seedType), fresh("step", CType.Boxed))
@@ -245,7 +244,7 @@ private[backend] trait Generated:
       val params = ws ++ limit ++ List(s, step) ++ end
       if linear(data) && !noHoles then
         val loopName = generatedName(data, args, s"${member}Loop", at)
-        if known then mandatoryDerived += loopName
+        derived(args, loopName)
         val loop = Loop(loopName, params, rem)
         val building = Building(data, args, noLeaf, making, loop)
         inOrderMember(name, building) { into =>
@@ -596,7 +595,7 @@ private[backend] trait Generated:
     val making = makingOf(name, List(accType), span, noHoles = false)
     val ws = hidden(args :+ accType) ++ making.params
     fusible(name, Fusion.Kind.FoldLeft, data, making)
-    if args.forall(typeParamsIn(_).isEmpty) then mandatoryDerived += name
+    derived(args, name)
     val t: Type.TypeRef = Type.TypeRef(data, args)
     instance(name) {
       val rt = ctype(accType, span)
@@ -676,7 +675,7 @@ private[backend] trait Generated:
     Var(s"w.${symbols(p).name.filter(_.isLetterOrDigit)}.${p.toInt}", CType.Witness)
 
   /** The witness parameter of a type parameter: a declared one, [[Generated.R]] or an implicit one. */
-  protected def witnessVar(t: Type): Var =
+  private[backend] def witnessVar(t: Type): Var =
     t match
       case Type.TypeRef(p, _)                            => witnessOf(p)
       case Type.TypeVar(n) if implicitBounds.contains(t) => Var(s"w.is.${-n}", CType.Witness)
@@ -691,7 +690,7 @@ private[backend] trait Generated:
     * No value has a row variable for its type: a member built at one is given any witness.
     */
   protected def witnessAtom(t: Type): Atom =
-    if isRow(t) then Atom.StaticWitness("imm8")
+    if isRow(t) then Atom.StaticWitness("imm8")(Some(CType.Imm(8, tagged = false)), Some(t))
     else if isTypeParam(t) then witnessVar(t)
     else if openData(t).isDefined then instanceWitness(t)
     else
@@ -699,7 +698,7 @@ private[backend] trait Generated:
         val c = ctype(t, Span.NoSpan)
         Atom.StaticWitness(
           if flat then sizeName(t) else if c.counted then "ref" else s"imm${Layout.width(c).getOrElse(8)}"
-        )
+        )(Some(c), Some(t))
       }
 
   /** The hidden witness parameters of a generated member at `types`: one per type parameter they
@@ -719,10 +718,12 @@ private[backend] trait Generated:
       case _ => t.children.flatMap(typeParamsIn).distinct
 
   /** Whether `t` mentions no type parameter: the part keys of its values are the same everywhere. */
-  def known(t: Type): Boolean = typeParamsIn(t).isEmpty
+  def known(t: Type): Boolean = t match
+    case Type.PrimType(k) => !Shape.open(k)
+    case _                => typeParamsIn(t).isEmpty
 
   /** Whether `t` is a type parameter: a declared one, [[Generated.R]] or an implicit one. */
-  protected def isTypeParam(t: Type): Boolean =
+  private[backend] def isTypeParam(t: Type): Boolean =
     t match
       case Type.TypeRef(p, _) => symbols(p).kind == fixed.core.SymKind.TypeParam
       case _                  => t == Generated.R || implicitBounds.contains(t)

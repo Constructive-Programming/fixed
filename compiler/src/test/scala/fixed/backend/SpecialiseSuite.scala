@@ -74,7 +74,7 @@ class SpecialiseSuite extends fixed.SlowTests:
       }
     )
     assert(step.isDefined, s"no step code of main calls the clone (${main.closures.map(_.name)})")
-    assertEquals(main.calls(pick).map(_.head), List(Atom.StaticWitness("ref")), "the baseline, with a witness")
+    assertEquals(main.calls(pick).map(_.head), List(Atom.StaticWitness("ref")()), "the baseline, with a witness")
 
   test("a function larger than B has no clone, reported as larger than B"):
     val a = hot.at(pickSize - 1)
@@ -128,7 +128,10 @@ class SpecialiseSuite extends fixed.SlowTests:
     assertEquals(Built(roomy, "outer").calls(Built(roomy, "inner")).size, 1, "the baseline passes its witness on")
     val tight = nested.at(Built(roomy, "outer").size)
     assertEquals(Built(tight, "inner").outcome, List("i64" -> "larger than B"))
-    assertEquals(Built(tight, "outer[i64]").calls(Built(tight, "inner")).map(_.head), List(Atom.StaticWitness("imm8")))
+    assertEquals(
+      Built(tight, "outer[i64]").calls(Built(tight, "inner")).map(_.head),
+      List(Atom.StaticWitness("imm8")())
+    )
 
   test("a fip body forces the clones it requests, whatever the budget, uncharged"):
     val a = Program(

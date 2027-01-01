@@ -434,7 +434,7 @@ private[backend] trait Cleanups:
     * here with a zero of `rt`, so that the cleanup after it still runs.
     */
   private[backend] def caught(rt: CType)(body: K => Expr)(after: Var => Expr): Expr =
-    val code = s"protect.${ids.next()}"
+    val code = s"${Cleanups.protect}${ids.next()}"
     val lowered = owner.withValue(code)(body(Expr.Ret(_)))
     val params = captures(lowered, Nil)
     fns(code) = Fn(code, params, rt, lowered)
@@ -477,6 +477,9 @@ private[backend] trait Cleanups:
 
 object Cleanups:
   val releasePrefix = "$release$"
+
+  /** What the name of code begins with that runs under a boundary for the cleanups after it ([[Cleanups.caught]]). */
+  val protect = "protect."
 
   /** An owner bound to `v`, of type `t`, introduced by `binder`, that the code moves at `sites` (identifiers, or field
     * selections that move one part) and not before: until then an abort cleans what it still owns

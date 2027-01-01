@@ -3,7 +3,7 @@ package fixed.packages
 import java.nio.file.Path
 
 import fixed.ast.ResumptionKind
-import fixed.backend.Fn
+import fixed.backend.{Early, Fn}
 import fixed.diagnostics.Diagnostic
 import fixed.json.ArtifactJson
 
@@ -347,14 +347,20 @@ final case class ShippedBody(name: String, symbol: String, isPublic: Boolean, bo
   */
 final case class RelinkTier(origins: Map[String, String], llvmHash: String)
 
-/** Optional body tier (`spec/compilation_model.md` Rule CM7.3). Without `link`, a link does not compile the package
-  * again.
+/** The Core of a package that a link compiles with its callers, so that codata fuses across packages (Rule CM8.7), and the
+  * hash of the LLVM IR that stands for the same code.
+  */
+final case class FuseTier(early: Early, llvmHash: String)
+
+/** Optional body tier (`spec/compilation_model.md` Rule CM7.3). With neither `link` nor `fuse`, a link does not compile
+  * the package again.
   */
 final case class BodyTier(
     pkg: String,
     interfaceHash: String,
     bodies: List[ShippedBody],
-    link: Option[RelinkTier] = None
+    link: Option[RelinkTier] = None,
+    fuse: Option[FuseTier] = None
 )
 
 /** Complete compiled package artifact. */

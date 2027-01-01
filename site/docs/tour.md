@@ -724,7 +724,9 @@ fixed link out/app out/fares -o program
 ```
 
 Some optimizations need the code on both sides of a call. Making one loop of
-the stages of a stream is one: it happens within a package, and not across two.
+the stages of a stream is one. `fixed link` does it across packages, from the
+code they ship beside their object code. With `--dev` it links what was
+compiled, which is faster to build.
 
 More: [Compiling packages](https://github.com/Constructive-Programming/fixed/blob/main/README.md#compiling-packages).
 

@@ -377,6 +377,31 @@ for the largest package of the tests that it reads. The part `link` adds 0.3% to
 Where a body tier has no such part, the link sees that from its first bytes and reads no more of it. A package
 whose own `main` runs a handler or an unknown closure gets no such part, as it could not be used.
 
+### Fusion across packages
+
+A package that exports stages over codata, and a client that puts them together, were linked as they were compiled: each
+element went through a closure and a cell for each stage. A release link now compiles such a program from the Core of its
+packages before fusion ([`backend/Early.scala`](../../compiler/src/main/scala/fixed/backend/Early.scala),
+[`backend/Instances.scala`](../../compiler/src/main/scala/fixed/backend/Instances.scala)). That Core is generic and has
+no types, so the packages also ship what the later passes ask of a type, by its name.
+
+`std.stream`, compiled once as a package of its own, with three clients (`fixed link` in release mode, 2027-01-01):
+
+| Client | Linked as compiled | Fused | One source |
+|---|---:|---:|---:|
+| `numbers`: cells | 3,500,263 | 3 | 3 |
+| `numbers`: instructions | 543.8 M | 4.226 M | 4.226 M |
+| `records`: cells | 7,250,056 | 750,002 | 750,002 |
+| `records`: instructions | 1,326.8 M | 216.2 M | 216.2 M |
+| `series`: cells | 6,000,081 | 3 | 3 |
+| `series`: instructions | 1,307.4 M | 9.477 M | 9.477 M |
+
+The cells left in `records` are the strings that the program makes.
+
+A program that this does not take is linked as before: one that reaches a handler which captures, a lane, a `fip fn`, or a
+value that has to be released. `FusedLinkSuite` compares each supported form with the same sources in one package, by
+output, cells, counts and reuse, and has one program for each refusal.
+
 ## Fields of a one-word record
 
 A pair of two `u32` is one word (`spec/compilation_model.md` Rule CM3.5). A loop that has such a pair as its state joins

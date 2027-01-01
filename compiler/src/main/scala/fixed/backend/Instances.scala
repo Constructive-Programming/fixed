@@ -1,0 +1,460 @@
+package fixed.backend
+
+import scala.collection.mutable
+import scala.util.boundary
+
+import fixed.backend.Atom.Var
+import fixed.backend.Expr.{Drop, Dup, Let, Ret}
+import fixed.core.Type
+
+/** Polymorphic Core at the types that a program uses it at (`spec/compilation_model.md` Rule CM8.7): each function gets a
+  * copy for the witnesses and tables that a call gives it, in which a value in a slot is one of the type known there, a
+  * call through a known table is a call of its entry, and data whose layout a witness decides is built and read as such.
+  * [[Lower]] does the same from types where it has them ([[Specialise]]); here there is Core alone, of several packages.
+  *
+  * The variables of a copy have names of their own, as they have other types there ([[Shape.Names]]).
+  *
+  * A copy also knows which closures do nothing, such as the cleanup of a type that needs none, and has no boundary
+  * around code after which nothing is cleaned up.
+  *
+  * What this does not know how to copy stays polymorphic and is called as such: no answer depends on a copy.
+  */
+private[backend] object Instances:
+
+  /** What is known of a variable. */
+  private enum Known:
+
+    /** The witness `name` of type `of`, whose name is `source` if it has a [[Shape]]; for data whose layout is computed, the types of its variants' fields, and whether
+      * this very function computes it: a static witness says how large such data is but not where its fields are.
+      */
+    case Witness(
+        name: String,
+        of: CType,
+        source: Option[String] = None,
+        variants: List[List[CType]] = Nil,
+        own: Boolean = false
+    )
+    case Table(atom: Atom)
+
+    /** A closure, or the unit of a call, that does nothing. */
+    case Idle
+
+    /** The environment of a closure whose code this is: what is known of its captures, their types before and, of those
+      * that it still holds, `left`; `idle` while this asks whether the closure does nothing.
+      */
+    case Env(captures: List[Option[Known]], types: List[CType], left: List[Option[CType]], idle: Boolean)
+
+  import Known.*
+
+  private type Facts = Map[String, Known]
+
+  /** One function at what is known of its parameters. */
+  private type Key = (String, List[Option[Known]])
+
+  /** The copies, or a function that has something which no copy of it can have: it stays as it is. */
+  private type Outcome = Either[String, Made]
+
+  /** The most copies, and the most of one function that are made one for the other: a function that calls itself at a type
+    * that grows has no last one.
+    */
+  private val most = 2000
+  private val chain = 4
+
+  /** Functions with copies; what each copy, and each variable of one, was made from; and the names of the types of these
+    * variables, with the shapes of those that no package has.
+    */
+  final case class Made(
+      fns: List[Fn],
+      functions: Map[String, String],
+      variables: Map[String, String],
+      types: Map[String, String],
+      shapes: Map[String, Shape]
+  )
+
+  /** The functions of `fns`, whose types are `types`, that `roots` reach, with their copies; `cleanups` are the variables
+    * with the evidence of a `Cleanup`.
+    */
+  def apply(fns: List[Fn], roots: List[String], types: Shape.Names, cleanups: Set[String]): Made =
+    val base = fns.map(f => f.name -> f).toMap
+
+    @annotation.tailrec
+    def settle(whole: Set[String]): Made =
+      val made = boundary[Outcome] {
+        val maker = Maker(base, types, cleanups, whole)
+        roots.foreach(maker.instance(_, Nil))
+        Right(maker.all)
+      }
+      made match
+        case Left(f)   => settle(whole + f)
+        case Right(to) => to
+    settle(Set.empty)
+
+  /** `whole`: the functions that have no copies. */
+  final private class Maker(base: Map[String, Fn], types: Shape.Names, cleanups: Set[String], whole: Set[String])(using
+      boundary.Label[Outcome]
+  ):
+    private val made = mutable.LinkedHashMap.empty[String, Fn]
+    private val origins = mutable.HashMap.empty[String, String]
+    private val variables = mutable.HashMap.empty[String, String]
+    private val sources = mutable.HashMap.empty[String, String]
+    private val named = mutable.HashMap.empty[Key, String]
+
+    private val shapes = mutable.HashMap.from(types.shapes)
+
+    def all: Made = Made(made.values.toList, origins.toMap, variables.toMap, sources.toMap, shapes.toMap)
+
+    /** The functions being copied, each for the next, and what the names of a copy's variables end in. */
+    private val at = scala.util.DynamicVariable(List.empty[(String, String)])
+    private def refuse(f: String = at.value.head._1): Nothing =
+      if whole(f) then sys.error(s"internal: `$f` cannot be linked as it is") else boundary.break(Left(f))
+
+    /** `f` with the names that its variables have in a copy. */
+    private def own(f: Fn, mark: String): Fn =
+      if mark.isEmpty then f else Renaming(mark, identity, _ => None)(f)
+
+    private def hidden(k: Option[Known]): Boolean = k.exists {
+      case _: (Witness | Table) => true
+      case _                    => false
+    }
+
+    /** The name of `f` at `known`, of its parameters in order, which is made if it is new. */
+    def instance(f: String, known: List[Option[Known]]): String =
+      val none = whole(f) || known.forall(_.isEmpty) || origins.sizeIs >= most || at.value.count(_._1 == f) >= chain
+      val key = (f, if none then Nil else known)
+      named.getOrElse(
+        key, {
+          val name = if none then f else s"$f[${origins.count(_._2 == f) + 1}]"
+          val mark = if none then "" else s".c${origins.size}"
+          if !none then origins(name) = f
+          val fn = own(base(f), mark)
+          val taken = fn.params.zip(key._2).collect { case (p, Some(k)) => p.name -> k }.toMap
+          val facts = if whole(f) then Map.empty else loaded(fn.body, taken)
+          val to = at.withValue((f, mark) :: at.value)(Fn(
+            name,
+            fn.params.filterNot(p => hidden(facts.get(p.name))).map(placed(_, facts)),
+            Typed(facts).tpe(fn.ret),
+            fn.body
+          ))
+          made(name) = to
+          named(key) = name
+          if whole(f) then Core.callees(fn.body).filter(base.contains).foreach(instance(_, Nil))
+          else
+            made(name) = to.copy(body = at.withValue((f, mark) :: at.value)(body(fn.body, facts)))
+            Core.tableEntries(made(name).body).foreach(instance(_, Nil))
+          name
+        }
+      )
+
+    /** `facts` with the witnesses and tables that code `e` takes from its closure or computes before any branch ends it: its
+      * parameters and its result may be of their types.
+      */
+    @annotation.tailrec
+    private def loaded(e: Expr, facts: Facts): Facts = e match
+      case Let(x, rhs, b) if x.ctype == CType.Witness || x.ctype == CType.Table =>
+        loaded(b, facts ++ learnt(x, rhs, facts).filter(k => hidden(Some(k))).map(x.name -> _))
+      case Let(_, _, b) => loaded(b, facts)
+      case _            => facts
+
+    /** `x` as the function being copied has it, whose type and origin are recorded. */
+    private def placed(x: Var, facts: Facts): Var =
+      val mark = at.value.head._2
+      if mark.nonEmpty then
+        val of = x.name.stripSuffix(mark)
+        variables(x.name) = of
+        sources ++= types.of.get(of).fold(x.ctype match
+          case CType.Slot(w) => facts.get(w).collect { case k: Witness => k.source }.flatten
+          case _             => None)(filled(_, mark, facts)).map(x.name -> _)
+      Typed(facts).variable(x)
+
+    /** The name that type `k` of a function whose variables end in `mark` has where `facts` are known, if what the passes
+      * ask of it is.
+      */
+    private def filled(k: String, mark: String, facts: Facts): Option[String] =
+      val known = Shape.parameters(k).distinct
+        .flatMap(w => facts.get(s"$w$mark").collect { case to: Witness => w -> to }).toMap
+      val several = known.values.filter(_.of.words.sizeIs > 1)
+      val to = Shape.filled(_, known.get(_).flatMap(_.source))
+      def make(k: String): Unit = if !shapes.contains(to(k)) then
+        types.shapes.get(k).foreach { one =>
+          shapes(to(k)) =
+            Shape.made(one, known.values.flatMap(_.source).flatMap(shapes.get).toList, several.nonEmpty, to)
+          one.slots.flatten.foreach(make)
+        }
+      make(k)
+      Option.when(several.forall(_.source.nonEmpty) && shapes.contains(to(k)))(to(k))
+
+    /** Types and atoms where `facts` are known. */
+    final private class Typed(facts: Facts):
+      def tpe(t: CType): CType = t match
+        case CType.Slot(w) => facts.get(w).collect { case w: Witness => w.of }.getOrElse(t)
+        case other         => other
+
+      def variable(x: Var): Var = Var(x.name, tpe(x.ctype))
+
+      def atom(a: Atom): Atom = a match
+        case x: Var => facts.get(x.name) match
+            case Some(w: Witness) =>
+              Atom.StaticWitness(w.name)(Some(w.of), w.source.map(Type.PrimType(_)))
+            case Some(Table(t))                      => t
+            case Some(Idle) if x.ctype == CType.Unit => Atom.UnitC
+            case _                                   => variable(x)
+        case Atom.DynTable(l, cs) => Atom.DynTable(l, cs.map(atom))
+        case other                => other
+
+      /** `a` for code that stays polymorphic, which may read data by the layout that a witness computed here has. */
+      def open(a: Atom): Atom =
+        val own = Some(a).collect { case x: Var => facts.get(x.name) }.flatten.collect {
+          case w: Witness if w.variants.nonEmpty => w.own
+        }
+        own.fold(atom(a))(if _ then a else refuse())
+
+      def known(a: Atom): Option[Known] = a match
+        case x: Var => facts.get(x.name).flatMap {
+            case e: Env     => Option.when(e.idle)(Idle)
+            case w: Witness => Some(w.copy(own = false))
+            case k          => Some(k)
+          }
+        case w: Atom.StaticWitness =>
+          val source = w.source.collect { case Type.PrimType(k) if shapes.contains(k) => k }
+          w.of.map(Witness(w.name, _, source))
+        case t: Atom.StaticTable                                      => Some(Table(t))
+        case Atom.DynTable(_, cs) if cs.forall(c => hidden(known(c))) => Some(Table(atom(a)))
+        case _                                                        => None
+
+    /** What `x = rhs` says of `x`. */
+    private def learnt(x: Var, rhs: Rhs, facts: Facts): Option[Known] =
+      val typed = Typed(facts)
+      rhs match
+        case Rhs.Move(a)                => typed.known(a)
+        case Rhs.Field(o: Var, slot, _) =>
+          facts.get(o.name) match
+            case Some(Env(captures, types, _, _))       => captures.lift(Layout.slots(types).indexOf(slot)).flatten
+            case Some(Table(Atom.DynTable(layout, cs))) =>
+              typed.known(cs(slot - Layout.captured(layout.entries.size, 0)))
+            case _ => None
+        case Rhs.Call(Accessors.instance, count :: fields, true) =>
+          val mark = at.value.headOption.fold("")(_._2)
+          val own = if x.name.endsWith(mark) then mark else ""
+          val name = types.of.get(x.name.stripSuffix(own)).flatMap(filled(_, own, facts))
+          data(count, fields.map(a => typed.known(a) -> a), name)
+        case Rhs.Closure(code, cs, "") if x.ctype.boxed =>
+          val env = Env(cs.map(typed.known), cs.map(_.tpe), Nil, idle = true)
+          Option.when(base(code).ret == CType.Unit && idle(code, Some(env) :: Nil))(Idle)
+        case _ => None
+
+    /** The witness of data with the name `name`, if it is known, and `count` variants, each given by the number of its fields and their witnesses. */
+    private def data(count: Atom, fields: List[(Option[Known], Atom)], name: Option[String]): Option[Known] =
+      @annotation.tailrec
+      def variants(left: List[(Option[Known], Atom)], done: List[List[(Option[Known], Atom)]])
+          : List[List[(Option[Known], Atom)]] =
+        left match
+          case (_, Atom.IntC(n, _)) :: rest => variants(rest.drop(n.toInt), rest.take(n.toInt) :: done)
+          case _                            => done.reverse
+      val each = variants(fields, Nil).map(_.map {
+        case (Some(w: Witness), _) => Size.of(w.name).map(_ -> w.of)
+        case _                     => None
+      })
+      Option.when(count == Atom.IntC(each.size, count.tpe) && each.flatten.forall(_.isDefined)) {
+        val (size, of) = Immediates.instance(each.map(_.flatten))
+        Witness(Size.witness(size), of, name, each.map(_.flatten.map(_._2)), own = true)
+      }
+
+    /** Whether a call of closure `c` with `as` does nothing: also where `c` is not known, if it cleans a number up.
+      *
+      * ponytail: by the form of the value alone; by its type, if data without a resource needs it behind such a closure.
+      */
+    private def still(c: Atom, as: List[Atom], typed: Typed): Boolean = (c, as) match
+      case _ if typed.known(c).contains(Idle) => true
+      case (c: Var, List(a))                  =>
+        cleanups(c.name.stripSuffix(at.value.headOption.fold("")(_._2))) &&
+        (typed.atom(a).tpe match
+          case _: (CType.Int | CType.Float) | CType.Bool | CType.Unit => true
+          case _                                                      => false)
+      case _ => false
+
+    private val proved = mutable.HashMap.empty[Key, Boolean]
+
+    /** Whether code `f` does nothing at `known`: what a cleanup is for a type that needs none. A walk of data that calls
+      * itself ends, as data does; no other call is looked into, since a function may not end.
+      */
+    private def idle(f: String, known: List[Option[Known]], under: Set[Key] = Set.empty): Boolean =
+      val key = (f, known)
+      def quiet(rhs: Rhs, facts: Facts): Boolean =
+        val typed = Typed(facts)
+        rhs match
+          case Rhs.Catch(g, as)         => base(g).ret == CType.Unit && idle(g, as.map(typed.known), under + key)
+          case Rhs.CallClosure(c, v, _) => still(c, v, typed)
+          case Rhs.If(_, t, e)          => silent(t, facts) && silent(e, facts)
+          case Rhs.Switch(_, cases)     => cases.forall((_, c) => silent(c, facts))
+          case Rhs.Call(g, _, true)     => Instances.quiet(g)
+          case _                        => PlainLets.plain(rhs, closures = true)
+      def silent(e: Expr, facts: Facts): Boolean = e match
+        case Let(x, rhs, b) => quiet(rhs, facts) && silent(b, facts ++ learnt(x, rhs, facts).map(x.name -> _))
+        case Ret(_)         => true
+        case _              => false
+      under(key) || proved.getOrElse(
+        key, {
+          val fn = base(f)
+          val all = silent(fn.body, fn.params.zip(known).collect { case (p, Some(k)) => p.name -> k }.toMap)
+          if under.isEmpty || !all then proved(key) = all
+          all
+        }
+      )
+
+    private def body(e: Expr, facts: Facts): Expr = e match
+      case Ret(a)         => Ret(Typed(facts).atom(a))
+      case Let(x, rhs, b) => let(x, rhs, b, facts)
+      case Dup(x, b)      => Dup(Typed(facts).variable(x), body(b, facts))
+      case Drop(x, b)     => Drop(Typed(facts).variable(x), body(b, facts))
+
+    private def let(x: Var, rhs: Rhs, b: Expr, facts: Facts): Expr =
+      val known = learnt(x, rhs, facts)
+      val now = facts ++ known.map(x.name -> _)
+      val typed = Typed(facts)
+      def done: Expr = body(b, facts.updated(x.name, Idle))
+      rhs match
+        case _ if hidden(known) =>
+          val rest = body(b, now)
+          rhs match
+            case _: Rhs.Call if rest.freeVars(x) => Let(x, rhs.mapAtoms(typed.atom), rest)
+            case _                               => rest
+        case Rhs.Catch(g, as) if x.ctype == CType.Unit && idle(g, as.map(typed.known)) => done
+        case Rhs.CallClosure(c, as, _) if x.ctype == CType.Unit && still(c, as, typed) => done
+        case Rhs.Catch(g, as) if g.startsWith(Cleanups.protect)                        => bounded(x, g, as, b, facts)
+        case Rhs.Call(Cleanups.suspend, Nil, true)                                     =>
+          body(b, facts) match
+            case Let(_, Rhs.Call(Cleanups.resume, List(`x`), true), rest) => rest
+            case rest                                                     => Let(x, rhs, rest)
+        case Rhs.Call(Aborts.test, Nil, true) =>
+          val rest = body(b, facts)
+          if rest.freeVars(x) then Let(x, rhs, rest) else rest
+        case _: (Rhs.If | Rhs.Switch) =>
+          val to = rhs.mapAtoms(typed.atom).mapBranches(body(_, facts))
+          if x.ctype == CType.Unit && Core.branches(to).forall(nothing) then done
+          else Let(placed(x, facts), to, body(b, facts))
+        case _ =>
+          val y = placed(x, facts)
+          Let(y, agreed(y, right(x, rhs, facts)), body(b, now))
+
+    /** `x`, what code `g` under a boundary gives, before `b`: in place, with no boundary, where `b` does not ask whether `g`
+      * aborted: what follows then runs only if it did not ([[Aborts]]).
+      */
+    private def bounded(x: Var, g: String, as: List[Atom], b: Expr, facts: Facts): Expr =
+      val rest = body(b, facts)
+      val code = own(base(g), at.value.head._2)
+      def inPlace(after: Expr) =
+        val (y, to) = (placed(x, facts), body(code.body, facts))
+        val a = last(to)
+        if !fits(a, y.ctype) && (after == Ret(y) || !a.tpe.slot && !y.ctype.slot) then refuse()
+        Aborts.followed(to, y, Needs.instead(after, y, to))
+      val asks = rest match
+        case Let(_, Rhs.Call(Aborts.test | Cleanups.suspend, _, true), _) => true
+        case _                                                            => false
+      rest match
+        case _ if asks || code.params != as =>
+          Let(placed(x, facts), called(g, as, facts, Rhs.Catch(_, _)), rest)
+        case Let(_, Rhs.Call(Cleanups.rejoin, _, true), after) => inPlace(after)
+        case _                                                 => inPlace(rest)
+
+    /** What `e` gives where no branch ends it. */
+    @annotation.tailrec
+    private def last(e: Expr): Atom = e match
+      case Ret(a)       => a
+      case Let(_, _, b) => last(b)
+      case Dup(_, b)    => last(b)
+      case Drop(_, b)   => last(b)
+
+    /** A call of `g` with `as`, whose parameters of types known here are of those of `as`. */
+    private def called(g: String, as: List[Atom], facts: Facts, call: (String, List[Atom]) => Rhs): Rhs =
+      val typed = Typed(facts)
+      val known = as.map(typed.known)
+      val name = instance(g, known)
+      if name == g then call(g, as.map(typed.open))
+      else
+        val passed = as.zip(known).filterNot((_, k) => hidden(k)).map((a, _) => typed.atom(a))
+        val open = base(g).params.zip(known).filterNot((_, k) => hidden(k)).map(_._1.ctype.slot)
+        val params = made(name).params
+        if passed.zip(params).zip(open).exists { case ((a, p), o) => o && !p.ctype.slot && !fits(a, p.ctype) } then
+          refuse(g)
+        call(name, passed)
+
+    private def fits(a: Atom, t: CType): Boolean = a.tpe == t || a == Atom.UnitC
+
+    /** `to`, which takes the place of `rhs`, unless a value would change its form there without a [[Rhs.Move]] that says so. */
+    private def agreed(y: Var, to: Rhs): Rhs =
+      to match
+        case Rhs.Call(f, _, false) if origins.contains(f) && base(origins(f)).ret.slot && made(f).ret != y.ctype =>
+          refuse(origins(f))
+        case Rhs.Move(a) if !fits(a, y.ctype) && !a.tpe.slot && !y.ctype.slot => refuse()
+        case _                                                                => to
+
+    private def right(x: Var, rhs: Rhs, facts: Facts): Rhs =
+      val typed = Typed(facts)
+      def witness(a: Atom) = typed.known(a).collect { case w: Witness => w }
+
+      /** Where field `i` of variant `tag` of `o`, data of the type that `w` is of, is. */
+      def place(o: Atom, w: Witness, tag: Atom, i: Atom): Rhs = (tag, i) match
+        case (Atom.IntC(tag, _), Atom.IntC(i, _)) if w.variants.nonEmpty =>
+          Layout.read(typed.atom(o), Layout.fieldsOf(w.of, w.variants(tag.toInt), tag.toInt, flat = true)(i.toInt))
+        case _ => refuse()
+      rhs match
+        case Rhs.Call(g, as, false) => called(g, as, facts, Rhs.Call(_, _, false))
+        case Rhs.Catch(g, as)       => called(g, as, facts, Rhs.Catch(_, _))
+        case Rhs.Call(Accessors.openGet, List(o, w, tag, i, _), true) if witness(w).isDefined =>
+          place(o, witness(w).get, tag, i)
+        case Rhs.Call(Accessors.build, w :: Atom.IntC(tag, _) :: fields, true) if witness(w).isDefined =>
+          Rhs.Con(tag.toInt, fields.map(typed.atom))
+        case Rhs.Call(Arrays.Element, List(w), true) if witness(w).isDefined =>
+          Rhs.Move(Atom.IntC(Arrays.access(witness(w).get.of).getOrElse(refuse())._2, x.ctype))
+        case Rhs.Call(g, as, true) if Arrays.inSlot(g) && witness(as.last).isDefined =>
+          val (sfx, _) = Arrays.access(witness(as.last).get.of).getOrElse(refuse())
+          Rhs.Call(g.stripSuffix(Arrays.slot) + sfx, as.init.map(typed.atom), true)
+        case Rhs.Call(g, as, true) =>
+          val open = (x :: as).exists(a => a.tpe.slot && !Typed(facts).atom(a).tpe.slot && a.tpe != CType.Unit)
+          if open then refuse() else Rhs.Call(g, as.map(typed.atom), true)
+        case Rhs.Field(o: Var, slot, past) => field(o, slot, past, facts)
+        case Rhs.Closure(code, cs, "")     =>
+          val left = cs.map(c => Option.when(!hidden(typed.known(c)))(typed.atom(c).tpe))
+          val captures = cs.map(typed.known)
+          val env = Env(captures, cs.map(_.tpe), left, idle = false)
+          val known = if captures.exists(_.isDefined) then List(Some(env)) else Nil
+          val name = instance(code, known)
+          if name == code then Rhs.Closure(code, cs.map(typed.open))
+          else Rhs.Closure(name, cs.filterNot(c => hidden(typed.known(c))).map(typed.atom))
+        case Rhs.CallTable(t, i, as, _) =>
+          typed.known(t) match
+            case Some(Table(table)) =>
+              val code = table match
+                case Atom.DynTable(l, _) => l.entries(i)._1
+                case l: Atom.StaticTable => l.entries(i)._1
+                case _                   => ""
+              if !base.contains(code) || whole(code) then rhs.mapAtoms(typed.open)
+              else called(code, t :: as, facts, Rhs.Call(_, _, false))
+            case _ => rhs.mapAtoms(typed.atom)
+        case _: (Rhs.Hole | Rhs.Fill | Rhs.Reuse | Rhs.Closure) => refuse()
+        case _                                                  => rhs.mapAtoms(typed.atom)
+
+    /** Field `slot` of `o`, which lies `past` fields of unknown size: those known here take the words that they have, and
+      * a closure holds no capture that its code knows.
+      */
+    private def field(o: Var, slot: Int, past: Past, facts: Facts): Rhs =
+      val typed = Typed(facts)
+      val (known, open) = past.witnesses.partition(w => hidden(typed.known(w)))
+      facts.get(o.name) match
+        case Some(Env(_, types, left, _)) =>
+          val i = Layout.slots(types).indexOf(slot)
+          val to = Layout.slots(left.flatten)(left.take(i).flatten.size)
+          Rhs.Field(typed.variable(o), to, Past(open.map(typed.atom), Layout.most(left.flatten.size)))
+        case _ =>
+          val more = known.flatMap(typed.known).collect { case w: Witness => Layout.within(w.of, past.most).size - 1 }
+          Rhs.Field(typed.atom(o), slot + more.sum, Past(open.map(typed.atom), past.most))
+
+  /** Whether `e` gives no value and does nothing for one. */
+  private def nothing(e: Expr): Boolean = e match
+    case Let(_, rhs, b) => PlainLets.plain(rhs, closures = true) && nothing(b)
+    case _              => e == Ret(Atom.UnitC)
+
+  /** Whether runtime function `f` does nothing but read or build values, or ask or keep what the program aborts with. */
+  private def quiet(f: String): Boolean =
+    Set(Accessors.openGet, Accessors.instance, Accessors.build, Aborts.test, Cleanups.suspend, Cleanups.resume)(f) ||
+      f == Cleanups.rejoin || f == "fx_array_len" || Arrays.reads(f)

@@ -55,6 +55,8 @@ final case class Analysed(
     clauses: Set[Span] = Set.empty,
     /** The code of the associative operations that lanes may regroup, each with the code of its identity. */
     laws: Map[String, String] = Map.empty,
+    /** What a package ships for a link to compile with its callers. */
+    early: Option[Early] = None,
     infer: List[Fn] => DemandTable = Demands.untyped(_).run()
 ):
   /** Function `f` as a diagnostic names it: a nested function by its name in the source. */
@@ -317,12 +319,49 @@ object Backend:
       flat: Boolean = true,
       recursiveInline: Boolean = true
   ): Either[List[Diagnostic], Analysed] = Deep.run {
+    Specialise(unit, budget, fusion, scalar, roots, checking, selections, flat).flatMap { s =>
+      val passes = Passes(budget, ownership, steps, owning, recursiveInline)
+      val early = unit.packageName.filter(_ => fusion).flatMap(Early.of(s.fns, s.lower, _))
+      val fused = if fusion then CodataFusion(s.fns, s.lower) else s.fns
+      analysed(unit, s, fused, roots, passes).map(_.copy(early = early))
+    }
+  }
+
+  /** The program of packages `parts` compiled as one from the Core they ship ([[Early]]), or why it is not. `unit` is a
+    * program without code.
+    */
+  def fused(parts: List[Early], unit: Checked, internal: Boolean): Either[String, String] = Deep.run {
     for
-      s <- Specialise(unit, budget, fusion, scalar, roots, checking, selections, flat)
-      lower = s.lower
-      fused = if fusion then CodataFusion(s.fns, lower) else s.fns
-      looked = HandlerBorders.looked(fused)
-      words <- if flat then FlatValues(looked, lower) else Right(looked)
+      (fns, lower) <- Early.linked(parts, shapes => Lower(unit, flat = true, shapes = shapes))
+      s = Specialise.Result(lower, fns, Map.empty, Map.empty)
+      said = (ds: List[Diagnostic]) => ds.map(_.message).mkString("; ")
+      a <- analysed(unit, s, CodataFusion(fns, lower), Nil, Passes()).left.map(said)
+      ir <- emit(a, frames = true, internal = internal).left.map(said)
+    yield ir
+  }
+
+  /** The settings of the passes after fusion, as [[analyse]] takes them. */
+  final private case class Passes(
+      budget: Int = Versions.budget,
+      ownership: Boolean = true,
+      steps: Option[Int] = Some(Steps.defaultSize),
+      owning: Boolean = true,
+      recursiveInline: Boolean = true
+  )
+
+  /** [[analyse]] after lowering and fusion, which made `fused` of the functions of `s`. */
+  private def analysed(
+      unit: Checked,
+      s: Specialise.Result,
+      fused: List[Fn],
+      roots: List[String],
+      passes: Passes
+  ): Either[List[Diagnostic], Analysed] =
+    import passes.*
+    val lower = s.lower
+    val flat = lower.flat
+    val looked = HandlerBorders.looked(fused)
+    for words <- if flat then FlatValues(looked, lower) else Right(looked)
     yield
       val spans = (v: String) => lower.spans.getOrElse(v, Span.NoSpan)
       val versionRoots =
@@ -456,9 +495,8 @@ object Backend:
         flat,
         unit.items.collect { case s: SatisfiesDecl => s.capRef.span }.toSet,
         (for case ((t, "combine"), f) <- lower.monoids.toList; z <- lower.monoids.get((t, "zero")) yield f -> z).toMap,
-        Demands.analyse(lower, _, render)._2
+        infer = Demands.analyse(lower, _, render)._2
       )
-  }
 
   /** LLVM IR for the program of packages `parts` compiled as one ([[Relink]]), if that can be and lets a cell borrow
     * ([[Loans]]); without `loans` none does, for comparison. No part forks, so this may not either.

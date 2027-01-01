@@ -75,7 +75,7 @@ class WitnessSuite extends munit.FunSuite:
 
   private val wi = v("wi", CType.Witness)
   private val wr = v("wr", CType.Witness)
-  private val witnesses = List(wi -> Rhs.Move(StaticWitness("imm8")), wr -> Rhs.Move(StaticWitness("ref")))
+  private val witnesses = List(wi -> Rhs.Move(StaticWitness("imm8")()), wr -> Rhs.Move(StaticWitness("ref")()))
 
   test("an identity and a cell round trip on a slot, with the immediate and the reference witness"):
     val (out, counts, _) = run(

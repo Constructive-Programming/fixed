@@ -31,5 +31,6 @@ private[backend] object Digits:
     case (
           List(x @ Atom.Var(_, CType.Int(32, false))),
           Let(w, Rhs.Prim(PrimOp.Widen | PrimOp.Convert, List(y)), Let(r, Rhs.Call(natural, as, false), Ret(z)))
-        ) => natural.takeWhile(_ != ':') == "$natural" && x == y && as == List(w, Atom.BoolC(false)) && r == z
+        ) => natural.takeWhile(c => c != ':' && c != '[') == "$natural" && x == y && as == List(w, Atom.BoolC(false)) &&
+      r == z
     case _ => false
