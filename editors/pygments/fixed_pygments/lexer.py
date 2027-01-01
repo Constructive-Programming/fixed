@@ -133,7 +133,6 @@ class FixedLexer(RegexLexer):
                         "else",
                         "match",
                         "handle",
-                        "do",
                         "let",
                         "resume",
                         "return",
@@ -216,7 +215,7 @@ class FixedLexer(RegexLexer):
             (r"\$(?=[a-z_])", Name.Function),
 
             # Operators and punctuation.
-            (r"->|=>|\|>|<-", Operator),
+            (r"->|=>|\|>", Operator),
             (r"==|!=|<=|>=|&&|\|\|", Operator),
             (r"[+\-*/%<>=!|]", Operator),
             (r"[(){}\[\],.:;]", Punctuation),

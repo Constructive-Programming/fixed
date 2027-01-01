@@ -2,20 +2,14 @@
 // Effect handling: I/O, logging, concurrency — all as algebraic effects.
 //
 // Demonstrates:
-//   - Multiple effect capabilities (Fail, Log, Channel, Async)
+//   - Multiple effect capabilities (FileSystem, Fail, Log, Channel, Async)
 //   - Effect rows with `+` composition
 //   - Nested handlers — each `handle` removes one effect from the row
 //   - Handler-based scheduling (the runtime is a handler, not magic)
-//   - Concurrency modeled as algebraic effects (not built-in primitives)
+//   - Concurrency modeled as multishot algebraic effects with escaping continuations
 //   - Effect polymorphism in higher-order functions
 //   - `satisfies` mapping concrete data to caps (Message, TaskQueue)
-//   - Shows how Fixed's effect system subsumes async/await
-//   - match for data types (List), fold for capabilities (Optional)
-//
-// This example does not compile yet: the compiler reports errors on names
-// the prelude does not provide yet (T001), type mismatches (T002), a
-// `data` type used as a value (T008) and an effect a function type does
-// not declare (E080, open question OQ-E8) (README, "Status").
+//   - `match` for data types (List, Step), `fold` for capabilities (Optional)
 
 use std.io.{Console, FileSystem}
 
@@ -23,28 +17,98 @@ use std.io.{Console, FileSystem}
 // Part 1: I/O effects — config file reading with error handling
 // =========================================================================
 
-// Fail is defined in 03_option_result.fixed; redefined here for
-// self-containment. In a real program: `use std.fail.Fail`
-effect Fail of E:
-    fn fail(error: E) -> !
-
 effect Log:
     fn log(level: String, message: String) -> ()
 
 // --- A config file reader ---
 
 data Config(host: String, port: u16, debug: bool)
+data SplitState(idx: u64, start: u64, lines: List of String)
 
-fn readConfig(path: String) -> Config
-    with FileSystem + Fail of String =
-    let contents = FileSystem.readFile(path).fold(
-        (v) -> v,
-        (e) -> Fail.fail(e),
+fn sliceText(bs: Array of u8, lo: u64, hi: u64) -> String with Decode =
+    let n = if hi > lo: hi.wrappingSub(lo) else: 0
+    let sub = Updating.tabulate(n, (i) -> bs.get(lo.wrappingAdd(i)).fold((b) -> b, () -> 0)) is Array of u8
+    String.fromUtf8(sub)
+
+fn reverseStrings(xs: List of String) -> List of String =
+    xs.fold(List.Nil, (acc, x) -> List.Cons(x, acc))
+
+fn splitLines(text: String) -> List of String with Decode =
+    let bs = text.bytes()
+    let len = bs.size()
+    let res = Nat.unfold(len, (k, build) ->
+        if k == 0: Nat.Zero
+        else: Nat.Succ(build(k - 1))
+    ).fold(
+        () -> SplitState { idx: 0, start: 0, lines: List.Nil },
+        (state) ->
+            let b = bs.get(state.idx).fold((v) -> v, () -> 0)
+            let next = state.idx.wrappingAdd(1)
+            if b == 10:
+                SplitState { idx: next, start: next, lines: List.Cons(sliceText(bs, state.start, state.idx), state.lines) }
+            else:
+                SplitState { idx: next, start: state.start, lines: state.lines }
     )
-    parseConfig(contents)
+    let all = if res.start < len: List.Cons(sliceText(bs, res.start, len), res.lines) else: res.lines
+    reverseStrings(all)
 
-fn parseConfig(text: String) -> Config
-    with Fail of String =
+fn startsWith(line: String, prefix: String) -> bool =
+    let lb = line.bytes()
+    let pb = prefix.bytes()
+    let plen = pb.size()
+    if lb.size() < plen: false
+    else:
+        let check = Nat.unfold(plen, (k, build) ->
+            if k == 0: Nat.Zero
+            else: Nat.Succ(build(k - 1))
+        ).fold(
+            () -> (0, true),
+            (st) ->
+                let (i, ok) = st
+                let same = lb.get(i).fold((a) -> pb.get(i).fold((b) -> a == b, () -> false), () -> false)
+                (i.wrappingAdd(1), ok && same)
+        )
+        let (_, ok) = check
+        ok
+
+fn afterEquals(line: String) -> is Optional of String with Decode =
+    let bs = line.bytes()
+    let len = bs.size()
+    let found = Nat.unfold(len, (k, build) ->
+        if k == 0: Nat.Zero
+        else: Nat.Succ(build(k - 1))
+    ).fold(
+        () -> (0, Optional.none),
+        (st) ->
+            let (i, pos) = st
+            let next = i.wrappingAdd(1)
+            if pos.isDefined: (next, pos)
+            else:
+                let b = bs.get(i).fold((v) -> v, () -> 0)
+                if b == 61: (next, Optional.some(i)) else: (next, pos)
+    )
+    let (_, pos) = found
+    pos.fold(
+        (idx) -> Optional.some(sliceText(bs, idx.wrappingAdd(1), len)),
+        () -> Optional.none,
+    )
+
+fn findValue(lines: List of String, key: String) -> is Optional of String with Decode =
+    let prefix = key.concat("=")
+    lines.find((line) -> startsWith(line, prefix)).fold(
+        (line) -> afterEquals(line).fold(
+            (v) -> Optional.some(v.trim()),
+            () -> Optional.none,
+        ),
+        () -> Optional.none,
+    )
+
+fn readConfig(path: String) -> Config with FileSystem + Fail of String + Decode =
+    let contents = FileSystem.readFile(path)
+    if contents == "": Fail.fail("could not read config: ".concat(path))
+    else: parseConfig(contents)
+
+fn parseConfig(text: String) -> Config with Fail of String + Decode =
     let lines = splitLines(text)
     let host = findValue(lines, "host").fold(
         (v) -> v,
@@ -54,23 +118,15 @@ fn parseConfig(text: String) -> Config
         (v) -> v,
         () -> Fail.fail("missing config key: port"),
     )
-    let port = parseU16(portStr).fold(
+    let port = u16.parse(portStr).fold(
         (v) -> v,
-        (e) -> Fail.fail(e),
+        (_) -> Fail.fail("invalid port: ".concat(portStr)),
     )
-    let debug = findValue(lines, "debug")
-        |> mapOptional((v) -> v == "true")
-        |> unwrapOr(false)
-    Config(host, port, debug)
-
-// Pure helper — no effects needed, no `with` clause
-fn findValue(
-    lines: List of String,
-    key: String,
-) -> is Optional of String =
-    find(lines, (line) -> startsWith(line, key))
-        |> mapOptional((line) -> afterChar(line, '='))
-        |> mapOptional((value) -> trim(value))
+    let debug = findValue(lines, "debug").fold(
+        (v) -> v == "true",
+        () -> false,
+    )
+    Config.Config(host, port, debug)
 
 fn runServer(config: Config) -> () with Console + Log =
     Log.log("info", "Starting server...")
@@ -80,7 +136,6 @@ fn runServer(config: Config) -> () with Console + Log =
             .concat(":")
             .concat(config.port.show())
     )
-
     if config.debug:
         Log.log("debug", "Debug mode enabled")
         Console.printLine("[DEBUG] Verbose output on")
@@ -92,14 +147,9 @@ fn runServer(config: Config) -> () with Console + Log =
 // =========================================================================
 
 // A typed channel for sending/receiving messages
-effect Channel of A:
+multishot effect Channel of A:
     fn send(value: A) -> ()
-    fn receive -> A
-
-// Spawning concurrent tasks
-effect Async:
-    fn spawn(task: () -> () with Async + E) -> () with E
-    fn yieldNow -> ()
+    fn receive() -> A
 
 // --- A chat message ---
 
@@ -112,72 +162,64 @@ data ChatMessage(sender: String, body: String)
 
 ChatMessage satisfies Message:
     ChatMessage as new
+    fn sender = self.sender
+    fn body = self.body
+
+// Spawning and yielding cooperative tasks
+multishot effect Async:
+    fn spawn(task: () -> () with Console + Channel of ChatMessage + Async) -> ()
+    fn yieldNow() -> ()
 
 // --- Chat room logic ---
-//
-// Functions in Fixed are total — chatLoop and listenLoop cannot
-// self-recurse on an unbounded effect-driven loop. We bound each by a
-// `maxMessages` parameter and fold a Nat of that depth, propagating an
-// "already terminated" flag when "quit" arrives so further iterations
-// no-op. (A future codata story — see implementation-plan.md OQ12 — would
-// admit truly unbounded conversational loops without an iteration cap.)
 
-fn participant(name: String, maxMessages: u64) -> ()
-    with Console + Decode + Channel of (is Message) + Async =
+fn participant(name: String, messages: List of String) -> ()
+    with Console + Channel of ChatMessage + Async =
     Console.printLine(name.concat(" joined the chat"))
-
-    Nat.unfold(maxMessages, (k, build) ->
-        if k == 0: Nat.Zero
-        else: Nat.Succ(build(k - 1))
-    ).fold(
-        () -> false,                                  // not yet quit
-        (terminated) ->
-            if terminated:
-                true
-            else:
-                Console.printLine(name.concat("> "))
-                let input = Console.readLine()
-                if input == "quit":
-                    Console.printLine(name.concat(" left the chat"))
-                    true
-                else:
-                    Channel.send(Message.new(name, input))
-                    Async.yieldNow
-                    false
+    messages.fold((), (_, msg) ->
+        Channel.send(ChatMessage.ChatMessage(name, msg))
+        Async.yieldNow()
     )
-    ()
+    Console.printLine(name.concat(" left the chat"))
 
-fn listener(maxMessages: u64) -> ()
-    with Console + Channel of (is Message) + Async =
-    Nat.unfold(maxMessages, (k, build) ->
+fn listener(expected: u64) -> ()
+    with Console + Channel of ChatMessage + Async =
+    Nat.unfold(expected, (k, build) ->
         if k == 0: Nat.Zero
         else: Nat.Succ(build(k - 1))
     ).fold(
         () -> (),
         (_) ->
-            let msg = Channel.receive
+            let msg = Channel.receive() is ChatMessage
             Console.printLine(
-                "[".concat(msg.sender).concat("]: ").concat(msg.body)
+                "[".concat(msg.sender()).concat("]: ").concat(msg.body())
             )
-            Async.yieldNow
-            ()
+            Async.yieldNow()
     )
 
 // =========================================================================
 // Part 3: Handler composition — schedulers and channels
 // =========================================================================
 
+// One cooperative coroutine step returned by the `Async` handler.
+data Step:
+    Done
+    Yield(next: () -> Step with Console + Channel of ChatMessage)
+    Spawn(
+        child: () -> () with Console + Channel of ChatMessage + Async,
+        next: () -> Step with Console + Channel of ChatMessage,
+    )
+
 cap TaskQueue:
     Self.fn empty -> Self
-    fn push(task: () -> () with Async) -> Self
-    fn pop -> is Optional of (is Pair of (() -> () with Async, Self))
+    fn push(task: () -> Step with Console + Channel of ChatMessage) -> Self
+    fn pop -> is Optional of (is Pair of (() -> Step with Console + Channel of ChatMessage, Self))
     fn isEmpty -> bool
 
-data SimpleQueue(tasks: List of (() -> () with Async) = List.Nil)
+data SimpleQueue(tasks: List of (() -> Step with Console + Channel of ChatMessage) = List.Nil)
 
 SimpleQueue satisfies TaskQueue:
     SimpleQueue as empty
-    fn push(task: () -> () with Async) =
+    fn push(task: () -> Step with Console + Channel of ChatMessage) =
         SimpleQueue.SimpleQueue(self.tasks.foldRight(List.Cons(task, List.Nil), (t, rest) -> List.Cons(t, rest)))
     fn pop = match self.tasks:
         List.Cons(task, rest) => Optional.some(Pair.pair(task, SimpleQueue.SimpleQueue(rest)))
@@ -186,106 +228,86 @@ SimpleQueue satisfies TaskQueue:
         List.Cons(_, _) => false
         List.Nil => true
 
-// runScheduler: total schedulers also need an iteration bound (maxSteps).
-// Each fold step pops one task from the queue, runs one effect, and updates
-// the queue. After maxSteps or when the queue empties, the scheduler stops.
-fn runScheduler(task: () -> () with Async + E, maxSteps: u64) -> () with E =
-    let initialQueue = TaskQueue.empty.push(() ->
-        handle task():
-            Async.spawn(t) => resume(())
-            Async.yieldNow() => resume(())
-    )
+fn startTask(task: () -> () with Console + Channel of ChatMessage + Async) -> Step
+    with Console + Channel of ChatMessage =
+    handle task():
+        Async.spawn(child) => Step.Spawn(child, () -> resume(()))
+        Async.yieldNow() => Step.Yield(() -> resume(()))
+        return(_) => Step.Done
 
-    Nat.unfold(maxSteps, (k, build) ->
+fn appendValue(xs: List of A, v: A) -> List of A =
+    xs.foldRight(List.Cons(v, List.Nil), (x, rest) -> List.Cons(x, rest))
+
+// runScheduler: total round-robin scheduler bounded by `maxSteps`.
+fn runScheduler(
+    initial: () -> () with Console + Channel of ChatMessage + Async,
+    maxSteps: u64,
+) -> () with Console + Channel of ChatMessage =
+    let start = TaskQueue.empty.push(() -> startTask(initial))
+    let _ = Nat.unfold(maxSteps, (k, build) ->
         if k == 0: Nat.Zero
         else: Nat.Succ(build(k - 1))
     ).fold(
-        () -> initialQueue,
+        () -> start,
         (queue) ->
-            queue.pop.fold(
+            queue.pop().fold(
                 (pair) ->
-                    let nextTask = pair.first
-                    let remaining = pair.second
-                    handle nextTask():
-                        Async.spawn(newTask) =>
-                            let q = remaining.push(newTask)
-                            resume(())
-                            q
-                        Async.yieldNow() =>
-                            let q = remaining.push(() -> resume(()))
-                            q,
-                () -> queue,    // empty queue: idempotent
+                    let nextStep = pair.first()
+                    let remaining = pair.second()
+                    match nextStep():
+                        Step.Done => remaining
+                        Step.Yield(k) => remaining.push(k)
+                        Step.Spawn(child, k) => remaining.push(() -> startTask(child)).push(k),
+                () -> queue,
             )
     )
     ()
 
-// runWithChannel: same shape — bound the dispatcher with maxSteps.
-// State is (buffer, current task). Each step intercepts one Channel op.
-fn runWithChannel(task: () -> () with Channel of A + E, maxSteps: u64) -> () with E =
-    Nat.unfold(maxSteps, (k, build) ->
-        if k == 0: Nat.Zero
-        else: Nat.Succ(build(k - 1))
-    ).fold(
-        () -> (List.Nil, task),                       // (buffer, current)
-        (acc) ->
-            let (buffer, t) = acc
-            handle t():
-                Channel.send(value) =>
-                    (List.Cons(value, buffer), () -> resume(()))
-                Channel.receive() =>
-                    match buffer:
-                        List.Cons(head, tail) =>
-                            (tail, () -> resume(head))
-                        List.Nil =>
-                            (buffer, t)               // no-op
-    )
-    ()
+// withChannel: state-passing handler providing a FIFO message buffer.
+fn withChannel(body: () -> () with Channel of A + E) -> () with E =
+    let run = handle body():
+        Channel.send(value) => (buf: List of A) ->
+            resume(())(appendValue(buf, value))
+        Channel.receive() => (buf: List of A) ->
+            match buf:
+                List.Cons(head, tail) => resume(head)(tail)
+                List.Nil => ()
+        return(_) => (_: List of A) -> ()
+    run(List.Nil)
 
 // =========================================================================
 // Part 4: Nested handlers — putting it all together
 // =========================================================================
 
-fn main() -> () with FileSystem + Decode =
-    // Example 1: I/O effects with nested handlers
-    // Each `handle` removes one effect from the row.
-    handle (do:
-        handle (do:
-            handle (do:
-                let config = readConfig("server.conf")
-                runServer(config)
-            ):
-                Fail.fail(e) =>
-                    builtin.stderrWrite("Fatal: ".concat(e))
-                    builtin.exit(1)
-        ):
-            Log.log(level, msg) =>
-                builtin.stderrWrite("[".concat(level).concat("] ").concat(msg).concat("\n"))
-                resume(())
-    ):
-        Console.printLine(msg) =>
-            builtin.stdoutWrite(msg.concat("\n"))
+fn withLog(body: () -> () with Log + Console + E) -> () with Console + E =
+    handle body():
+        Log.log(level, msg) =>
+            Console.printLine("[".concat(level).concat("] ").concat(msg))
             resume(())
-        Console.readLine() =>
-            resume(builtin.stdinReadLine())
 
-    // Example 2: Concurrency effects with nested handlers
-    //
-    // All four "loops" (participant, listener, runScheduler, runWithChannel)
-    // are bounded by max-iteration parameters per the totality discussion at
-    // the participant/listener definitions. The numbers below are
-    // demonstration-scale; a real program with a codata-based loop story
-    // (deferred per implementation-plan.md OQ12) would not need them.
-    handle (do:
+fn withFatal(body: () -> () with Fail of String + Console + E) -> () with Console + E =
+    handle body():
+        Fail.fail(e) =>
+            Console.printLine("Fatal: ".concat(e))
+
+fn main() -> () with Console + FileSystem + Decode =
+    // Example 1: FileSystem + nested Log and Fail handlers.
+    // Each handler combinator removes one effect from the row; Console and
+    // FileSystem are handled by the runtime (spec/effects.md Rule E5.4).
+    let path = "/tmp/fixed_08_server.conf"
+    FileSystem.writeFile(path, "host=localhost\nport=8080\ndebug=true\n")
+    withLog(() ->
+        withFatal(() ->
+            let config = readConfig(path)
+            runServer(config)
+        )
+    )
+
+    // Example 2: Concurrency effects with nested Channel and Async handlers.
+    withChannel(() ->
         runScheduler(() ->
-            runWithChannel(() ->
-                Async.spawn(() -> participant("Alice", 32))
-                Async.spawn(() -> participant("Bob", 32))
-                Async.spawn(() -> listener(64))
-            , 256),     // runWithChannel maxSteps
-            256)        // runScheduler maxSteps
-    ):
-        Console.printLine(msg) =>
-            builtin.stdoutWrite(msg.concat("\n"))
-            resume(())
-        Console.readLine() =>
-            resume(builtin.stdinReadLine())
+            Async.spawn(() -> participant("Alice", ["Hello everyone!", "How is it going?"]))
+            Async.spawn(() -> participant("Bob", ["Hi Alice!", "All good here."]))
+            Async.spawn(() -> listener(4))
+        , 64)
+    )

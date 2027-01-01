@@ -1,0 +1,4 @@
+Expression: let x = 3.0 in let y = 4.0 in sqrt(((x * x) + (y * y)))
+Result: 5.0
+Expression: if (x + (-5.0)) then (x * 2.0) else 0.0
+Result: 20.0

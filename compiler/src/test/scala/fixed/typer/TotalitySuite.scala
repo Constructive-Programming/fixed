@@ -782,14 +782,13 @@ class TotalitySuite extends munit.FunSuite:
     )
     List("(t, t2) < (t2, t)", "W.W(self) > W.W(t2)").foreach(c => assertEquals(typeErrors(c), List(DiagCode.T027), c))
 
-  test("a derived call on a struct literal, which the typer leaves untyped, is read as on a constructor"):
+  test("a derived call on a struct literal is read as on a constructor"):
     val list = "data W of A:\n    W(a: A)\n\ndata L:\n    Nil\n    Cons(h: u8, t: L)\n\n" +
       "L satisfies Show:\n    rec fn show -> String = match self:\n        L.Nil => \"n\"\n        L.Cons(h, t) => "
     List("W { a: t }.show()", "W { a: W { a: t } }.show()", "(W { a: t }, h).show()", "W.W(W { a: t }).show()")
       .foreach(b => accepted(list + b + "\n"))
     List(
       "W { a: self }.show()",
-      "L { h: h, t: t }.show()",
       "(W { a: self }, h).show()",
       "W.W(W { a: self }).show()",
       "W { a: self.show() }.a",

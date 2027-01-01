@@ -13,7 +13,7 @@ import fixed.source.Span
   * See the `KEYWORDS` comment of `spec/syntax_grammar.ebnf` for the reserved words.
   */
 enum TokenKind:
-  case KwAffine, KwAs, KwCap, KwData, KwDo, KwEffect, KwElse, KwExtends, KwFalse,
+  case KwAffine, KwAs, KwCap, KwData, KwEffect, KwElse, KwExtends, KwFalse,
     KwFip, KwFn, KwForall, KwHandle, KwIf, KwImplies, KwImpossible, KwIn, KwIs,
     KwLet, KwLinear, KwMatch, KwMod, KwMultishot, KwOf, KwPar, KwPart, KwProp, KwPub,
     KwResume, KwReturn, KwSatisfies, KwSelf, KwSelfLower, KwSuchThat,
@@ -49,9 +49,6 @@ enum TokenKind:
 
   /** => */
   case FatArrow
-
-  /** <- (bind in `do:`) */
-  case BackArrow
 
   /** |   (or-pattern separator) */
   case Pipe
@@ -104,7 +101,6 @@ object Tokens:
     "as" -> TokenKind.KwAs,
     "cap" -> TokenKind.KwCap,
     "data" -> TokenKind.KwData,
-    "do" -> TokenKind.KwDo,
     "effect" -> TokenKind.KwEffect,
     "else" -> TokenKind.KwElse,
     "extends" -> TokenKind.KwExtends,
@@ -181,7 +177,6 @@ object Tokens:
     TokenKind.Arrow,
     TokenKind.FatArrow,
     TokenKind.Eq,
-    TokenKind.BackArrow,
     TokenKind.Dot,
     TokenKind.KwIs,
     TokenKind.KwExtends,

@@ -11,9 +11,7 @@
 //   - match only on data types (List), fold for capabilities (Expr, Optional)
 //   - A larger program that combines these
 //
-// This example type-checks; the typer warns that it cannot read the type
-// of `env` in the lambdas `eval` returns from its fold (T005), and the
-// backend does not build a `do` block yet (B005) (README, "Status").
+// This example compiles and runs end to end.
 
 use std.io.Console
 
@@ -85,11 +83,12 @@ cap Builtins:
     fn evalBuiltin(
         name: String,
         args: List of f64,
-    ) -> is Optional of f64
+    ) -> is Optional of f64 with Rounding
 
-fn defaultBuiltins() -> is Builtins =
-    // The compiler generates a concrete implementation.
-    // In practice this would use a Map internally.
+data DefaultBuiltins:
+    DefaultBuiltins
+
+DefaultBuiltins satisfies Builtins:
     fn evalBuiltin(name: String, args: List of f64) -> is Optional of f64 with Rounding =
         if name == "sqrt":
             match args:
@@ -107,6 +106,9 @@ fn defaultBuiltins() -> is Builtins =
                 _ => Optional.none
         else:
             Optional.none
+
+fn defaultBuiltins() -> is Builtins =
+    DefaultBuiltins.DefaultBuiltins
 
 // --- The evaluator ---
 
@@ -175,12 +177,11 @@ fn main() -> () with Console + Rounding =
     Console.printLine("Expression: ".concat(pretty(expr)))
 
     let env = Env.empty
-    handle (do:
-        let result = eval(expr, env)
-        Console.printLine("Result: ".concat(result.show()))
-    ):
+    handle eval(expr, env):
         EvalError.evalError(msg) =>
             Console.printLine("Eval error: ".concat(msg))
+        return(result) =>
+            Console.printLine("Result: ".concat(result.show()))
 
     // Build: if (x - 5) then x * 2 else 0
     let expr2 = Expr.ifThen(
@@ -192,9 +193,8 @@ fn main() -> () with Console + Rounding =
     Console.printLine("Expression: ".concat(pretty(expr2)))
 
     let env2 = Env.empty.bind("x", 10.0)
-    handle (do:
-        let result = eval(expr2, env2)
-        Console.printLine("Result: ".concat(result.show()))
-    ):
+    handle eval(expr2, env2):
         EvalError.evalError(msg) =>
             Console.printLine("Eval error: ".concat(msg))
+        return(result) =>
+            Console.printLine("Result: ".concat(result.show()))

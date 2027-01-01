@@ -505,6 +505,10 @@ private[backend] trait Methods:
         bind(Rhs.Call("fx_read_bytes", Nil, runtime = true), s, sc)(k)
       case (true, "readAll", Nil) =>
         bind(Rhs.Call("fx_read_all", Nil, runtime = true), s, sc)(k)
+      case (false, "readFile", List(path)) if owner.exists(symbols.stdIo("FileSystem").contains) =>
+        expr(path, sc)(p => bind(Rhs.Call("fx_read_file", List(p), runtime = true), s, sc)(k))
+      case (false, "writeFile", List(path, content)) if owner.exists(symbols.stdIo("FileSystem").contains) =>
+        all(List(path, content), sc)(as => bind(Rhs.Call("fx_write_file", as, runtime = true), s, sc)(k))
       case (false, "fromUtf8", List(arg)) if owner.exists(symbols.prelude.get("String").contains) =>
         expr(arg, sc)(a =>
           sequenceAs(typeOf(arg, sc), a, bytesType, Type.PrimType("u8"), s.span)(b =>
@@ -583,20 +587,37 @@ private[backend] trait Methods:
 
   private def noStatic(s: Trees.StaticCall, k: K): Expr = unsupported(s.span, s"`${s.qualifier}.${s.method}`", k)
 
-  /** Variant `tag` built from the arguments of `s`. */
+  /** Variant `tag` built from the arguments of `s`, filling in trailing field defaults where omitted (Rule 8.1.a). */
   private def construct(tag: Int, s: Trees.StaticCall, sc: Scope)(k: K): Expr =
     /** In a step of an `unfold`, a field of the type itself has the seed of that part. */
     def part(field: Type, data: SymbolId) = field match
       case Type.TypeRef(`data`, _) => true
       case _                       => false
     val fields = s.args.toList.flatten
+    val (defaults, defaultScope) = dataOf(typeOf(s, sc)) match
+      case Some((data, of)) =>
+        val expected = symbols.variantsOf(data).toList.lift(tag).map(v => symbols.fieldsOf(v.id).size).getOrElse(0)
+        if fields.size >= expected then (Nil, sc)
+        else
+          val ds = unit.items.collectFirst { case d: Trees.DataDecl if d.name == symbols(data).name => d }
+            .flatMap(_.variants.lift(tag))
+            .map(_.fields.drop(fields.size).flatMap(_.default))
+            .getOrElse(Nil)
+          val params = symbols.typeParamsOf(data).zip(of).toMap
+          (ds, sc.copy(sigma = sc.sigma ++ params))
+      case None => (Nil, sc)
     for
       (data, of) <- dataOf(typeOf(s, sc)).toList
       params = symbols.ownArguments(data).zip(of).toMap
       variant <- symbols.variantsOf(data).toList.lift(tag).toList
       (arg, field) <- fields.zip(symbols.fieldsOf(variant.id)) if !part(field.info, data)
     do fits(typeOf(arg, sc), fixed.typer.Members.replaced(field.info, params), sc, arg.span)
-    all(fields, sc)(as => bind(if observed(typeOf(s, sc)) then Rhs.Move(as.head) else Rhs.Con(tag, as), s, sc)(k))
+    all(fields, sc)(as =>
+      all(defaults, defaultScope)(ds =>
+        val full = as ++ ds
+        bind(if observed(typeOf(s, sc)) then Rhs.Move(full.head) else Rhs.Con(tag, full), s, sc)(k)
+      )
+    )
 
   private def hasVariant(data: SymbolId, name: String): Boolean = symbols.variantsOf(data).exists(_.name == name)
 

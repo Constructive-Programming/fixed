@@ -193,20 +193,6 @@ object Members:
         }
         (s1, m1, out)
 
-  /** The element type of a container type: its last argument, or its bound's (`M is Monad of A`). */
-  def elementOf(s: TyperState, t: Type): Option[Type] =
-    s.unifier.resolve(t) match
-      case Type.TypeRef(_, args) if Satisfaction.typeArgs(args).nonEmpty    => args.lastOption
-      case Type.TypeRef(id, Nil) if s.symbols(id).kind == SymKind.TypeParam => boundElement(boundsOf(s, id))
-      case Type.CapRef(_, args, _) if args.nonEmpty                         => args.lastOption
-      case Type.IsBound(bs)                                                 => boundElement(bs)
-      case Type.TypeVar(id)                                                 => boundElement(s.unifier.boundsOf(id))
-      case Type.AppliedVar(_, args)                                         => args.lastOption
-      case _                                                                => None
-
-  private def boundElement(bounds: List[Type]): Option[Type] =
-    bounds.collectFirst { case Type.CapRef(_, args, _) if args.nonEmpty => args.last }
-
   /** A type parameter the Namer made for an anonymous bound `is C` (named as written). */
   def anonymousParam(s: TyperState, id: SymbolId): Boolean = s.symbols(id).name.startsWith("is ")
 
@@ -479,6 +465,19 @@ object Members:
         case Type.CapRef(c, _, _) if declares(c, Set.empty) => c
       }
 
+  /** Declared type-parameter arity of capability `cap` (explicit `of` params, or 1 if it uses implicit `Part`). */
+  private def capArity(symbols: SymbolTable, cap: SymbolId, seen: Set[SymbolId] = Set.empty): Int =
+    if seen(cap) then 0
+    else
+      val explicit = symbols.typeParamsOf(cap).size
+      if explicit > 0 then explicit
+      else if MemberTables.methods(symbols, cap).exists(_.info.contains(Type.PartType)) then 1
+      else
+        val parents = symbols(cap).info match
+          case Type.IsBound(bs) => bs.collect { case Type.CapRef(p, _, _) => p }
+          case _                => Nil
+        parents.map(capArity(symbols, _, seen + cap)).maxOption.getOrElse(0)
+
   def expandAliases(symbols: SymbolTable, bounds: List[Type]): List[Type] =
     bounds.flatMap {
       case Type.TypeRef(id, args) if symbols(id).kind == SymKind.TypeAlias =>
@@ -487,8 +486,10 @@ object Members:
             expandAliases(
               symbols,
               parts.map {
-                case r @ Type.CapRef(_, Nil, _) if args.nonEmpty => r.copy(args = args)
-                case other                                       => other
+                case r @ Type.CapRef(_, Nil, _) if args.nonEmpty =>
+                  val n = capArity(symbols, r.sym)
+                  if n == 0 then r else r.copy(args = args.take(n))
+                case other => other
               }
             )
           case _ => Nil
@@ -602,7 +603,7 @@ object Members:
       case Some(Type.Layer(`data`, _, seed)) =>
         (Type.Layer(data, args, seed), foldedSelf(s.symbols, data, _, seed))
       case _ => (Type.TypeRef(data, args), identity[Type])
-    val (s2, fields) = fieldTypes(s1, data, args, variant, declared)
+    val (s2, fields) = fieldTypes(s1, data, args, variant, declared, freshVariant = true)
     (s2, if fields.isEmpty then result else Type.ArrowType(Type.TupleType(fields), result, EffectRow.empty))
 
   /** Rule S3.7.a: `String.fromUtf8(bytes: Bytes) -> String with Decode`, `Bytes` the prelude's alias of capabilities
@@ -694,12 +695,13 @@ object Members:
       data: SymbolId,
       args: List[Type],
       variant: SymbolId,
-      declared: Type => Type = identity
+      declared: Type => Type = identity,
+      freshVariant: Boolean = false
   ): (TyperState, List[Type]) =
-    val sub = Subst(Subst.of(s.symbols.parametersOf(data), args), Set(variant))
-    Traverse[List].mapAccumulate(s, s.symbols.fieldsOf(variant).toList)((si, f) =>
-      instantiate(si, declared(f.info), sub)
-    )
+    val freshOwners = if freshVariant then Set(variant) else Set.empty[SymbolId]
+    val sub = Subst(Subst.of(s.symbols.parametersOf(data), args), freshOwners)
+    val (s1, _, out) = rebuildAll(s, s.symbols.fieldsOf(variant).toList.map(f => declared(f.info)), sub, sub.mapping)
+    (s1, out)
 
   /** `Self` as declared: `data` at its own type parameters. Only a field of this type is recursive
     * (Rule 7.4.a): at `Tree of Tree of u64` a field `value: Tree of u64` is an element, and so is a

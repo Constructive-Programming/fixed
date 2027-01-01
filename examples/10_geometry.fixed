@@ -9,10 +9,8 @@
 //   - Mixing data types with caps (Show, Numeric)
 //   - Three geometry operations: area, perimeter, bounding box
 //
-// This example type-checks; the typer does not type a struct literal yet
-// (T005), and the backend does not build one (B005) (README, "Status").
 // `sqrt`, `abs` and `pi` are the standard library's (spec/stdlib.md
-// Rule S4.9.h).
+// Rule S4.9.h). This example compiles and runs end to end.
 
 use std.io.Console
 
@@ -47,16 +45,16 @@ fn distance(p1: Point of f64, p2: Point of f64) -> f64 with Rounding =
     let dy = p1.y - p2.y
     (dx * dx + dy * dy).sqrt()
 
-fn min(a: N is Numeric + StrictPartialOrd, b: N) -> N =
+fn min(a: N is StrictPartialOrd, b: N) -> N =
     if a < b: a else: b
 
-fn max(a: N is Numeric + StrictPartialOrd, b: N) -> N =
+fn max(a: N is StrictPartialOrd, b: N) -> N =
     if a > b: a else: b
 
-fn min3(a: N is Numeric + StrictPartialOrd, b: N, c: N) -> N =
+fn min3(a: N is StrictPartialOrd, b: N, c: N) -> N =
     min(a, min(b, c))
 
-fn max3(a: N is Numeric + StrictPartialOrd, b: N, c: N) -> N =
+fn max3(a: N is StrictPartialOrd, b: N, c: N) -> N =
     max(a, max(b, c))
 
 // =========================================================================

@@ -143,7 +143,6 @@ object ParameterSpecificity:
         case Trees.Ident(n, _) if !shadowed(n) && fnByName.contains(n) =>
           info.copy(escaping = info.escaping + fnByName(n))
         case b: Trees.Block      => walkStmts(b.stmts, shadowed, owner, info)
-        case d: Trees.DoExpr     => walkStmts(d.stmts, shadowed, owner, info)
         case l: Trees.LambdaExpr => walk(l.body, shadowed ++ l.params.map(_.name), owner, info)
         case f: Trees.FnDecl     =>
           val innerOwner = if owner.isEmpty then fnByName.get(f.name) else owner
@@ -167,8 +166,6 @@ object ParameterSpecificity:
         case Nil                        => info
         case (l: Trees.LetExpr) :: rest =>
           walkStmts(rest, shadowed ++ patternBinders(l.pattern), owner, walk(l.init, shadowed, owner, info))
-        case (d: Trees.DoBind) :: rest =>
-          walkStmts(rest, shadowed ++ patternBinders(d.pattern), owner, walk(d.expr, shadowed, owner, info))
         case (f: Trees.FnDecl) :: rest =>
           val nextShadow = shadowed + f.name
           walkStmts(rest, nextShadow, owner, walk(f, nextShadow, owner, info))

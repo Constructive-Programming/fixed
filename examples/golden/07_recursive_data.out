@@ -1,0 +1,32 @@
+=== Catamorphism (fold) ===
+Expression: ((3.0 * 4.0) + (-2.0))
+Eval:       10.0
+Nodes:      6
+Depth:      3
+
+=== Binary Search Tree ===
+Tree: (((. 1 2) 3 4) 5 (6 7 8))
+In-order: Cons(1, Cons(2, Cons(3, Cons(4, Cons(5, Cons(6, Cons(7, Cons(8, Nil))))))))
+Pre-order: Cons(5, Cons(3, Cons(1, Cons(2, Cons(4, Cons(7, Cons(6, Cons(8, Nil))))))))
+Depth: 4
+Size: 8
+Contains 4? true
+Contains 9? false
+Doubled: (((. 2 4) 6 8) 10 (12 14 16))
+
+=== Anamorphism (unfold) ===
+3 as Nat -> u64: 3
+3 + 4 = 7
+3 * 4 = 12
+
+=== Hylomorphism (unfold then fold) ===
+5! = 120
+fib(10) = 55
+balancedSum(1,8): (((1.0 + 2.0) + (3.0 + 4.0)) + ((5.0 + 6.0) + (7.0 + 8.0)))
+eval: 36.0
+
+=== Paramorphism (fold with original subtree) ===
+Before: (0.0 + (3.0 * 1.0))
+After:  3.0
+Before: (-(-42.0))
+After:  42.0

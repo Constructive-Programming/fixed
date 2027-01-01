@@ -1,0 +1,10 @@
+Sorted: Cons(1, Cons(2, Cons(3, Cons(5, Cons(8, Cons(9, Nil))))))
+Clamped 42 to default [16,24]: 24
+Clamped 15 to [0,10]: 10
+Nat 5 to u64: 5
+Valid age: 25
+Percent: 75
+Clamped 42 to [0,10]: 10
+100 / 7 = 14
+abs(-5) = 5
+Parsed port: 8080

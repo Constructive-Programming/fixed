@@ -15,7 +15,6 @@ final private[qtt] class Keeping(types: Types, typeOf: Tree => Option[Type], exp
     val owner: Names = Map(name -> Known(Some(binder), Map.empty))
     val kept: Reads = expanded(scope) match
       case Trees.Block(stmts, _)    => block(stmts, Map.empty, Some(binder))
-      case Trees.DoExpr(stmts, _)   => block(stmts, Map.empty, Some(binder))
       case c: Trees.MatchCase       => value(c.body, owner)
       case c: Trees.OperationClause => value(c.body, owner)
       case c: Trees.ReturnClause    => value(c.body, owner)
@@ -29,7 +28,6 @@ final private[qtt] class Keeping(types: Types, typeOf: Tree => Option[Type], exp
     val known = stmts.foldLeft(names) { (at, s) =>
       s match
         case Trees.LetExpr(p, init, _) => bound(p, value(init, at), at, binder)
-        case Trees.DoBind(p, e, _)     => bound(p, value(e, at), at, binder)
         case f: Trees.FnDecl           => at.updated(f.name, Known(None, captured(f, at)))
         case _                         => at
     }
@@ -74,7 +72,6 @@ final private[qtt] class Keeping(types: Types, typeOf: Tree => Option[Type], exp
         case Trees.Ascribed(e, _, _)                    => value(e, names)
         case _ if !typeOf(t).forall(types.keepsClosure) => Map.empty
         case Trees.Block(stmts, _)                      => block(stmts, names, None)
-        case Trees.DoExpr(stmts, _)                     => block(stmts, names, None)
         case Trees.IfExpr(_, a, b, _)                   => all(List(a, b))
         case m: Trees.MatchExpr                         =>
           val kept = value(m.scrutinee, names)

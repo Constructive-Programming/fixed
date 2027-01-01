@@ -811,7 +811,7 @@ object Yields:
       val wRet: Var = Var("fx.resume.w.ret", CType.Witness)
       val retT = CType.Slot(wRet.name)
       val doneOut = fresh("done", retT)
-      val done = Let(doneOut, Rhs.Move(arg), Ret(doneOut))
+      val done = Let(doneOut, Rhs.Call("fx_slot_fit", List(arg, wArg, wRet), runtime = true), Ret(doneOut))
       val cases = (doneTag -> done) :: genericFrames.map { (tag, f) =>
         val out = fresh("out", retT)
         tag -> Let(out, Rhs.Call(f.name, List(k, wArg, arg, wRet), runtime = false), Ret(out))

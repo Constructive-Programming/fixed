@@ -17,7 +17,6 @@ abstract private[fixed] class NameUses:
     t match
       case Trees.Ident(n, at) if !hidden(n) => replacement(n, at).getOrElse(t)
       case Trees.Block(stmts, at)           => Trees.Block(sequence(stmts, hidden), at)
-      case Trees.DoExpr(stmts, at)          => Trees.DoExpr(sequence(stmts, hidden), at)
       case f: Trees.FnLike                  => under(f.params.map(_.name))
       case l: Trees.LambdaExpr              => under(l.params.map(_.name))
       case f: Trees.ForallExpr              => under(f.binders.map(_.name))
@@ -37,7 +36,6 @@ abstract private[fixed] class NameUses:
       val (within, after) = s match
         case f: Trees.FnDecl        => (hidden + f.name, hidden + f.name)
         case Trees.LetExpr(p, _, _) => (hidden, hidden ++ Patterns.binders(p))
-        case Trees.DoBind(p, _, _)  => (hidden, hidden ++ Patterns.binders(p))
         case _                      => (hidden, hidden)
       (in(s, within) :: done, after)
     }._1.reverse

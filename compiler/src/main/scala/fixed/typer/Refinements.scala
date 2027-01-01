@@ -107,7 +107,8 @@ object Refinements:
   def sized(s: TyperState, r: Type.RefinementType): Option[Type] = s.symbols(r.generator).info match
     case Type.ArrowType(_, Type.CapType(Some(t)), _) =>
       Some(t).filter(t => Ranges.dataType(s, t).isEmpty && Ranges.measuresOf(s, t).nonEmpty)
-    case _ => None
+    case _ =>
+      s.symbols.madeFrom(r.generator).flatMap(sized(s, _)).headOption
 
   /** What a refinement of `m` that names `p` may read of it: its size or its sides, where the parameter of the
     * generator has a bound with one; else nothing.

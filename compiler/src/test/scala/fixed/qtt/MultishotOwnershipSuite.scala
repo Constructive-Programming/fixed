@@ -211,7 +211,7 @@ class MultishotOwnershipSuite extends munit.FunSuite:
   test("a resource owned outside a local handle and moved inside its subject is E072"):
     val u = compile(
       "fn bad() -> bool with Console + Choice =\n    let h = Handle.Handle(1)\n" +
-        "    let r = handle (do:\n        let _ = Choice.choose()\n        h.release()\n        true\n    ):\n" +
+        "    let r = handle (if Choice.choose():\n        h.release()\n        true\n    else:\n        h.release()\n        false):\n" +
         "        Choice.choose() => resume(true)\n    r\n"
     )
     assertEquals(errors(u), List(DiagCode.E072), u.diagnostics.toString)

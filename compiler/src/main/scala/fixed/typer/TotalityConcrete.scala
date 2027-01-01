@@ -81,7 +81,6 @@ final private[typer] class TotalityConcrete(
               callTypes(f, args, ctx.next)
             case Trees.Ascribed(e, _, _)  => possibleTypes(e, ctx.next)
             case Trees.Block(stmts, _)    => blockTypes(stmts, ctx.next)
-            case Trees.DoExpr(stmts, _)   => blockTypes(stmts, ctx.next)
             case Trees.IfExpr(_, a, b, _) =>
               mergeTypes(possibleTypes(a, ctx.next), possibleTypes(b, ctx.next))
             case Trees.MatchExpr(_, cases, _) =>
@@ -119,10 +118,6 @@ final private[typer] class TotalityConcrete(
                 case Trees.BinderPat(n, _) => values.filter(_.nonEmpty).fold(loc - n)(ts => loc + (n -> ts))
                 case _                     => loc -- names
               go(tail, loc1, bnd ++ names, nested -- names, None)
-            case Trees.DoBind(p, init, _) =>
-              val names = patternNames(p)
-              val _ = possibleTypes(init, sub)
-              go(tail, loc -- names, bnd ++ names, nested -- names, None)
             case f: Trees.FnDecl =>
               val nested1 = s.types.resolution(f).collect { case Resolution.NestedFn(id) => id }
                 .fold(nested)(id => nested + (f.name -> id))
@@ -237,10 +232,9 @@ final private[typer] class TotalityConcrete(
   def dataType(visible: Map[String, SymbolId], name: String): Option[Type] =
     visible.get(name).collect { case id if symbols(id).kind == SymKind.Data => Type.TypeRef(id, Nil) }
 
-  /** Whether the typer left `x` unread: untyped, or holding a struct literal, which it types `Never` (`T005`). */
+  /** Whether the typer left `x` unread (untyped or typed `Never`). */
   def unreadable(x: Tree): Boolean =
-    s.typeOf(x).forall(_.contains(Type.NeverType)) ||
-      Trees.subtrees(x).exists { case _: Trees.StructLit => true; case _ => false }
+    s.typeOf(x).forall(_.contains(Type.NeverType))
 
   /** The types that write a body for `member`. */
   def bodiesOf(member: SymbolId): List[Type] =

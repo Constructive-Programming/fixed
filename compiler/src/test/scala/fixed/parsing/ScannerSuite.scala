@@ -57,7 +57,7 @@ class ScannerSuite extends FunSuite:
     )
 
   test("multi-char operators"):
-    val ks = kinds("-> => == != <= >= |> && || <-")
+    val ks = kinds("-> => == != <= >= |> && ||")
     assertEquals(
       ks,
       Seq(
@@ -70,7 +70,6 @@ class ScannerSuite extends FunSuite:
         TokenKind.PipeForward,
         TokenKind.AndAnd,
         TokenKind.OrOr,
-        TokenKind.BackArrow,
         TokenKind.Eof
       )
     )

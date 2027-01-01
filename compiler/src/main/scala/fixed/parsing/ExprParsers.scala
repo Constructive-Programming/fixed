@@ -252,7 +252,6 @@ private[parsing] object ExprParsers:
     case TokenKind.KwLet      => parseLetExpr(s)
     case TokenKind.KwMatch    => parseMatchExpr(s)
     case TokenKind.KwHandle   => parseHandleExpr(s)
-    case TokenKind.KwDo       => parseDoExpr(s)
     case TokenKind.KwForall   => parseForallExpr(s)
     case TokenKind.LBracket   => parseListExpr(s)
     case TokenKind.LParen     => parseParenOrLambdaOrTuple(s)
@@ -335,29 +334,6 @@ private[parsing] object ExprParsers:
         case (st1, None) => (st1, acc)
     loop(s1, head)
 
-  /** DoExpr ::= "do" ":" INDENT DoStmt+ DEDENT
-    * DoStmt ::= Pattern "<-" Expr   (DoBind)
-    *          | Expr
-    */
-  private[parsing] def parseDoExpr(s0: ParserState)(using Reporter): Parsed[Tree] =
-    s0.afterKeyword(TokenKind.KwDo, "`do`") { (s1, startTok) =>
-      val (s2, _) = expect(s1, TokenKind.Colon, "`:` after `do`")
-      val (s3, stmts) = parseDoStmts(s2)
-      (s3, Trees.DoExpr(stmts, span(startTok.span, s3.current.span)))
-    }
-
-  private[parsing] def parseDoStmts(s0: ParserState)(using Reporter): Parsed[List[Tree]] =
-    parseStatementList(s0, DiagCode.P018, "do statement")(parseDoStmt)
-
-  /** `pat <- expr` bind, or a plain expression. */
-  private[parsing] def parseDoStmt(s: ParserState)(using Reporter): Parsed[Tree] =
-    if isDoBindAhead(s) then
-      val (s1, pat) = parsePattern(s)
-      val (s2, _) = expect(s1, TokenKind.BackArrow, "`<-`")
-      val (s3, rhs) = parseExpr(s2)
-      (s3, Trees.DoBind(pat, rhs, span(pat.span, rhs.span)))
-    else parseExpr(s)
-
   /** Opening / closing bracket kinds, for depth-tracking lookahead. */
   private[parsing] object Opener:
     def unapply(k: TokenKind): Boolean = k match
@@ -375,19 +351,6 @@ private[parsing] object ExprParsers:
     def unapply(k: TokenKind): Boolean = k match
       case TokenKind.RParen | TokenKind.RBracket | TokenKind.RBrace => true
       case _                                                        => false
-
-  /** True iff the current statement contains a top-level `<-` before
-    * its terminating NEWLINE/DEDENT/EOF — i.e. it's a `pat <- expr`
-    * bind rather than a plain expression. Tracks paren/bracket/brace
-    * depth so a `<-` inside a nested expression is not mistaken for
-    * the bind arrow.
-    */
-  private[parsing] def isDoBindAhead(s: ParserState): Boolean =
-    val end = scan(s) {
-      case (TokenKind.Newline | TokenKind.Dedent, _) => true
-      case (k, depth)                                => depth == 0 && (k == TokenKind.BackArrow || Closer.unapply(k))
-    }
-    s.peek(end).kind == TokenKind.BackArrow
 
   /** ForallExpr ::= "forall" "(" FnParam ("," FnParam)* ")"
     *                ("suchThat" Expr)? "->" InlineOrBlockExpr

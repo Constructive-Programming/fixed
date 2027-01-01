@@ -45,6 +45,8 @@ object RuntimeCalls:
       "fx_read_line" -> builds("string", "`readLine`"),
       "fx_read_bytes" -> builds("byte buffer", "`readBytes`"),
       "fx_read_all" -> builds("byte buffer", "`readAll`"),
+      "fx_read_file" -> builds("string", "`readFile`"),
+      "fx_write_file" -> reads("`writeFile`"),
       "fx_str_from_utf8" -> takes(1, "`fromUtf8`"),
       "fx_table" -> builds("capability table"),
       "fx_alloc" -> builds("cell"),

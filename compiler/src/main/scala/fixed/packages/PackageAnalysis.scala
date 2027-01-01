@@ -475,9 +475,8 @@ object PackageAnalysis:
       case _                     => env
 
     def blockStmts(t: Tree): Option[List[Tree]] = t match
-      case Trees.Block(s, _)  => Some(s)
-      case Trees.DoExpr(s, _) => Some(s)
-      case _                  => None
+      case Trees.Block(s, _) => Some(s)
+      case _                 => None
 
     def exprParamIndices(t: Tree, env: ParamEnv): Set[Int] =
       Trees.bare(t) match
@@ -523,8 +522,7 @@ object PackageAnalysis:
               }
             case None =>
               t match
-                case Trees.Block(stmts, _)  => walkSeq(stmts, env, depth)
-                case Trees.DoExpr(stmts, _) => walkSeq(stmts, env, depth)
+                case Trees.Block(stmts, _) => walkSeq(stmts, env, depth)
                 case Trees.MethodCall(rec, m, asOpt, _) if exprParamIndices(rec, env).contains(idx) =>
                   walkAll(RawParamSummary(Map(m -> weight), Nil, Nil), rec :: asOpt.toList.flatten, env, depth)
                 case Trees.StaticCall(_, m, Some(args), _)
@@ -759,7 +757,6 @@ object PackageAnalysis:
         case None =>
           t match
             case Trees.Block(stmts, _)              => walkCpSeq(stmts, ctx)
-            case Trees.DoExpr(stmts, _)             => walkCpSeq(stmts, ctx)
             case Trees.MethodCall(rec, m, asOpt, _) =>
               val isDataField = asOpt.isEmpty && dataTypeNameOf(rec).exists(dn => cpByField.contains((dn, m)))
               val own = if isDataField then Map.empty[String, CpAcc]

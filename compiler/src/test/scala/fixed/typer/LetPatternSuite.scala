@@ -37,11 +37,10 @@ class LetPatternSuite extends munit.FunSuite:
     assertEquals(refused("fn f(p: P) -> u64 =\n    let P { q: Mb.No, .. } = p\n    1\n").map(_._1), List(DiagCode.T001))
     assertEquals(refused("fn f() -> u64 =\n    let () = ()\n    1\n"), Nil)
 
-  test("Rule M10.1: a refutable pattern in an operation clause, a return clause or a do-bind is E090 there"):
+  test("Rule M10.1: a refutable pattern in an operation clause or a return clause is E090 there"):
     val src = decls + "fn thrower(m: Mb) -> u64 with Fail of Mb = Fail.fail(m)\n\n" +
       "fn op(m: Mb) -> u64 =\n    handle thrower(m):\n        Fail.fail(Mb.Yes(a)) => a\n        return(v) => v\n\n" +
       "fn ret(m: Mb) -> u64 =\n    handle thrower(m):\n        Fail.fail(_) => 0\n        return(7) => 1\n\n" +
-      "fn bind(m: Mb) -> is Optional of u64 =\n    do:\n        Mb.Yes(a) <- Optional.some(m)\n        Optional.some(a)\n\n" +
       "fn main() -> () = ()\n"
     val at = (p: String) => src.indexOf(p)
     val e090 = (p: String, where: String, missing: String) =>
@@ -50,12 +49,10 @@ class LetPatternSuite extends munit.FunSuite:
       fixed.compileCode(src).diagnostics.map(d => (d.code, d.span.start, d.message)),
       List(
         e090("Mb.Yes(a)) =>", "a handler clause", "Mb.No"),
-        e090("7) => 1", "a `return` clause", "_, as its literal 7 matches one value only"),
-        e090("Mb.Yes(a) <-", "a bind", "Mb.No")
+        e090("7) => 1", "a `return` clause", "_, as its literal 7 matches one value only")
       )
     )
-    val unknown =
-      src.replace("Fail.fail(Mb.Yes(a))", "Fail.fail(Mb.Nope(a))").replace("<- Optional.some(m)", "<- nowhere")
+    val unknown = src.replace("Fail.fail(Mb.Yes(a))", "Fail.fail(Mb.Nope(a))")
     val codes = fixed.compileCode(unknown).diagnostics.map(_.code)
     assertEquals(
       codes.filter(_ == DiagCode.E090),
@@ -63,7 +60,7 @@ class LetPatternSuite extends munit.FunSuite:
       "only the return clause's: no E090 after a T001"
     )
 
-  test("Rule M3.6.c: a struct pattern that names a field twice is E099, once, in match, let, clause and bind alike"):
+  test("Rule M3.6.c: a struct pattern that names a field twice is E099, once, in match, let and clause alike"):
     val one = "use std.io.Console\n\ndata One:\n    One(a: u64, t: u64)\n\n"
     val main = (body: String) => one + "fn main() -> () with Console =\n    let o = One.One(3, 4)\n" + body
     val shown = (pat: String, more: String) =>
@@ -78,9 +75,7 @@ class LetPatternSuite extends munit.FunSuite:
       shown("One { a: 3, a: 1, t: _ }", "\"both\"\n        _ => \"no\""),
       one + "fn thrower(o: One) -> u64 with Fail of One = Fail.fail(o)\n\n" +
         "fn op(o: One) -> u64 =\n    handle thrower(o):\n        Fail.fail(One { a: x, a: _, t: _ }) => x\n" +
-        "        return(v) => v\n\nfn main() -> () = ()\n",
-      one + "fn bind(o: One) -> is Optional of u64 =\n    do:\n        One { a: x, a: _, t: _ } <- Optional.some(o)\n" +
-        "        Optional.some(x)\n\nfn main() -> () = ()\n"
+        "        return(v) => v\n\nfn main() -> () = ()\n"
     )
     probes.foreach { src =>
       val at = src.indexOf(", a: ") + 2

@@ -25,6 +25,7 @@ The [language rules](../specification.md) can be ahead of the implementation.
 |---|---|---|
 | [Architecture](architecture.md) | The packages of the compiler, what each may use and how `sbt check` holds them to it. | [The rules](../../wiremap/model.txt) |
 | [Incremental compilation](incremental-compilation.md) | What a build keeps from the one before. Steps 1–4 are built. | [Reports](../../spec/reports.md) |
+| [Self-hosting](self-hosting.md) | Proposal for moving the compiler from Scala 3 into Fixed itself, with blockers, waves, bootstrap gates and open decisions D1–D5. | [Feature matrix](../feature-matrix.md) |
 
 ## Compiler milestones
 

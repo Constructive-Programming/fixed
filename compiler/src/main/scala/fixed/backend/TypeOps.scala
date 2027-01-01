@@ -49,11 +49,14 @@ object TypeOps:
         /** A parameter's bound arguments (`C is Folding of A`) are those the first of the type's
           * satisfactions that writes them all gives the capability (`argsOf`), else its element arguments.
           */
-        val elements = (boundsOf(p), concrete) match
-          case (List(Type.CapRef(cap, as, _)), Type.TypeRef(_, cs)) if as.nonEmpty =>
-            argsOf(concrete, cap).find(_.sizeIs == as.size)
-              .orElse(Option.when(cs.sizeIs >= as.size)(cs.takeRight(as.size)))
-              .fold(Nil)(as.zip)
+        val elements = concrete match
+          case Type.TypeRef(_, cs) =>
+            boundsOf(p).collect {
+              case Type.CapRef(cap, as, _) if as.nonEmpty =>
+                argsOf(concrete, cap).find(_.sizeIs == as.size)
+                  .orElse(Option.when(cs.sizeIs >= as.size)(cs.takeRight(as.size)))
+                  .fold(Nil)(as.zip)
+            }.flatten
           case _ => Nil
         val withP = if acc.contains(p) then acc else acc.updated(p, concrete)
         elements.foldLeft(withP)(step)

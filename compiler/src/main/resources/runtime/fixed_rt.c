@@ -783,6 +783,33 @@ fx_string *fx_read_all(void) {
     return s;
 }
 
+/* ---- file system (std.io.FileSystem, Rule E5.4 runtime effects) ---- */
+
+fx_string *fx_read_file(fx_string *path) {
+    if (memchr(path->bytes, 0, (size_t)path->len) != NULL) return str_of("", 0);
+    FILE *f = fopen(path->bytes, "rb");
+    if (!f) return str_of("", 0);
+    size_t cap = 4096, n = 0;
+    fx_string *s = str_new((int64_t)cap);
+    for (size_t got; (got = fread(s->bytes + n, 1, cap - n, f)) > 0;) {
+        n += got;
+        if (n == cap) s = str_room(s, cap *= 2);
+    }
+    fclose(f);
+    s = str_room(s, n);
+    s->len = (int64_t)n;
+    s->bytes[n] = 0;
+    return s;
+}
+
+void fx_write_file(fx_string *path, fx_string *content) {
+    if (memchr(path->bytes, 0, (size_t)path->len) != NULL) return;
+    FILE *f = fopen(path->bytes, "wb");
+    if (!f) return;
+    if (content->len > 0) fwrite(content->bytes, 1, (size_t)content->len, f);
+    fclose(f);
+}
+
 /* ---- diagnostic channel (spec/diagnostics.md) ---- */
 
 static void diag_write(const char *p, size_t n) {
