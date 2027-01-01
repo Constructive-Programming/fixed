@@ -3,6 +3,7 @@ package fixed.typer
 import scala.collection.immutable.{BitSet, IntMap}
 
 import cats.Traverse
+import fixed.ast.Tree
 import fixed.core.{
   Denotation, EffectBound, EffectRow, SymKind, SymbolId, SymbolTable, SymbolicTerm, Type, TypeF, render
 }
@@ -142,6 +143,14 @@ object Members:
   def instantiate(s: TyperState, t: Type, sub: Subst): (TyperState, Type) =
     val (s1, _, out) = go(s, t, sub, sub.mapping)
     (s1, out)
+
+  /** The type of function `f` at its use `ref`, with a fresh variable for each type parameter. The table records them: one
+    * that stands in a bound alone (`A` in `C is Folding of A`) is not in the type.
+    */
+  def reference(s: TyperState, f: SymbolId, ref: Tree): (TyperState, Type) =
+    val all = Type.TupleType(s.symbols(f).info :: s.symbols.typeParamsOf(f).map(Type.TypeRef(_, Nil)))
+    val (s1, Type.TupleType(t :: at)) = instantiate(s, all, Subst(IntMap.empty, Set(f))): @unchecked
+    (s1.copy(types = s1.types.instantiated(ref, at)), t)
 
   private def rebuildAll(s: TyperState, ts: List[Type], sub: Subst, m: IntMap[Type])
       : (TyperState, IntMap[Type], List[Type]) =

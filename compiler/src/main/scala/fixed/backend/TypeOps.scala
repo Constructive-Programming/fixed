@@ -39,24 +39,10 @@ object TypeOps:
       params: Set[SymbolId],
       declared: Type,
       concrete: Type,
-      acc: Map[SymbolId, Type],
-      boundsOf: SymbolId => List[Type] = _ => Nil,
-      argsOf: (Type, SymbolId) => List[List[Type]] = (_, _) => Nil
+      acc: Map[SymbolId, Type]
   ): Map[SymbolId, Type] =
-    def step(a: Map[SymbolId, Type], dc: (Type, Type)) = solve(params, dc._1, dc._2, a, boundsOf, argsOf)
     declared match
-      case Type.TypeRef(p, Nil) if params(p) =>
-        /** A parameter's bound arguments (`C is Folding of A`) are those the first of the type's
-          * satisfactions that writes them all gives the capability (`argsOf`), else its element arguments.
-          */
-        val elements = (boundsOf(p), concrete) match
-          case (List(Type.CapRef(cap, as, _)), Type.TypeRef(_, cs)) if as.nonEmpty =>
-            argsOf(concrete, cap).find(_.sizeIs == as.size)
-              .orElse(Option.when(cs.sizeIs >= as.size)(cs.takeRight(as.size)))
-              .fold(Nil)(as.zip)
-          case _ => Nil
-        val withP = if acc.contains(p) then acc else acc.updated(p, concrete)
-        elements.foldLeft(withP)(step)
+      case Type.TypeRef(p, Nil) if params(p)         => if acc.contains(p) then acc else acc.updated(p, concrete)
       case _ if declared.ordinal == concrete.ordinal =>
-        declared.children.zip(concrete.children).foldLeft(acc)(step)
+        declared.children.zip(concrete.children).foldLeft(acc)((a, dc) => solve(params, dc._1, dc._2, a))
       case _ => acc

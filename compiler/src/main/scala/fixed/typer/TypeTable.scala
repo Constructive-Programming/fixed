@@ -61,7 +61,7 @@ final class TypeTable private (
   def resolution(tree: Tree): Option[Resolution] = Option(resolutions.get(tree))
 
   /** Record the instantiation of the capability whose member a call resolved to, where its receiver reaches that
-    * capability at two (`spec/type_system.md` Rule 6.2.d).
+    * capability at two (`spec/type_system.md` Rule 6.2.d); or of the type parameters of a function, at a use of it.
     */
   def instantiated(tree: Tree, at: List[Type]): TypeTable =
     if at.nonEmpty then

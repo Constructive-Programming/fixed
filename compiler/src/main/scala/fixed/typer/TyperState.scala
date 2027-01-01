@@ -146,6 +146,10 @@ final case class TyperState(
   /** The recorded type of `tree`, with every solved variable substituted. */
   def typeOf(tree: Tree): Option[Type] = types.get(tree).map(unifier.zonk)
 
+  /** Each type parameter of function `f` at the type that its use `ref` gives it. */
+  def solvedAt(f: SymbolId, ref: Tree): Map[SymbolId, Type] =
+    symbols.typeParamsOf(f).zip(types.instanceOf(Trees.bare(ref)).getOrElse(Nil).map(unifier.zonk)).toMap
+
   def contextOf(tree: Tree): Option[Context] = types.contextOf(tree)
 
   /** What `t`, the name of a `let` in `scope`, is bound to, and the names there. */

@@ -439,8 +439,8 @@ abstract private[qtt] class WalkBase(
   /** A call of a function that takes no owner at some of its type parameters ([[FnSummary.projects]]): `E085` where one
     * is instantiated at a type with an obligation. At a type parameter of this function, the same holds of that.
     */
-  protected def projectingCall(sym: Option[SymbolId], s: FnSummary, inst: Option[Type], at: Tree): Unit =
-    s.projects.flatMap(instantiationAt(sym, inst).get).foreach { t =>
+  protected def projectingCall(s: FnSummary, by: Map[SymbolId, Type], at: Tree): Unit =
+    s.projects.flatMap(by.get).foreach { t =>
       unowed(t)
       if types.concrete(t) then
         report(
@@ -516,16 +516,14 @@ abstract private[qtt] class WalkBase(
   protected def noteUnknown(): Unit =
     round.known.foreach((e, t) => note(e, t))
 
-  /** A call of `s` (function `sym`, used at type `inst`): the payloads that may leave it suppressed
-    * ([[FnSummary.suppresses]]), its type parameters replaced by the types of this use.
+  /** A call of `s`: the payloads that may leave it suppressed ([[FnSummary.suppresses]]), its type parameters replaced
+    * by the types `by` of this use.
     */
-  protected def noteCallee(sym: Option[SymbolId], s: FnSummary, inst: Option[Type]): Unit =
-    if s.suppresses.nonEmpty then
-      val by = instantiationAt(sym, inst)
-      s.suppresses.foreach { (e, t) =>
-        val at = zonk(t.substituted(by))
-        if owes(at) then note(EffectBound(e.sym, e.args.map(a => zonk(a.substituted(by)))), at)
-      }
+  protected def noteCallee(s: FnSummary, by: Map[SymbolId, Type]): Unit =
+    s.suppresses.foreach { (e, t) =>
+      val at = zonk(t.substituted(by))
+      if owes(at) then note(EffectBound(e.sym, e.args.map(a => zonk(a.substituted(by)))), at)
+    }
 
   /** What may abort when a cleanup of plan `plan` runs: `Some(e)` an abortive effect of a `release`, `None` the
     * cleanup of a type parameter, which some instantiation may make abortive.
@@ -642,12 +640,12 @@ abstract private[qtt] class WalkBase(
 
   protected def zonk(t: Type): Type = unit.typing.map(_.unifier.zonk(t)).getOrElse(t)
 
-  /** The instantiation of callee `sym`'s type parameters at a use of type `inst`, if the callee is known. */
-  protected def instantiationAt(sym: Option[SymbolId], inst: Option[Type]): Map[SymbolId, Type] =
-    sym.fold(Map.empty)(instantiation(_, inst))
+  /** The type parameters of function `sym`, if the callee is known, at the types that its use `ref` gives them. */
+  protected def instantiationAt(sym: Option[SymbolId], ref: Tree): Map[SymbolId, Type] =
+    sym.zip(unit.typing).fold(Map.empty)((f, s) => s.solvedAt(f, ref))
 
-  /** The instantiation of callee `s`'s type parameters, from its declared and its recorded (instantiated) types. */
-  private def instantiation(s: SymbolId, inst: Option[Type]): Map[SymbolId, Type] =
+  /** The instantiation of member `s`'s type parameters, from its declared and its recorded (instantiated) types. */
+  protected def instantiation(s: SymbolId, inst: Option[Type]): Map[SymbolId, Type] =
     val tps = symbols.typeParamsOf(s).toSet
     val acc = mutable.HashMap.empty[SymbolId, Type]
     def go(p: Type, a: Type): Unit = (p.function, a.function) match

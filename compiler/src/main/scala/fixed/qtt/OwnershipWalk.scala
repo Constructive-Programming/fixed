@@ -560,11 +560,11 @@ final private[qtt] class Walk(
         }
       case Some((sym, s)) =>
         val inst = typeOf(Trees.bare(f))
-        projectingCall(sym, s, inst, t)
-        noteCallee(sym, s, inst)
+        val by = instantiationAt(sym, f)
+        projectingCall(s, by, t)
+        noteCallee(s, by)
         val instParams = paramTypes(args.size, inst)
         operands(args)((a, i) => argument(s, s.params.lift(i), instParams.lift(i).flatten, a, env)) {
-          val by = instantiationAt(sym, inst)
           checkCalleeRowVars(s, inst, by, t)
           if s.cleanupTypeParams.nonEmpty then
             val ev = s.cleanupTypeParams.map { tp =>
@@ -623,13 +623,13 @@ final private[qtt] class Walk(
     */
   private def fnValue(sym: Option[SymbolId], s: FnSummary, at: Tree): Unit =
     val inst = typeOf(at)
-    projectingCall(sym, s, inst, at)
-    noteCallee(sym, s, inst)
+    val by = instantiationAt(sym, at)
+    projectingCall(s, by, at)
+    noteCallee(s, by)
     s.params.zip(paramTypes(s.params.size, inst)).foreach { (p, t) =>
       t.toList.flatMap(valueMisuses(s.name, p, _)).foreach(report(DiagCode.E072, at.span, _))
     }
     val shown = sym.toList.flatMap(x => rowCleanups(symbols(x).info)).toSet
-    val by = instantiationAt(sym, inst)
     s.cleanupTypeParams.filterNot(shown).foreach { tp =>
       val it = by.getOrElse(tp, Type.TypeRef(tp, Nil))
       if types.cleanup(it) != TypeCleanup.NoCleanup then
@@ -730,7 +730,7 @@ final private[qtt] class Walk(
       case Resolution.DerivedFold(data, form) =>
         typeOf(m).filter(_ => form != Paras.Form.Lazy && aborting(m) && analysis.holding.fold(data)).toList
       case Resolution.CapMember(_, member) =>
-        val by = instantiationAt(Some(member), signature(m))
+        val by = instantiation(member, signature(m))
         cleanedBy(m, member, of).map(p => by.getOrElse(p, Type.TypeRef(p, Nil)))
       case _ => Nil
     }
