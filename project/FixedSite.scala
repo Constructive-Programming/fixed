@@ -27,9 +27,11 @@ object FixedSite {
   private val landing: Seq[Page] =
     Seq(
       Page("index.md", "Fixed"),
-      Page("tour.md", "Tour"),
       Page("getting-started.md", "Getting started"),
-      Page("manifesto.md", "Design Manifesto")
+      Page("playground.md", "Playground"),
+      Page("tour.md", "Tour"),
+      Page("manifesto.md", "Design Manifesto"),
+      Page("contributing.md", "Contributing")
     )
 
   private val languageSpecifications: Seq[Page] = Seq(
@@ -45,6 +47,7 @@ object FixedSite {
     Page("compilation_model.md", "Compilation model"),
     Page("compiler/architecture.md", "Architecture"),
     Page("compiler/compilation-targets.md", "Compilation targets"),
+    Page("compiler/runtime.md", "Runtime and parallelism"),
     Page("cost.md", "Cost contracts"),
     Page("diagnostics.md", "Diagnostics"),
     Page("reports.md", "Reports"),
