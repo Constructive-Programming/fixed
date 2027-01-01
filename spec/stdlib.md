@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.76
+**Status:** Draft v0.3.77
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
-**Last revised:** 2026-12-31
+**Last revised:** 2027-01-01
+
+**Changes from v0.3.76.** New Rule S4.14.e (owner's decisions of 2027-01-01, `docs/plans/standard-library.md`): `cap FoldingSequence extends Sequencing + Folding`, with `indices(n)`, the numbers below `n`. `List` and `Array` satisfy it.
 
 **Changes from v0.3.75.** The effect `Rounding` (owner's decisions of 2026-12-31, `spec/effects.md` Rule E3.6.k). §4.13: the effect, its place in `Arithmetic`, and the functions `rounded` and `nearest`. The requirements that may round declare it: `fromI64`, `add`, `sub`, `mul`, `div` and four `checked…` members of `Numeric` (§4.9), `sqrt`, `sin`, `cos`, `exp`, `log` (Rules S4.9.h and S4.9.i), `toF64` and `toF32` (Rule S4.9.j), `parse` (Rule S4.9.b), and `fromU64` and `fromF64` of `Decimal` (§4.15); `rem` declares `Overflow` and `DivideByZero`. `f32`, `f64` and `Decimal64` perform it, the integer types and `BigDecimal`'s own values do not. Rule S4.15.f: `Decimal` is no longer named by the rule that asks a program to choose; that one of the candidates rounds is what decides, for every capability.
 
@@ -255,6 +257,7 @@ It does **not** specify:
 | `Boolean`     | cap  | Abstract two-state with `fold`; backed by primitive `bool`             |
 | `Empty`       | cap  | Abstract "has no inhabitants"                                          |
 | `Sequencing`  | cap  | Abstract ordered sequence built by `cons` and `empty`; what a list literal is built through (§4.14) |
+| `FoldingSequence` | cap | `Sequencing` and `Folding`, with `indices(n)`, the numbers below `n` (Rule S4.14.e) |
 | `Eq`          | cap  | `==`/`!=` operator support (§4.7)                                       |
 | `StrictPartialOrd` | cap | `<`/`>` operator support and the laws of a strict partial order, needs no `Eq` (§4.8) |
 | `PartialOrd`  | cap  | `<=`/`>=` operator support and the laws that tie `<` to `==`, extends `StrictPartialOrd` and `Eq` (§4.8) |
@@ -1239,6 +1242,19 @@ fn ofSize(n: u64) -> cap of (C is Sized of (A, u64)) =
 ```
 
 `-> is Counts + ofSize(256)` states it of a result, and `w: is Values + ofSize(25)` requires it of a parameter (`spec/effects.md` Rule E3.6.e). It is in the prelude until the standard library has modules (`docs/plans/implementation-plan.md`, item 59).
+
+**Rule S4.14.e (A sequence that can be folded).** (Owner's decisions of 2027-01-01.)
+
+```fixed
+cap FoldingSequence extends Sequencing + Folding:
+    Self.fn indices(n: u64) -> Self of u64
+```
+
+`indices(n)` holds the numbers below `n`, from 0 on, in order. `FoldingSequence.indices(n).fold(init, f)` is the loop over them: it builds no list, and in `f` the element is known to be below `n` (`spec/effects.md` Rule E3.6.d, item 4).
+
+- `Sequencing` does not extend `Folding`, and no type has `FoldingSequence` because it has both: it says so with `satisfies`. `List` and `Array` do.
+- `indices` is not a member of `Sequencing`. A type may satisfy `Sequencing` for one element type alone, as a program's own bytes do (Rule S3.7.a), and such a type has no `Self of u64`. It cannot satisfy `Folding` either (`spec/type_system.md` Rule 5.3).
+- `List.indices(n)` is an `unfold`, which fuses in every package that folds it (`spec/type_system.md` Rule 7.4.b.1). A builder that a library writes need not fuse in the packages that import it. `Array.indices(n)` is a `tabulate`: the array is built.
 
 ### 4.15 `cap Decimal`, `cap ExactDecimal` and `data BigDecimal`
 

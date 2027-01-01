@@ -1,5 +1,5 @@
 fn generate(x: u32) -> u32 with Overflow =
-    let (last, sum) = indices(128).fold((x, 0 is u32), (state, _) ->
+    let (last, sum) = FoldingSequence.indices(128).fold((x, 0 is u32), (state, _) ->
         let (v, total) = state
         (step(v), (total + v) % 65521)
     )
@@ -7,11 +7,11 @@ fn generate(x: u32) -> u32 with Overflow =
 
 fn batch(mode: u32, depth: u32, x: u32) -> u32 with Overflow =
     match mode:
-        2 => indices(16).fold(x, (v, _) -> step(v))
+        2 => FoldingSequence.indices(16).fold(x, (v, _) -> step(v))
         3 => generate(x)
         4 => step(descent(depth, x).fold((v) -> step(v), (v, a) -> (step(a) + v) % 65521))
-        5 => indices(8).fold(0 is u32, (sum, i) -> sum + step((x + i.toU32()) % 65521)) % 65521
-        _ => indices(64).fold(x, (v, _) -> step((step(v) + 1) % 65521))
+        5 => FoldingSequence.indices(8).fold(0 is u32, (sum, i) -> sum + step((x + i.toU32()) % 65521)) % 65521
+        _ => FoldingSequence.indices(64).fold(x, (v, _) -> step((step(v) + 1) % 65521))
 
 fn countTrees(n: u32) -> u32 with Overflow =
     Branches.unfoldN(35, (n, 1 is u32), Branches.Answer(0), (state, build) ->

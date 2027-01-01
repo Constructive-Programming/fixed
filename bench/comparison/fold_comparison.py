@@ -13,7 +13,7 @@ FOLDS = HERE / "folds"
 
 
 def program(name):
-    prefix = (FOLDS / "indices.fixed.inc").read_text() + "\n"
+    prefix = "use std.io.Console\n\n"
     if name in ("histogram", "simple"):
         kernel = memory.arithmetic_histogram().split("rec fn count(", 1)[0]
         if name == "simple":

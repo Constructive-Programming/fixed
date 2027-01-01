@@ -72,6 +72,12 @@ final private[backend] class Reaching(fns: List[Fn]):
       val all = found ++ cells
       loose(cells.filter(_.code == words).flatMap(parts) -- all, all)
 
+  /** `cells` of a value of type `from`, for code that has it as one of type `to`: where only that code knows the type, it
+    * takes the one word of a value that the other joined.
+    */
+  private def known(cells: Set[Cell], from: CType, to: CType): Set[Cell] =
+    if from.slot && !to.slot then loose(cells) else cells
+
   /** What code that knows the type of part `slot` of `cells` finds there. */
   private def part(cells: Set[Cell], slot: Int): Set[Cell] =
     cells.flatMap(c => at(Place.Part(c, slot))) ++ loose(cells.flatMap(c => at(Place.Part(c, anywhere))))
@@ -126,8 +132,8 @@ final private[backend] class Reaching(fns: List[Fn]):
       case Accessors.Read(o, _)                => loose(of(f, o) ++ of(f, o).flatMap(parts))
       case Rhs.Call(Accessors.build, as, true) => cell(words, as)
       case Rhs.Call(Accessors.fit, as, true)   => of(f, as.head) ++ cell(words, as.take(1))
-      case Rhs.Call(g, as, false)              => call(f, g, as).getOrElse(outside(as))
-      case Rhs.Catch(g, as)                    => call(f, g, as).getOrElse(outside(as))
+      case Rhs.Call(g, as, false)              => call(f, g, as, x).getOrElse(outside(as))
+      case Rhs.Catch(g, as)                    => call(f, g, as, x).getOrElse(outside(as))
       case FlatValues.Joined(as)               => cell(words, as)
       case FlatValues.Word(o, i)               =>
         val (joined, whole) = of(f, o).partition(_.code == words)
@@ -144,7 +150,7 @@ final private[backend] class Reaching(fns: List[Fn]):
         of(f, c).filter(o => byName.get(o.code).exists(Dispatch.takes(_, as.map(_.tpe), x.ctype))).flatMap { o =>
           called((f, x.name)) = called.getOrElse((f, x.name), Set.empty) + o.code
           byName(o.code).params.headOption.foreach(self => put(Place.Local(o.code, self.name), Set(o)))
-          call(f, o.code, Atom.UnitC :: as).getOrElse(Set.empty)
+          call(f, o.code, Atom.UnitC :: as, x).getOrElse(Set.empty)
         }
       case Rhs.Hole(c, slot, past) =>
         val hole = Cell(f, x.name, "")
@@ -159,11 +165,11 @@ final private[backend] class Reaching(fns: List[Fn]):
       case _: Rhs.Prim | _: Rhs.If | _: Rhs.Switch | _: Rhs.Panic | _: Rhs.Field | _: Rhs.Static | _: Rhs.Needs =>
         Set.empty
 
-  /** What the call of `g` in `f` gives, if `g` is known. */
-  private def call(f: String, g: String, as: List[Atom]): Option[Set[Cell]] =
+  /** What the call `x` of `g` in `f` gives, if `g` is known. */
+  private def call(f: String, g: String, as: List[Atom], x: Atom.Var): Option[Set[Cell]] =
     byName.get(g).map { to =>
-      to.params.zip(as).foreach((p, a) => put(Place.Local(g, p.name), of(f, a)))
-      result(to)
+      to.params.zip(as).foreach((p, a) => put(Place.Local(g, p.name), known(of(f, a), a.tpe, p.ctype)))
+      known(result(to), to.ret, x.ctype)
     }
 
 private[backend] object Reaching:

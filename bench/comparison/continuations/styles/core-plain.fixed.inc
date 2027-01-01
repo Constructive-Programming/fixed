@@ -1,5 +1,5 @@
 fn chain(x: u32) -> u32 =
-    indices(256).fold(x, (v, _) -> step(v))
+    FoldingSequence.indices(256).fold(x, (v, _) -> step(v))
 
 fn unwind(depth: u32, x: u32) -> u32 with Overflow =
     descent(depth, x).fold((v) -> step(v), (v, a) -> (step(a) + v) % 65521)

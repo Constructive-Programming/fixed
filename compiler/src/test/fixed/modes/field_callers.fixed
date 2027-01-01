@@ -32,8 +32,6 @@ fn voxel(v: Volume, x: u64, y: u64, z: u64) -> f64 with Overflow + OutOfBounds =
     let row = z * v.height + y
     v.cells.at(row * v.width + x)
 
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-
 fn inside(p: Volume, x: u64, y: u64, z: u64) -> f64 with Overflow + OutOfBounds =
     if x < p.width && y < p.height && z < p.depth: voxel(p, x, y, z) else: 0.0
 
@@ -44,7 +42,7 @@ fn through(h: Held, x: u64, y: u64, z: u64) -> f64 with Arithmetic + OutOfBounds
     else: 0.0
 
 fn slices(p: Volume, y: u64, z: u64) -> f64 with Arithmetic + OutOfBounds =
-    if y < p.height && z < p.depth: upto(p.width).fold(0.0, (acc, x) -> acc + voxel(p, x, y, z)) else: 0.0
+    if y < p.height && z < p.depth: FoldingSequence.indices(p.width).fold(0.0, (acc, x) -> acc + voxel(p, x, y, z)) else: 0.0
 
 fn wide(p: Volume, x: u64, y: u64, z: u64) -> f64 with Overflow + OutOfBounds =
     if x <= p.width && y < p.height && z < p.depth: voxel(p, x, y, z) else: 0.0

@@ -52,6 +52,14 @@ private[backend] trait Fusion:
     */
   private[backend] val mandatoryDerived = mutable.Set.empty[String]
 
+  /** [[mandatoryDerived]], and the members for all types, which are so where a link copies them at known ones. */
+  private[backend] val derivedMembers = mutable.Set.empty[String]
+
+  /** Record generated members `names` of a type with arguments `args`. */
+  private[backend] def derived(args: List[Type], names: String*): Unit =
+    derivedMembers ++= names
+    if args.forall(known) then mandatoryDerived ++= names
+
   /** The two loops of each derived `fold` of linear data ([[Spines]]). */
   private[backend] val foldLoops = mutable.Set.empty[String]
 
@@ -866,8 +874,7 @@ private[backend] trait Fusion:
         (name, ps, guarded(onZero())(stepCase)) :: endParts
     Option.when(parts.forall((_, ps, body) => (body.freeVars -- ps.map(_._1)).isEmpty)) {
       parts.foreach((n, ps, body) => fns(n) = Fn(n, ps.map(_._1), s.rt, body))
-      if s.args.forall(typeParamsIn(_).isEmpty) && s.kind == Kind.FoldLeft then
-        mandatoryDerived ++= parts.map(_._1)
+      if s.kind == Kind.FoldLeft then derived(s.args, parts.map(_._1)*)
       val codes = s.bounds.flatMap(_.code).map(_._1.name)
       codes.foreach(c => inlinedInto(c) = inlinedInto(c) ++ parts.map(_._1))
       Rhs.Call(name, parts.head._2.map(_._2), runtime = false)

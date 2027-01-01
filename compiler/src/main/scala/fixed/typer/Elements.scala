@@ -42,15 +42,29 @@ private[typer] object Elements:
     if shown.exists(_.forall(s.typeOf(_).exists(builtIn(s, _)))) then Ranges.dropped(s, t.span, List("Decode")) else s
 
   /** Whether an array of type `t` is the built-in one: so is one whose type is left to the compiler, where no other data
-    * type satisfies `Updating`.
+    * type satisfies `Updating`. A sequence that `FoldingSequence.indices` made may also be a `List`, which folds alike.
     */
   private def builtIn(s: TyperState, t: Type): Boolean = s.unifier.resolve(t) match
-    case _: (Type.TypeVar | Type.IsBound) =>
-      !s.symbols.denotations.exists(d =>
-        d.kind == SymKind.Data && !s.symbols.prelude.get("Array").contains(d.id) &&
-          Ranges.reaches(s, Type.TypeRef(d.id, Nil), "Updating")
-      )
+    case open: (Type.TypeVar | Type.IsBound) =>
+      if Ranges.reaches(s, open, "FoldingSequence") then only(s, "FoldingSequence", "List", "Array")
+      else only(s, "Updating", "Array")
     case other => isArray(s, other)
+
+  /** Whether no data type satisfies the prelude's `cap` but its own types `known`. */
+  private def only(s: TyperState, cap: String, known: String*): Boolean =
+    val own = known.flatMap(s.symbols.prelude.get).toSet
+    !s.symbols.denotations.exists(d =>
+      d.kind == SymKind.Data && !own(d.id) && Ranges.reaches(s, Type.TypeRef(d.id, Nil), cap)
+    )
+
+  /** The type whose body call `c` of a static member on `self` is taken to run: for `FoldingSequence.indices` on a type
+    * left to the compiler, `List`, whose elements are also an array's, unless another data type satisfies it.
+    */
+  def counting(s: TyperState, c: Trees.StaticCall, self: Type): Type = s.unifier.resolve(self) match
+    case _: (Type.TypeVar | Type.IsBound)
+        if s.memberOf(c).contains("FoldingSequence" -> "indices") && only(s, "FoldingSequence", "List", "Array") =>
+      Type.TypeRef(s.symbols.prelude("List"), Nil)
+    case _ => self
 
   /** Whether `a`, of type `t`, is a built-in array: one whose type is left to the compiler is an array if a `tabulate`
     * made it ([[Ranges.built]]).

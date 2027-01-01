@@ -8,6 +8,7 @@ import scala.jdk.CollectionConverters.*
 import fixed.ast.{ResumptionKind, Tree, Trees}
 import fixed.core.{EffectBound, SymKind, SymbolId, SymbolTable, Type}
 import fixed.diagnostics.Diagnostic
+import fixed.prover.PropVerdict
 import fixed.source.Span
 import fixed.typer.{MemberTables, Members, Program, Resolution, Satisfaction, Stdlib}
 
@@ -95,10 +96,12 @@ object Ownership:
     imported.withValue(contracts)(body)
 
   /** Share finite declaration summaries across all cleanup queries in a lowering run. */
-  private[fixed] def cleanupRequired(symbols: SymbolTable): Type => Boolean = Types(symbols).needs
+  private[fixed] def cleanupRequired(symbols: SymbolTable, represent: Type => Type): Type => Boolean =
+    represent.andThen(Types(symbols, represent).needs)
 
   /** Whether a value of a concrete type carries an ownership obligation (affine or mandatory release). */
-  private[fixed] def ownershipTracked(symbols: SymbolTable): Type => Boolean = Types(symbols).concrete
+  private[fixed] def ownershipTracked(symbols: SymbolTable, represent: Type => Type = identity): Type => Boolean =
+    represent.andThen(Types(symbols, represent).concrete)
 
   def typeCleanup(t: Type, symbols: SymbolTable): TypeCleanup = Types(symbols).cleanup(t)
 
@@ -115,10 +118,11 @@ object Ownership:
 
   def run(
       unit: Program,
-      handlers: Option[java.util.IdentityHashMap[Tree, HandlerKind]] = None
+      handlers: Option[java.util.IdentityHashMap[Tree, HandlerKind]] = None,
+      props: List[PropVerdict] = Nil
   ): (OwnershipTable, List[Diagnostic]) =
     if unit.typing.isEmpty then (OwnershipTable.empty, Nil)
-    else Analysis(unit, imported.value, handlers).run()
+    else Analysis(unit, imported.value, handlers, props).run()
 
 /** One analysis of a unit: rounds over every function until the summaries stop changing (recursion), then the
   * diagnostics and tables of the last round.
@@ -126,14 +130,18 @@ object Ownership:
 final private[qtt] class Analysis(
     val unit: Program,
     val imports: Map[(String, String), ImportedContract],
-    val handlerKinds: Option[java.util.IdentityHashMap[Tree, HandlerKind]] = None
+    val handlerKinds: Option[java.util.IdentityHashMap[Tree, HandlerKind]],
+    props: List[PropVerdict]
 ):
   val symbols = unit.symbols
 
   /** Whether `h`'s resuming clauses let a continuation-capturing closure escape (`spec/memory_management.md` Rule MM14.1). */
   def escapingHandler(h: Trees.HandleExpr): Boolean =
     handlerKinds.exists(m => Option(m.get(h)).contains(HandlerKind.CapturingEscaping))
-  val types = Types(symbols)
+
+  /** A value that only a bound names is of the one data type that the compiler takes for it. */
+  val represent = Representation(unit, props)
+  val types = Types(symbols, represent(_))
   val declaredContracts: Map[(SymbolId, String), ResumptionKind] =
     LinearEffects.declaredContracts(unit, symbols)
   val multishotOpEffects: Set[SymbolId] = LinearEffects.multishotEffectsOf(declaredContracts)
@@ -186,6 +194,11 @@ final private[qtt] class Analysis(
 
   /** The member that each body of [[members]] is of. */
   val memberOf: Map[SymbolId, SymbolId] = members.map((_, body, member) => body -> member).toMap
+
+  /** The capability that each default body is of. */
+  val defaultOf: Map[SymbolId, SymbolId] =
+    val caps = unit.items.collect { case c: Trees.CapDecl => c.body }.flatten
+    members.collect { case (fn, body, member) if caps.exists(_ eq fn) => body -> symbols(member).owner }.toMap
 
   val holding = Holding(symbols)
 

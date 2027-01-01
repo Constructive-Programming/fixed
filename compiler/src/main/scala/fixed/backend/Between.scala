@@ -44,7 +44,7 @@ private[backend] object Between:
   /** An abort to no handler. */
   private val quit: Expr =
     val word = CType.Int(64, signed = true)
-    val none = List(Atom.IntC(Long.MinValue, word), Atom.IntC(0, word), Atom.StaticWitness("imm8"))
+    val none = List(Atom.IntC(Long.MinValue, word), Atom.IntC(0, word), Atom.StaticWitness("imm8")())
     Let(Atom.Var("fx.quit", CType.Unit), Rhs.Call("fx_abort", none, runtime = true), Expr.Ret(Atom.UnitC))
 
   /** Whether nothing in `r` can fail but a check of arithmetic, and it calls no function of the program. */

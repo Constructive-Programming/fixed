@@ -4,7 +4,7 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
 
 import fixed.ast.{Tree, Trees}
-import fixed.backend.{Analysed, Backend, Constants, Mode, Relink}
+import fixed.backend.{Analysed, Backend, Constants, Mode}
 import fixed.diagnostics.*
 import fixed.json.ArtifactJson
 import fixed.packages.*
@@ -13,6 +13,7 @@ import fixed.prover.{PropsLock, Prover}
 import fixed.source.{SourceFile, Span}
 import fixed.specificity.SpecificityMode
 import fixed.stack.Deep
+import fixed.typer.TyperPhase
 
 /** Result of a successful package compilation. */
 final case class CompiledPackage(
@@ -45,6 +46,7 @@ object PackageCompiler:
       extModules <- materializeAll(deps)
       parsed <- parseSources(manifest)
       (primarySource, mergedTree, parseDiags, sourceHashes) = parsed
+      _ <- InterfaceLoader.unlisted(manifest, deps, mergedTree.items)
       lock = PropsLock.read(primarySource)
       budget = PropsLock.budget(lock, cliProverSteps, manifest.proverSteps)
       unit0 = CompilationUnit(
@@ -169,19 +171,23 @@ object PackageCompiler:
               case Right(ir) => Right((Some(a), Some(ir), Constants.warnings(unit, a)))
               case Left(ds)  => Left(PackageError.CompilationFailed(ds, Diagnostic.exitCode(ds)))
 
-  /** The program of the packages in `dirs` compiled from the Core they ship ([[Backend.relinked]], Rule CM8.7): only
-    * where each has one for that, made with the LLVM IR it has now. Core that is there and not valid is an error.
+  /** The program of the packages in `dirs` compiled from the Core they ship (Rule CM8.7), only where that was made with the
+    * LLVM IR they have now ([[Backend.fused]]). Core that this reads and that is not valid is an error; where the body tier
+    * of one begins as one without such Core ([[PackageCodec.hasEarly]]), it reads none.
     */
-  def relinked(dirs: List[Path], internal: Boolean): Either[PackageError, Option[String]] =
-    if dirs.exists(PackageCodec.plainBody) then Right(None)
+  def relinked(dirs: List[Path], internal: Boolean): Either[PackageError, Option[Backend.Linked]] =
+    if !dirs.forall(PackageCodec.hasEarly) then Right(None)
     else
       Deep.run {
-        dirs.foldLeft[Either[PackageError, Option[List[Relink.Part]]]](Right(Some(Nil))) { (acc, dir) =>
-          for
-            parts <- acc
-            p <- PackageCodec.readPackage(dir)
-          yield
-            for ps <- parts; b <- p.body; l <- b.link; ir <- p.llvmIr if ArtifactJson.sha256(ir) == l.llvmHash
-            yield ps :+ Relink.Part(b.pkg, b.bodies.map(f => f.symbol -> f.fn), l.origins)
-        }.map(_.flatMap(Backend.relinked(_, internal)))
+        dirs.foldLeft[Either[PackageError, List[PackageArtifact]]](Right(Nil))((acc, dir) =>
+          for ps <- acc; p <- PackageCodec.readPackage(dir) yield ps :+ p
+        ).map(fused(_, internal).toOption)
       }
+
+  /** The program of `ps` with fusion across them, or why there is none. */
+  private[fixed] def fused(ps: List[PackageArtifact], internal: Boolean): Either[String, Backend.Linked] =
+    val none = CompilationUnit(SourceFile("link", ""), typing = Some(TyperPhase.preludeNames))
+    val parts =
+      for p <- ps; b <- p.body; f <- b.fuse; ir <- p.llvmIr if ArtifactJson.sha256(ir) == f.llvmHash yield f.early
+    Option.when(parts.sizeIs == ps.size)(parts).toRight("a package ships no such Core")
+      .flatMap(Backend.fused(_, none, internal))

@@ -137,15 +137,13 @@ class WasmSuite extends munit.FunSuite, MatrixTests:
       "deep_sum.fixed",
       """use std.io.Console
         |
-        |fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-        |
         |rec fn sum(xs: List of u64) -> u64 with Overflow =
         |    match xs:
         |        List.Cons(x, r) => x + sum(r)
         |        List.Nil => 0
         |
         |fn main() -> () with Console + Overflow =
-        |    Console.printLine(sum(upto(5000)).show())
+        |    Console.printLine(sum(FoldingSequence.indices(5000)).show())
         |""".stripMargin
     )
     assertEquals(sameAsNative(src, Mode.Default), "12497500\n")

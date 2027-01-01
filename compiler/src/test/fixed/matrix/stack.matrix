@@ -53,43 +53,34 @@ fn main() -> () with Console = Console.printLine(even($depth).show())
 
 ## row derived fold of a list
 @code
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-
-
-fn main() -> () with Console = Console.printLine(upto($depth).fold(0, (s, x) -> s.wrappingAdd(x)).show())
+fn main() -> () with Console = Console.printLine(FoldingSequence.indices($depth).fold(0, (s, x) -> s.wrappingAdd(x)).show())
 => yes | yes | yes | yes | yes | yes | yes
 
 ## row map of a list
 @code
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-
 fn bump(xs: List of u64) -> List of u64 = xs.map((x) -> x.wrappingAdd(1))
 
-fn main() -> () with Console = Console.printLine(bump(upto($depth)).fold(0, (s, x) -> s.wrappingAdd(x)).show())
+fn main() -> () with Console = Console.printLine(bump(FoldingSequence.indices($depth)).fold(0, (s, x) -> s.wrappingAdd(x)).show())
 => yes | yes | yes | yes | yes | yes | yes
 
 ## row recursion over a list
 @code
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-
 rec fn sum(xs: List of u64) -> u64 =
     match xs:
         List.Nil => 0
         List.Cons(h, t) => h.wrappingAdd(sum(t))
 
-fn main() -> () with Console = Console.printLine(sum(upto($depth)).show())
+fn main() -> () with Console = Console.printLine(sum(FoldingSequence.indices($depth)).show())
 => yes | yes | yes | yes | yes | yes | yes
 
 ## row recursion that rebuilds a list
 @code
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-
 rec fn inc(xs: List of u64) -> List of u64 =
     match xs:
         List.Nil => List.Nil
         List.Cons(h, t) => List.Cons(h.wrappingAdd(1), inc(t))
 
-fn main() -> () with Console = Console.printLine(inc(upto($depth)).fold(0, (s, x) -> s.wrappingAdd(x)).show())
+fn main() -> () with Console = Console.printLine(inc(FoldingSequence.indices($depth)).fold(0, (s, x) -> s.wrappingAdd(x)).show())
 => yes | yes | stack overflow | yes | stack overflow | yes | stack overflow
 
 ## row release of a list of strings
@@ -150,26 +141,17 @@ fn main() -> () with Console = Console.printLine(chain($depth, (x) -> x).show())
 
 ## row equality of lists
 @code
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-
-
-fn main() -> () with Console = Console.printLine((upto($depth) == upto($depth)).show())
+fn main() -> () with Console = Console.printLine(((FoldingSequence.indices($depth) is List of u64) == FoldingSequence.indices($depth)).show())
 => yes | yes | yes | yes | yes | yes | yes
 
 ## row derived compare of a list
 @code
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-
-
-fn main() -> () with Console = Console.printLine((upto($depth) <= upto($depth)).show())
+fn main() -> () with Console = Console.printLine(((FoldingSequence.indices($depth) is List of u64) <= FoldingSequence.indices($depth)).show())
 => yes | yes | yes | yes | yes | yes | yes
 
 ## row derived show of a list
 @code
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-
-
-fn main() -> () with Console = Console.printLine((s"${upto($depth)}" == "").show())
+fn main() -> () with Console = Console.printLine((s"${FoldingSequence.indices($depth)}" == "").show())
 => yes | yes | yes | yes | yes | yes | yes
 
 ## row own call, not last, generic

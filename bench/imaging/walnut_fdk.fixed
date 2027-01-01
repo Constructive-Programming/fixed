@@ -88,14 +88,6 @@ fn readVolume(
 ) -> Volume is sized(width, height, depth) with Overflow =
     volume(width, height, depth, (x, y, z) -> values.at(start + ((z * height + y) * width + x)).toF64())
 
-fn upto(n: u64) -> List of u64 =
-    List.unfold(0, (i, build) ->
-        if i >= n:
-            List.Nil
-        else:
-            List.Cons(i, build(i + 1))
-    )
-
 // A point or a direction, in millimetres.
 data Vec:
     Vec(x: f64, y: f64, z: f64)
@@ -158,7 +150,7 @@ fn ramLak(n: u64, step: f64) -> Array of f64 with Rounding =
 fn filtered(p: Volume, step: f64) -> Volume is like(p) with Arithmetic =
     let h = ramLak(p.width, step)
     volume(p.width, p.height, p.depth, (i, j, k) ->
-        upto(p.width).fold(0.0, (acc, m) -> acc + voxel(p, m, j, k) * h.at(if m < i: i - m else: m - i))
+        FoldingSequence.indices(p.width).fold(0.0, (acc, m) -> acc + voxel(p, m, j, k) * h.at(if m < i: i - m else: m - i))
     )
 
 // Row `r` of the matrix of a place, as a direction: for a point `d` from the source, rows 0 and 1 give the detector
@@ -208,7 +200,7 @@ fn backProjected(q: Volume, m: Volume is matricesOf(q), n: u64, cell: f64) -> Vo
     volume(n, n, n, (x, y, z) ->
         let (px, py) = ((x.toF64() - middleOf(n)) * cell, (y.toF64() - middleOf(n)) * cell)
         let pz = (z.toF64() - middleOf(n)) * cell
-        let sum = upto(q.depth).fold(0.0, (acc, k) ->
+        let sum = FoldingSequence.indices(q.depth).fold(0.0, (acc, k) ->
             let grow = 1.0 / applied(m, 2, k, px, py, pz)
             let u = applied(m, 0, k, px, py, pz) * grow
             let v = applied(m, 1, k, px, py, pz) * grow
@@ -232,9 +224,9 @@ fn notEmpty() -> cap of Values =
 // The peak signal-to-noise ratio of `a` against `truth`, in decibels.
 fn psnr(a: Values, truth: is Values + notEmpty() + sameSizeAs(a) else OutOfBounds) -> f64 with Rounding =
     let n = truth.size()
-    let most = upto(n).fold(truth.at(0), (m, i) -> if m.ieeeLt(truth.at(i)): truth.at(i) else: m)
-    let least = upto(n).fold(truth.at(0), (m, i) -> if truth.at(i).ieeeLt(m): truth.at(i) else: m)
-    let sum = upto(n).fold(0.0, (acc, i) ->
+    let most = FoldingSequence.indices(n).fold(truth.at(0), (m, i) -> if m.ieeeLt(truth.at(i)): truth.at(i) else: m)
+    let least = FoldingSequence.indices(n).fold(truth.at(0), (m, i) -> if truth.at(i).ieeeLt(m): truth.at(i) else: m)
+    let sum = FoldingSequence.indices(n).fold(0.0, (acc, i) ->
         let d = a.at(i) - truth.at(i)
         acc + d * d
     )

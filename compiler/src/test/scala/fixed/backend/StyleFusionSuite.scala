@@ -44,11 +44,6 @@ class StyleFusionSuite extends munit.FunSuite, EmitHarness:
 fn step(x: u32) -> u32 =
     x.wrappingMul(25173).wrappingAdd(13849) % 65521
 
-fn indices(n: u64) -> List of u64 =
-    List.unfold(0, (i, build) ->
-        if i >= n: List.Nil else: List.Cons(i, build(i + 1))
-    )
-
 data Branches:
     Answer(value: u32)
     Split(left: Branches, right: Branches)
@@ -65,7 +60,7 @@ fn descent(depth: u32, x: u32) -> Path with Overflow =
     )
 
 fn chain(x: u32) -> u32 =
-    indices(256).fold(x, (v, _) -> step(v))
+    FoldingSequence.indices(256).fold(x, (v, _) -> step(v))
 
 fn unwind(depth: u32, x: u32) -> u32 with Overflow =
     descent(depth, x).fold((v) -> step(v), (v, a) -> (step(a) + v) % 65521)
@@ -99,7 +94,7 @@ fn batch(mode: u32, x: u32) -> u32 with Overflow =
 fn main() -> () with Console + Decode + Overflow =
     let input = u32.parse(Console.readLine()).fold((v) -> v, (_) -> 0)
     let mode = input % 10
-    let answer = indices((input / 10).toU64()).fold(17 is u32, (v, i) ->
+    let answer = FoldingSequence.indices((input / 10).toU64()).fold(17 is u32, (v, i) ->
         (batch(mode, v) + i.toU32() + 1) % 65521
     )
     Console.printLine(answer.show())
@@ -111,11 +106,6 @@ fn main() -> () with Console + Decode + Overflow =
 
 fn step(x: u32) -> u32 =
     x.wrappingMul(25173).wrappingAdd(13849) % 65521
-
-fn indices(n: u64) -> List of u64 =
-    List.unfold(0, (i, build) ->
-        if i >= n: List.Nil else: List.Cons(i, build(i + 1))
-    )
 
 data Branches:
     Answer(value: u32)
@@ -133,7 +123,7 @@ fn descent(depth: u32, x: u32) -> Path with Overflow =
     )
 
 fn generate(x: u32) -> u32 with Overflow =
-    let (last, sum) = indices(128).fold((x, 0 is u32), (state, _) ->
+    let (last, sum) = FoldingSequence.indices(128).fold((x, 0 is u32), (state, _) ->
         let (v, total) = state
         (step(v), (total + v) % 65521)
     )
@@ -141,11 +131,11 @@ fn generate(x: u32) -> u32 with Overflow =
 
 fn batch(mode: u32, depth: u32, x: u32) -> u32 with Overflow =
     match mode:
-        2 => indices(16).fold(x, (v, _) -> step(v))
+        2 => FoldingSequence.indices(16).fold(x, (v, _) -> step(v))
         3 => generate(x)
         4 => step(descent(depth, x).fold((v) -> step(v), (v, a) -> (step(a) + v) % 65521))
-        5 => indices(8).fold(0 is u32, (sum, i) -> sum + step((x + i.toU32()) % 65521)) % 65521
-        _ => indices(64).fold(x, (v, _) -> step((step(v) + 1) % 65521))
+        5 => FoldingSequence.indices(8).fold(0 is u32, (sum, i) -> sum + step((x + i.toU32()) % 65521)) % 65521
+        _ => FoldingSequence.indices(64).fold(x, (v, _) -> step((step(v) + 1) % 65521))
 
 fn countTrees(n: u32) -> u32 with Overflow =
     Branches.unfoldN(35, (n, 1 is u32), Branches.Answer(0), (state, build) ->
@@ -199,16 +189,16 @@ fn fib(n: u32) -> u32 =
     ).fold((v) -> v, (a, b) -> a.wrappingAdd(b))
 
 fn power(n: u32, x: u64) -> u64 with Overflow =
-    indices(n.toU64()).fold(x, (v, _) -> v * 2)
+    FoldingSequence.indices(n.toU64()).fold(x, (v, _) -> v * 2)
 
 fn shard(first: u32, stride: u32) -> u32 with Arithmetic =
-    indices(13).fold(0 is u32, (sum, i) ->
+    FoldingSequence.indices(13).fold(0 is u32, (sum, i) ->
         if i.toU32() % stride == first: sum + column(power(i.toU32(), 1).toU32())
         else: sum
     )
 
 fn digest(a: is RandomAccess of (u32, u64), seed: u32) -> u32 with Overflow + OutOfBounds =
-    indices(a.size()).fold(seed, (h, i) -> (step(h) + a.at(i)) % 65521)
+    FoldingSequence.indices(a.size()).fold(seed, (h, i) -> (step(h) + a.at(i)) % 65521)
 
 fn branch(a: Words, k: u32, write: bool) -> u32 with Overflow + OutOfBounds =
     let index = a.size() / 2 + k.toU64()
@@ -227,7 +217,7 @@ fn run(mode: u32, n: u32) -> u32 with Arithmetic + OutOfBounds =
         10 => capture(power(n, 1), true)
         _ =>
             let count = if mode == 4: 32768 else: n
-            indices(count.toU64()).fold(17 is u32, (v, i) ->
+            FoldingSequence.indices(count.toU64()).fold(17 is u32, (v, i) ->
                 (batch(mode, n, v) + i.toU32() + 1) % 65521
             )
 
@@ -243,11 +233,6 @@ fn main() -> () with Console + Decode + Arithmetic + OutOfBounds =
 
 fn step(x: u32) -> u32 =
     x.wrappingMul(25173).wrappingAdd(13849) % 65521
-
-fn indices(n: u64) -> List of u64 =
-    List.unfold(0, (i, build) ->
-        if i >= n: List.Nil else: List.Cons(i, build(i + 1))
-    )
 
 data Branches:
     Answer(value: u32)
@@ -279,19 +264,19 @@ effect Search:
     fn prune -> !
 
 fn chain(n: u32, x: u32) -> u32 with Tick =
-    indices(n.toU64()).fold(x, (v, _) -> Tick.advance(v))
+    FoldingSequence.indices(n.toU64()).fold(x, (v, _) -> Tick.advance(v))
 
 fn unwind(depth: u32, x: u32) -> u32 with Pause + Overflow =
     descent(depth, x).fold((v) -> Pause.suspend(v), (v, a) -> (step(a) + v) % 65521)
 
 fn fork(depth: u32, x: u32) -> u32 with Choice + Overflow =
-    indices(depth.toU64()).fold(x, (v, _) ->
+    FoldingSequence.indices(depth.toU64()).fold(x, (v, _) ->
         let y = step(v)
         if Choice.choose(): y else: (y + 1) % 65521
     )
 
 fn pruned(depth: u32, x: u32) -> u32 with Search + Overflow =
-    indices(depth.toU64()).fold(x, (v, _) ->
+    FoldingSequence.indices(depth.toU64()).fold(x, (v, _) ->
         if v % 7 == 0: Search.prune()
         else:
             let y = Search.advance(v)
@@ -338,7 +323,7 @@ fn batch(mode: u32, x: u32) -> u32 with Overflow =
 fn main() -> () with Console + Decode + Overflow =
     let input = u32.parse(Console.readLine()).fold((v) -> v, (_) -> 0)
     let mode = input % 10
-    let answer = indices((input / 10).toU64()).fold(17 is u32, (v, i) ->
+    let answer = FoldingSequence.indices((input / 10).toU64()).fold(17 is u32, (v, i) ->
         (batch(mode, v) + i.toU32() + 1) % 65521
     )
     Console.printLine(answer.show())
@@ -350,11 +335,6 @@ fn main() -> () with Console + Decode + Overflow =
 
 fn step(x: u32) -> u32 =
     x.wrappingMul(25173).wrappingAdd(13849) % 65521
-
-fn indices(n: u64) -> List of u64 =
-    List.unfold(0, (i, build) ->
-        if i >= n: List.Nil else: List.Cons(i, build(i + 1))
-    )
 
 data Branches:
     Answer(value: u32)
@@ -396,7 +376,7 @@ fn abortLoop(n: u32, x: u32) -> u32 with Overflow + Stop =
     descent(n, x).fold((v) -> Stop.stop(v.toU64()), (_, a) -> step(a))
 
 fn generate(n: u32, x: u32) -> u32 with Stream =
-    indices(n.toU64()).fold(x, (v, _) ->
+    FoldingSequence.indices(n.toU64()).fold(x, (v, _) ->
         Stream.emit(v)
         step(v)
     )
@@ -408,7 +388,7 @@ fn repeated(x: u32) -> u32 with Overflow + Index =
     step((x + Index.index()) % 65521)
 
 fn nested(n: u32, x: u32) -> u32 with Inner + Outer =
-    indices(n.toU64()).fold(x, (v, _) -> Outer.advance(Inner.advance(v)))
+    FoldingSequence.indices(n.toU64()).fold(x, (v, _) -> Outer.advance(Inner.advance(v)))
 
 fn innerLoop(x: u32) -> u32 with Overflow + Outer =
     handle nested(64, x):
@@ -499,16 +479,16 @@ fn fib(n: u32) -> u32 =
     ).fold((v) -> v, (a, b) -> a.wrappingAdd(b))
 
 fn power(n: u32, x: u64) -> u64 with Overflow =
-    indices(n.toU64()).fold(x, (v, _) -> v * 2)
+    FoldingSequence.indices(n.toU64()).fold(x, (v, _) -> v * 2)
 
 fn shard(first: u32, stride: u32) -> u32 with Arithmetic =
-    indices(13).fold(0 is u32, (sum, i) ->
+    FoldingSequence.indices(13).fold(0 is u32, (sum, i) ->
         if i.toU32() % stride == first: sum + column(power(i.toU32(), 1).toU32())
         else: sum
     )
 
 fn digest(a: is RandomAccess of (u32, u64), seed: u32) -> u32 with Overflow + OutOfBounds =
-    indices(a.size()).fold(seed, (h, i) -> (step(h) + a.at(i)) % 65521)
+    FoldingSequence.indices(a.size()).fold(seed, (h, i) -> (step(h) + a.at(i)) % 65521)
 
 fn branch(a: Words, k: u32, write: bool) -> u32 with Overflow + OutOfBounds =
     let index = a.size() / 2 + k.toU64()
@@ -527,7 +507,7 @@ fn run(mode: u32, n: u32) -> u32 with Arithmetic + OutOfBounds =
         10 => capture(power(n, 1), true)
         _ =>
             let count = if mode == 4: 32768 else: n
-            indices(count.toU64()).fold(17 is u32, (v, i) ->
+            FoldingSequence.indices(count.toU64()).fold(17 is u32, (v, i) ->
                 (batch(mode, n, v) + i.toU32() + 1) % 65521
             )
 
@@ -543,13 +523,8 @@ fn main() -> () with Console + Decode + Arithmetic + OutOfBounds =
 effect Outer:
     fn ping -> u32
 
-fn indices(n: u64) -> List of u64 =
-    List.unfold(0, (i, build) ->
-        if i >= n: List.Nil else: List.Cons(i, build(i + 1))
-    )
-
 fn withOuter(f: u32 -> u32 with Outer + Overflow, n: u32) -> u32 with Outer + Overflow =
-    indices(n.toU64()).fold(0 is u32, (a, i) -> a + f(i.toU32()))
+    FoldingSequence.indices(n.toU64()).fold(0 is u32, (a, i) -> a + f(i.toU32()))
 
 fn main() -> () with Console + Overflow =
     let result = handle withOuter((x) -> Outer.ping() + x, 4):

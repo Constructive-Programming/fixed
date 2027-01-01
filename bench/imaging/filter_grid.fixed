@@ -12,14 +12,6 @@ type Counts = RandomAccess of (u64, u64) + Updating of (u64, u64)
 // The size: the first line of standard input (0 if it is not a number).
 fn readSize() -> u64 with Console + Decode = u64.parse(Console.readLine()).fold((n) -> n, (_) -> 0)
 
-fn upto(n: u64) -> List of u64 =
-    List.unfold(0, (i, build) ->
-        if i >= n:
-            List.Nil
-        else:
-            List.Cons(i, build(i + 1))
-    )
-
 // The coordinate `x + d - 2`, held inside 0 .. n - 1.
 fn near(x: u64, d: u64, n: u64) -> u64 with Overflow =
     if x + d < 2: 0
@@ -31,9 +23,9 @@ fn gradient(n: u64) -> Image with Arithmetic =
 
 // The sum of the 5×5 neighbourhood of pixel (x, y), each weighed by `w` at its place.
 fn weighed(img: Image, w: is Values + ofSize(25), x: u64 is columnOf(img), y: u64 is rowOf(img)) -> f32 with Arithmetic =
-    upto(5).fold(0.0, (acc, dy) ->
+    FoldingSequence.indices(5).fold(0.0, (acc, dy) ->
         let row = near(y, dy, img.height)
-        upto(5).fold(acc, (a, dx) -> a + img.at(near(x, dx, img.width), row) * w.at(dy * 5 + dx))
+        FoldingSequence.indices(5).fold(acc, (a, dx) -> a + img.at(near(x, dx, img.width), row) * w.at(dy * 5 + dx))
     )
 
 // The Gaussian's 5×5 weights: products of 1 4 6 4 1, over 256.
@@ -60,7 +52,7 @@ fn sobel(img: Image) -> Image with Arithmetic =
     )
 
 fn greatest(img: Values) -> f32 =
-    upto(img.size()).fold(0.0, (m, i) -> if m.ieeeLt(img.at(i)): img.at(i) else: m)
+    FoldingSequence.indices(img.size()).fold(0.0, (m, i) -> if m.ieeeLt(img.at(i)): img.at(i) else: m)
 
 // The level of a value, of 256.
 fn level(v: f32, scale: f32) -> u64 with Arithmetic =
@@ -68,7 +60,7 @@ fn level(v: f32, scale: f32) -> u64 with Arithmetic =
     if l < 256: l else: 255
 
 fn histogram(img: Values, scale: f32) -> is Counts + ofSize(256) with Arithmetic =
-    upto(img.size()).fold(zeros(), (h, i) ->
+    FoldingSequence.indices(img.size()).fold(zeros(), (h, i) ->
         let b = level(img.at(i), scale)
         let c = h.at(b)
         h.set(b, c + 1)
@@ -78,7 +70,7 @@ fn zeros() -> is Counts + ofSize(256) = Updating.tabulate(256, (_i) -> 0)
 
 // Each count replaced by the sum of those up to it.
 fn cumulative(h: is Counts + ofSize(256)) -> is Counts + ofSize(256) with Overflow =
-    upto(255).fold(h, (c, i) ->
+    FoldingSequence.indices(255).fold(h, (c, i) ->
         let next = c.at(i) + c.at(i + 1)
         c.set(i + 1, next)
     )
@@ -90,7 +82,7 @@ fn equalised(img: Values) -> Line with Arithmetic =
     Updating.tabulate(img.size(), (i) -> cdf.at(level(img.at(i), scale)).toF32() * 255.0 / total)
 
 fn checksum(img: Values) -> f64 with Rounding =
-    upto(img.size()).fold(0.0, (acc, i) -> acc + img.at(i).toF64() * (i % 7 + 1).toF64())
+    FoldingSequence.indices(img.size()).fold(0.0, (acc, i) -> acc + img.at(i).toF64() * (i % 7 + 1).toF64())
 
 fn main() -> () with Console + Decode + Arithmetic =
     let n = readSize()

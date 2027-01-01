@@ -34,6 +34,8 @@ final case class Unifier(
     inferredEffects: SymbolId => Boolean = _ => false,
     rowPairs: List[(EffectRow, EffectRow)] = Nil,
     rowParam: (SymbolId, Int) => Option[SymbolId] = (_, _) => None,
+    kin: IntMap[List[Unifier.Kin]] = IntMap.empty,
+    reshape: (Type, Type, Type) => Type = (t, _, _) => t,
     generic: SymbolId => Boolean = _ => false,
     lost: Set[SymbolId] = Set.empty
 ):
@@ -98,6 +100,35 @@ final case class Unifier(
   def choice(bounds: List[Type]): (Unifier, Type) =
     val (u, v) = fresh(numeric = false, default = None)
     (u.copy(varBounds = u.varBounds.updated(next, bounds), choices = u.choices.incl(next)), v)
+
+  /** `Self of to` where `Self` is the choice point `of` with elements `from` (`spec/type_system.md` Rule 5.4.c): a choice
+    * point of its own, with the bounds of `of` at its elements. The two have one representation, so a capability or a
+    * type that either takes, the other takes too ([[related]]).
+    */
+  def sibling(of: Int, from: Type, to: Type): (Unifier, Type) =
+    val (u, v) = choice(boundsOf(of).map(reshape(_, from, to)))
+    def add(k: IntMap[List[Unifier.Kin]], id: Int, other: Unifier.Kin) = k.updated(id, other :: k.getOrElse(id, Nil))
+    val one = add(u.kin, of, Unifier.Kin(from, v, to))
+    (u.copy(kin = add(one, next, Unifier.Kin(to, Type.TypeVar(of), from))), v)
+
+  /** What variable `id` has become, `t`, for each choice point that shares its representation: the same type at the
+    * other's elements, or the capabilities of `t`'s bound that the other lacks.
+    */
+  private def related(id: Int, t: Type, numeric: Type => Boolean): Solved =
+    kin.getOrElse(id, Nil).foldLeft[Solved](Right(this)) { (acc, k) =>
+      acc.flatMap { u =>
+        (t, u.resolve(k.other)) match
+          case (Type.TypeVar(own), Type.TypeVar(other)) =>
+            val has = u.boundsOf(other).collect { case Type.CapRef(c, _, _) => c }.toSet
+            u.boundsOf(own).filter { case Type.CapRef(c, _, _) => !has(c); case _ => false } match
+              case Nil     => Right(u)
+              case missing =>
+                val (u1, v) = u.choice(missing.map(u.reshape(_, k.own, k.element)))
+                u1.unify(Type.TypeVar(other), v, numeric)
+          case (Type.TypeVar(_), _) => Right(u)
+          case (_, other)           => u.unify(other, u.reshape(t, k.own, k.element), numeric)
+      }
+    }
 
   /** Require `t` to be `Numeric`. */
   def requireNumeric(t: Type, numeric: Type => Boolean): Solved =
@@ -308,6 +339,18 @@ final case class Unifier(
     xs.zip(ys).foldLeft[Solved](Right(this)) { case (u, (x, y)) => u.flatMap(step(_, x, y)) }
 
   private def bind(id: Int, t: Type, numeric: Type => Boolean): Solved =
+    val bound = bindOne(id, t, numeric)
+    if kin.isEmpty then bound
+    else
+      bound.flatMap { u =>
+        t match
+          case Type.TypeVar(other) =>
+            val both = u.kin.getOrElse(other, Nil) ++ u.kin.getOrElse(id, Nil)
+            if both.isEmpty then Right(u) else u.copy(kin = u.kin.updated(other, both)).related(other, t, numeric)
+          case _ => u.related(id, t, numeric)
+      }
+
+  private def bindOne(id: Int, t: Type, numeric: Type => Boolean): Solved =
     if occurs(id, t) then Left(())
     else
       val bound = copy(bindings = bindings.updated(id, t))
@@ -375,6 +418,9 @@ private object Capabilities:
 type Solved = Either[Unit, Unifier]
 
 object Unifier:
+  /** A choice point `other` with elements `element`, of the representation of one with elements `own`. */
+  final case class Kin(own: Type, other: Type, element: Type)
+
   /** Derived lenses; in an object of their own, as one in the companion is a cyclic reference. */
   object lenses:
     val varBounds = lens[Unifier](_.varBounds)

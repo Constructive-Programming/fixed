@@ -13,19 +13,19 @@ effect Search:
     fn prune -> !
 
 fn chain(n: u32, x: u32) -> u32 with Tick =
-    indices(n.toU64()).fold(x, (v, _) -> Tick.advance(v))
+    FoldingSequence.indices(n.toU64()).fold(x, (v, _) -> Tick.advance(v))
 
 fn unwind(depth: u32, x: u32) -> u32 with Pause + Overflow =
     descent(depth, x).fold((v) -> Pause.suspend(v), (v, a) -> (step(a) + v) % 65521)
 
 fn fork(depth: u32, x: u32) -> u32 with Choice + Overflow =
-    indices(depth.toU64()).fold(x, (v, _) ->
+    FoldingSequence.indices(depth.toU64()).fold(x, (v, _) ->
         let y = step(v)
         if Choice.choose(): y else: (y + 1) % 65521
     )
 
 fn pruned(depth: u32, x: u32) -> u32 with Search + Overflow =
-    indices(depth.toU64()).fold(x, (v, _) ->
+    FoldingSequence.indices(depth.toU64()).fold(x, (v, _) ->
         if v % 7 == 0: Search.prune()
         else:
             let y = Search.advance(v)

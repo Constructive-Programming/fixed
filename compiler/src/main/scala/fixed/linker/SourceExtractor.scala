@@ -3,15 +3,17 @@ package fixed.linker
 import scala.collection.mutable
 
 import fixed.ast.Trees
-import fixed.backend.Representation
 import fixed.core.{Cardinality, Denotation, SymKind, SymbolId, SymbolTable, Type}
 import fixed.linker.LinkModel.*
 import fixed.prover.PropStatus
-import fixed.qtt.Quantified
+import fixed.qtt.{
+  Quantified,
+  Representation
+}
 import fixed.typer.{Members, Satisfaction}
 
 /** Extracts a linker [[PackageArtifact]] from a checked [[Quantified]] and maps
-  * [[Selector.LinkSelection]] choices back to backend [[fixed.backend.Representation]] overrides
+  * [[Selector.LinkSelection]] choices back to backend [[fixed.qtt.Representation]] overrides
   * so real executables compile and run with the selected representations.
   */
 object SourceExtractor:
@@ -145,7 +147,7 @@ object SourceExtractor:
       assumedProps = assumedProps
     )
 
-  /** Build backend [[fixed.backend.Representation]] overrides from a [[Selector.LinkSelection]].
+  /** Build backend [[fixed.qtt.Representation]] overrides from a [[Selector.LinkSelection]].
     * Keys are sorted canonical capability `SymbolId` lists; values are chosen data type `SymbolId`s.
     */
   def selectionOverrides(unit: Quantified, selection: Selector.LinkSelection): Map[List[SymbolId], SymbolId] =

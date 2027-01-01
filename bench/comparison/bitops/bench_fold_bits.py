@@ -36,11 +36,6 @@ fn sparseWord(s: u64) -> u64 =
 
 fn denseWord(s: u64) -> u64 =
     u64.max.xor(sparseWord(s))
-
-fn indices(n: u64) -> List of u64 =
-    List.unfold(0, (i, build) ->
-        if i >= n: List.Nil else: List.Cons(i, build(i + 1))
-    )
 """
 
 VARIANT_FOLD = COMMON + """
@@ -50,7 +45,7 @@ fn foldWord(x: N is BitComposition) -> u64 =
     )
 
 fn run(mode: u64, n: u64) -> u64 =
-    let (_, digest) = indices(n).fold((2463534242 is u64, 0 is u64), (st, _) ->
+    let (_, digest) = FoldingSequence.indices(n).fold((2463534242 is u64, 0 is u64), (st, _) ->
         let (seed, h) = st
         let s = nextWord(seed)
         let w = if mode == 0: sparseWord(s) else: denseWord(s)
@@ -75,7 +70,7 @@ fn explicitBounded(x: u64) -> u64 =
     )
 
 fn run(mode: u64, n: u64) -> u64 =
-    let (_, digest) = indices(n).fold((2463534242 is u64, 0 is u64), (st, _) ->
+    let (_, digest) = FoldingSequence.indices(n).fold((2463534242 is u64, 0 is u64), (st, _) ->
         let (seed, h) = st
         let s = nextWord(seed)
         let w = if mode == 0: sparseWord(s) else: denseWord(s)
@@ -97,7 +92,7 @@ rec fn explicitRec(fuel: u64, rem: u64, acc: u64) -> u64 =
         explicitRec(fuel - 1, rem.xor(bit), next)
 
 fn run(mode: u64, n: u64) -> u64 =
-    let (_, digest) = indices(n).fold((2463534242 is u64, 0 is u64), (st, _) ->
+    let (_, digest) = FoldingSequence.indices(n).fold((2463534242 is u64, 0 is u64), (st, _) ->
         let (seed, h) = st
         let s = nextWord(seed)
         let w = if mode == 0: sparseWord(s) else: denseWord(s)

@@ -12,14 +12,6 @@ type Line = RandomAccess of (f64, u64) + Updating of (f64, u64)
 // The size: the first line of standard input (0 if it is not a number).
 fn readSize() -> u64 with Console + Decode = u64.parse(Console.readLine()).fold((n) -> n, (_) -> 0)
 
-fn upto(n: u64) -> List of u64 =
-    List.unfold(0, (i, build) ->
-        if i >= n:
-            List.Nil
-        else:
-            List.Cons(i, build(i + 1))
-    )
-
 // An ellipse of the phantom: its value, half axes, centre, and the cosine and sine of its angle.
 data Ellipse:
     Ellipse(v: f64, a: f64, b: f64, x: f64, y: f64, c: f64, s: f64)
@@ -87,7 +79,7 @@ fn radon(n: u64, img: is Image + ofSides(n, n), cs: is Values + ofSize(n), sn: i
     Grid.tabulate(n, n, (d, k) ->
         let t = centre(d, n)
         let (c, s) = (cs.at(k), sn.at(k))
-        upto(n).fold(0.0, (acc, j) ->
+        FoldingSequence.indices(n).fold(0.0, (acc, j) ->
             let r = centre(j, n)
             let u = (t * c - r * s + 1.0) * half - 0.5
             let w = (t * s + r * c + 1.0) * half - 0.5
@@ -107,7 +99,7 @@ fn ramLak(n: u64) -> Line with Rounding =
 fn filtered(n: u64, sino: is Image + ofSides(n, n)) -> is Image + ofSides(n, n) with Arithmetic =
     let h = ramLak(n)
     Grid.tabulate(n, n, (d, k) ->
-        upto(n).fold(0.0, (acc, j) -> acc + sino.at(j, k) * h.at(if j < d: d - j else: j - d))
+        FoldingSequence.indices(n).fold(0.0, (acc, j) -> acc + sino.at(j, k) * h.at(if j < d: d - j else: j - d))
     )
 
 fn backProjected(n: u64, q: is Image + ofSides(n, n), cs: is Values + ofSize(n), sn: is Values + ofSize(n))
@@ -117,7 +109,7 @@ fn backProjected(n: u64, q: is Image + ofSides(n, n), cs: is Values + ofSize(n),
     let scale = f64.pi / n.toF64()
     Grid.tabulate(n, n, (x, y) ->
         let (px, py) = (centre(x, n), centre(y, n))
-        upto(n).fold(0.0, (acc, k) ->
+        FoldingSequence.indices(n).fold(0.0, (acc, k) ->
             let u = (px * cs.at(k) + py * sn.at(k) + 1.0) * half - 0.5
             if (0.0).ieeeLe(u) && u.ieeeLt(last):
                 let d = u.truncateToU64()
@@ -130,8 +122,8 @@ fn backProjected(n: u64, q: is Image + ofSides(n, n), cs: is Values + ofSize(n),
 
 // The root of the mean square difference of two images of `n` by `n`.
 fn rmse(n: u64, a: is Image + ofSides(n, n), b: is Image + ofSides(n, n)) -> f64 with Arithmetic =
-    let sum = upto(n).fold(0.0, (rows, y) ->
-        upto(n).fold(rows, (acc, x) ->
+    let sum = FoldingSequence.indices(n).fold(0.0, (rows, y) ->
+        FoldingSequence.indices(n).fold(rows, (acc, x) ->
             let d = a.at(x, y) - b.at(x, y)
             acc + d * d
         )
@@ -149,7 +141,7 @@ fn writePgm(img: Image) -> () with Console + Arithmetic =
     Console.printLine("P5")
     Console.printLine(img.width.show().concat(" ").concat(img.height.show()))
     Console.printLine("255")
-    upto(cells.size()).fold((), (_, i) -> Console.writeByte(grey(cells.at(i))))
+    FoldingSequence.indices(cells.size()).fold((), (_, i) -> Console.writeByte(grey(cells.at(i))))
 
 fn main() -> () with Console + Decode + Arithmetic =
     let n = readSize()

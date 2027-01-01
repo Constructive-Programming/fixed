@@ -4,7 +4,7 @@ import scala.collection.mutable
 
 import fixed.backend.Atom.Var
 import fixed.core.Type
-import fixed.typer.{Codata, Unfolding}
+import fixed.typer.Unfolding
 
 /** Fusion of codata (`spec/type_system.md` Rule 7.7.d). A codata value whose `unfold` is known where it is observed is
   * never built: the code that observes it runs its step in place, and the parts of the seeds of every stage become
@@ -274,10 +274,7 @@ object CodataFusion:
         case y: Var => List(lower.yieldClosures, lower.yieldTables).foreach(s => if s(x.name) then s += y.name)
         case _      => ()
 
-    private def itself(x: Var): Boolean = lower.types.get(x.name).exists {
-      case Type.TypeRef(d, _) => Codata.is(lower.symbols, d)
-      case _                  => false
-    }
+    private def itself(x: Var): Boolean = lower.types.get(x.name).exists(lower.isCodata)
 
     private val carrying = mutable.HashMap.empty[Type, Boolean]
     private def carries(x: Var): Boolean =

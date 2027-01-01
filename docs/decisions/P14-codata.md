@@ -46,7 +46,7 @@ and returns codata takes what follows its call along.
 - **The names are those of fs2** (`map`, `filter`, `flatMap`, `scan`, `takeWhile`) *(author's choice)*. They are common words,
   so a program has them by a `use` alone.
 - **It is compiled with the program**, as the prelude is: the bodies of another package do not reach the importer, so a
-  stream library in a package of its own would not fuse. It adds about 0.2 s to a compile of 3.8 s.
+  stream library in a package of its own did not fuse then; a release link now fuses it (§5). It adds about 0.2 s to a compile of 3.8 s.
 - **One loop for a stage that searches.** Where the consumer does nothing before it asks for an element, `fold` over
   `filter` is one loop (`CodataFusion.shortened`). The measurements are in
   [the baseline](../baselines/streams-2026-12-31.md).
@@ -55,7 +55,10 @@ and returns codata takes what follows its call along.
 
 - **More of the stream library.** `std.stream` (`spec/stdlib.md` §4.19) has the stages of one element at a time. Chunks,
   resources and concurrency need decisions of their own: [notes](../plans/streams.md).
-- **Fusion across packages.** It needs the bodies of the package at the compile of the importer, or a pass at the link.
+- ~~**Fusion across packages.**~~ **Built (2027-01-01)** as a pass at the link, for release builds
+  (`spec/compilation_model.md` Rule CM8.7, [measurements](../plans/compiler-performance.md#fusion-across-packages)). A
+  library of stages compiled once gives its clients the loops that they have with its source. It does not apply to a
+  program that reaches a handler which captures, a lane, a `fip fn` or a value to release.
 - **Consumers without `Diverge`.** `take(n)` ends, but its type does not say so. A consumer that runs for at most `n`
   observations can recurse on the number.
 - **`W117` for a consumer.** A function that observes a stream to its end has to call itself, and the warning's hint

@@ -3,7 +3,7 @@ package fixed.packages
 import java.nio.file.Path
 
 import fixed.ast.ResumptionKind
-import fixed.backend.Fn
+import fixed.backend.{Early, Fn}
 import fixed.diagnostics.Diagnostic
 import fixed.json.ArtifactJson
 
@@ -70,7 +70,9 @@ final case class SuppressedPayload(effect: fixed.qtt.PortableType.Ref, payload: 
   * structural cleanup row (`Cleanup of T` for each of `cleanupTypeParams`, plus concrete `cleanupEffects`), the type
   * parameters at which it projects suppressed payloads (`projects`, `E085` at an owner) and the suppressed payloads
   * that may leave it (`suppresses`). `nonMultishotRowVars` names each row variable across which the function holds an
-  * owner, with the type parameter it is of, if it is not a known one.
+  * owner, with the type parameter it is of, if it is not a known one. `memberUses` names each member that it calls on a
+  * value of a type parameter: the parameter, the member, and the type parameters whose values the result may hold (`""`
+  * for a known owner).
   */
 final case class OwnershipContract(
     params: List[OwnershipParam],
@@ -79,7 +81,8 @@ final case class OwnershipContract(
     cleanupEffects: List[String],
     projects: List[String] = Nil,
     suppresses: List[SuppressedPayload] = Nil,
-    nonMultishotRowVars: List[(String, Option[String])] = Nil
+    nonMultishotRowVars: List[(String, Option[String])] = Nil,
+    memberUses: List[(String, String, List[String])] = Nil
 )
 
 object OwnershipContract:
@@ -342,19 +345,19 @@ object InterfaceTier:
 /** One function in the optional body tier (Rule CM7.3), keyed by `bodyHash` for link-time clone caching (CM8.7). */
 final case class ShippedBody(name: String, symbol: String, isPublic: Boolean, bodyHash: String, fn: Fn)
 
-/** What a link needs, besides the bodies, to compile a package again with its callers (Rule CM8.7): the clones that the
-  * bodies call, each with the function it was made from, and the hash of the LLVM IR that the bodies stand for.
+/** The Core of a package that a link compiles with its callers, so that codata fuses across packages (Rule CM8.7), and the
+  * hash of the LLVM IR that stands for the same code.
   */
-final case class RelinkTier(origins: Map[String, String], llvmHash: String)
+final case class FuseTier(early: Early, llvmHash: String)
 
-/** Optional body tier (`spec/compilation_model.md` Rule CM7.3). Without `link`, a link does not compile the package
-  * again.
+/** Optional body tier (`spec/compilation_model.md` Rule CM7.3). Without `fuse`, a link does not compile the
+  * package again.
   */
 final case class BodyTier(
     pkg: String,
     interfaceHash: String,
     bodies: List[ShippedBody],
-    link: Option[RelinkTier] = None
+    fuse: Option[FuseTier] = None
 )
 
 /** Complete compiled package artifact. */

@@ -77,7 +77,7 @@ Extend `std.io` (or add `std.sys`), the backend's runtime-call lowering (`typer/
    - Operations: `readFile`, `readBytes`, `writeFile`, `writeBytes`, `writeAtomic` (temp file + atomic rename), `exists`, `isFile`, `isDir`, `mkdirAll`, `remove`, `createTempDir`, `removeTree`, advisory file locking (`flock`/`fcntl` for `props.lock`), and POSIX permission preservation.
 4. **Target behavior:**
    - `wasm32-wasip1`: support `args`, `env`, `stderr`, `exit`, and `FileSystem` reads/writes (sufficient for emitting `.ll` files during bootstrap).
-   - `amdgcn`: reject `FileSystem`/`Process` cleanly with `B004`.
+   - `amdgcn`: reject `FileSystem`/`Process` cleanly with `B004` (`FileSystem`: done 2027-01-01, Rule MM16.4).
 
 **Gate 1:** A standalone Fixed CLI program builds via `fixed ship`, parses flags, reads/writes files atomically, prints diagnostics to `stderr`, invokes `clang`, and exits with the specified status code.
 

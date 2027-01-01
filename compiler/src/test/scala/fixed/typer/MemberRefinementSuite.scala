@@ -171,38 +171,36 @@ class MemberRefinementSuite extends munit.FunSuite:
       s"${own}fn f(q: Framed) -> Framed = if 3 < q.width && 3 < q.tall: q.set(3, 3, 1) else: q" -> List(E107 -> "3")
     )
 
-  private val upto = "fn upto(n: u64) -> List of u64 =\n" +
-    "    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n\n"
-
   test("Rule E3.6.e.9: what a `fold` passes on keeps the size it starts with, where every step keeps it"):
     accepted(
-      s"${upto}fn f(a: Own) -> Own = upto(a.size()).fold(a, (b, i) -> b.set(i, 1))",
-      s"${upto}fn f(a: Own) -> Own = upto(a.size()).fold(a, (b, i) -> if i < 3: b.set(i, 1) else: b)",
-      s"${upto}fn f(a: Own) -> Own = if 0 < a.size(): upto(9).foldRight(a, (i, b) -> b.set(0, i)) else: a",
-      s"${upto}fn f() -> Own = upto(9).fold(zeros(4), (b, i) -> b.set(3, i)).set(2, 1)",
-      s"${upto}fn f(a: Own) -> Own =\n" +
-        "    upto(a.size()).fold(a, (b, i) -> upto(b.size()).fold(b, (c, j) -> if j > i: c.set(j, 1) else: c))",
-      s"${upto}fn f(g: Raster of u64) -> Raster of u64 = upto(g.width).fold(g, (h, x) ->\n" +
+      "fn f(a: Own) -> Own = FoldingSequence.indices(a.size()).fold(a, (b, i) -> b.set(i, 1))",
+      "fn f(a: Own) -> Own = FoldingSequence.indices(a.size()).fold(a, (b, i) -> if i < 3: b.set(i, 1) else: b)",
+      "fn f(a: Own) -> Own = if 0 < a.size(): FoldingSequence.indices(9).foldRight(a, (i, b) -> b.set(0, i)) else: a",
+      "fn f() -> Own = FoldingSequence.indices(9).fold(zeros(4), (b, i) -> b.set(3, i)).set(2, 1)",
+      "fn f(a: Own) -> Own =\n" +
+        "    FoldingSequence.indices(a.size()).fold(a, (b, i) -> FoldingSequence.indices(b.size()).fold(b, (c, j) -> if j > i: c.set(j, 1) else: c))",
+      "fn f(g: Raster of u64) -> Raster of u64 = FoldingSequence.indices(g.width).fold(g, (h, x) ->\n" +
         "    if 0 < h.height: h.set(x, 0, 1) else: h)"
     )
     refused(
-      s"${upto}fn f(a: Own) -> Own = upto(a.size()).fold(a, (b, i) -> if i < 3: zeros(3) else: b.set(i, 1))" ->
+      "fn f(a: Own) -> Own = FoldingSequence.indices(a.size()).fold(a, (b, i) -> if i < 3: zeros(3) else: b.set(i, 1))" ->
         List(E107 -> "i"),
-      s"${upto}fn f(a: Own) -> Own = upto(9).fold(a, (b, i) -> b.set(i, 1))" ->
+      "fn f(a: Own) -> Own = FoldingSequence.indices(9).fold(a, (b, i) -> b.set(i, 1))" ->
         List(E107 -> "i"),
-      s"${upto}fn f(a: Own, z: Own) -> Own = upto(a.size()).fold(z, (b, i) -> b.set(i, 1))" -> List(E107 -> "i")
+      "fn f(a: Own, z: Own) -> Own = FoldingSequence.indices(a.size()).fold(z, (b, i) -> b.set(i, 1))" ->
+        List(E107 -> "i")
     )
 
   test("Rule E3.6.e.9: a step of a `fold` may build its value anew, with the size the `fold` starts from"):
     def f(start: String, step: String) =
-      s"${upto}fn f(n: u64) -> Own = if n > 2: upto(9).fold(zeros($start), (b, i) -> $step) else: zeros(n)"
+      s"fn f(n: u64) -> Own = if n > 2: FoldingSequence.indices(9).fold(zeros($start), (b, i) -> $step) else: zeros(n)"
     accepted(f("n", "zeros(n).set(2, b.at(2))"), f("n", "if i < 3: b.set(2, 1) else: zeros(n).set(2, b.at(2))"))
     refused(
       f("n - 1", "zeros(n).set(0, b.at(2))") -> List(E080 -> "(b, i) -> zeros(n).set(0, b.at(2))"),
       f("n", "zeros(n - 1).set(0, b.at(2))") -> List(E080 -> "(b, i) -> zeros(n - 1).set(0, b.at(2))")
     )
 
-  private val two = s"""${upto}data Two:
+  private val two = """data Two:
                        |    Two(a: Own, b: Own, n: u64)
                        |
                        |data Deep:
@@ -221,22 +219,26 @@ class MemberRefinementSuite extends munit.FunSuite:
   test("Rule E3.6.e.9: a data value that a `fold` passes on keeps the sizes of its fields, where every step keeps all"):
     def f(fold: String) = s"${two}fn f(n: u64, t: Two is both(n), u: Two) -> Two is both(n) = $fold"
     accepted(
-      f("upto(n).fold(t, (s, i) -> match s:\n    Two.Two(a, b, k) => Two.Two(a.set(i, 1), b.set(i, k), k)\n    )"),
-      f("upto(n).fold(t, (s, i) -> Two.Two(s.a.set(i, 1), s.b, i))"),
-      f("upto(n).fold(t, (s, i) -> if i < 3: s else: put(n, s, i))"),
-      f("upto(3).fold(t, (s, _j) -> upto(n).fold(s, (r, i) -> put(n, r, i)))"),
-      f("\n    let d = upto(n).fold(Deep.Deep(t, 0), (d, i) -> Deep.Deep(put(n, d.t, i), d.k))\n    d.t")
+      f(
+        "FoldingSequence.indices(n).fold(t, (s, i) -> match s:\n    Two.Two(a, b, k) => Two.Two(a.set(i, 1), b.set(i, k), k)\n    )"
+      ),
+      f("FoldingSequence.indices(n).fold(t, (s, i) -> Two.Two(s.a.set(i, 1), s.b, i))"),
+      f("FoldingSequence.indices(n).fold(t, (s, i) -> if i < 3: s else: put(n, s, i))"),
+      f("FoldingSequence.indices(3).fold(t, (s, _j) -> FoldingSequence.indices(n).fold(s, (r, i) -> put(n, r, i)))"),
+      f(
+        "\n    let d = FoldingSequence.indices(n).fold(Deep.Deep(t, 0), (d, i) -> Deep.Deep(put(n, d.t, i), d.k))\n    d.t"
+      )
     )
     def bad(step: String, init: String = "t") =
-      val fold = s"upto(n).fold($init, $step)"
+      val fold = s"FoldingSequence.indices(n).fold($init, $step)"
       f(fold) -> List(E107 -> fold)
     refused(
       bad("(s, i) -> Two.Two(s.a, s.b, i)", "u"),
       bad("(s, i) -> Two.Two(made(3).a, s.b, i)"),
       bad("(s, i) -> if i < 3: s else: made(i)"),
-      bad("(s, j) -> upto(n).fold(s, (r, i) -> Two.Two(made(j).a, r.b, i))"),
+      bad("(s, j) -> FoldingSequence.indices(n).fold(s, (r, i) -> Two.Two(made(j).a, r.b, i))"),
       bad("(s, i) -> match u:\n    Two.Two(a, _b, _k) => Two.Two(a, s.b, i)\n    "),
-      s"${two}fn f(t: Two) -> Two = upto(t.a.size()).fold(t, (s, i) -> Two.Two(s.b, s.a.set(i, 1), 0))" ->
+      s"${two}fn f(t: Two) -> Two = FoldingSequence.indices(t.a.size()).fold(t, (s, i) -> Two.Two(s.b, s.a.set(i, 1), 0))" ->
         List(E107 -> "i")
     )
 

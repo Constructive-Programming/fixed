@@ -9,11 +9,9 @@ data T:
     Leaf
     Node(l: T, r: T)
 
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
+fn lean_left(n: u64) -> T = FoldingSequence.indices(n).fold(T.Leaf, (t, _) -> T.Node(t, T.Leaf))
 
-fn lean_left(n: u64) -> T = upto(n).fold(T.Leaf, (t, _) -> T.Node(t, T.Leaf))
-
-fn lean_right(n: u64) -> T = upto(n).fold(T.Leaf, (t, _) -> T.Node(T.Leaf, t))
+fn lean_right(n: u64) -> T = FoldingSequence.indices(n).fold(T.Leaf, (t, _) -> T.Node(T.Leaf, t))
 
 fn top(t: T) -> u64 =
     match t:
