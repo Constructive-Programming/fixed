@@ -25,7 +25,8 @@ object LinkCli:
       objectiveSpec: Option[String] = None,
       target: Option[String] = None,
       explainSelection: Boolean = false,
-      jsonFormat: Boolean = false
+      jsonFormat: Boolean = false,
+      dev: Boolean = false
   )
 
   final private case class RunCtx(
@@ -65,6 +66,7 @@ object LinkCli:
         case "--explain-selection" :: tail =>
           if opts.explainSelection then Left("duplicate --explain-selection flag")
           else loop(tail, opts.copy(explainSelection = true), rest)
+        case "--dev" :: tail              => loop(tail, opts.copy(dev = true), rest)
         case "--format" :: "json" :: tail =>
           if opts.jsonFormat then Left("duplicate --format flag")
           else loop(tail, opts.copy(jsonFormat = true), rest)
@@ -130,14 +132,15 @@ object LinkCli:
                 executeSelection(packages, target, lockPath, opts) match
                   case Left(code)       => code
                   case Right(selection) =>
-                    val shipCfg = ctx.ship.copy(target = opts.target)
+                    val shipCfg = ctx.ship.copy(target = opts.target, dev = opts.dev || ctx.ship.dev)
                     val outCode = outOpt match
                       case None      => 0
                       case Some(out) =>
                         sourceUnitOpt match
                           case Some(unit) =>
                             val overrides = SourceExtractor.selectionOverrides(unit, selection)
-                            shipUnit(unit, ctx.mode.copy(selections = overrides), out, shipCfg)
+                            val mode = ctx.mode.copy(selections = overrides, loans = ctx.mode.loans && !shipCfg.dev)
+                            shipUnit(unit, mode, out, shipCfg)
                           case None =>
                             linkPackageArtifacts(packages, selection, out, shipCfg)
                     if outCode == 0 && opts.explainSelection then printReport(selection, opts.jsonFormat)

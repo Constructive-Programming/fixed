@@ -546,7 +546,7 @@ partial def rhs (s : State) (x : Var) (c : Cls) (last : Bool) : Rhs → M (Optio
         return some { s with same := (x, s.root y) :: s.same }
       else some <$> takeAtom names s a "is converted"
     | _ =>
-      let s := give (← takeAtom names s a "is renamed") x c static
+      let s := give (← takeAtom names s a "is renamed") x c (if c = .words then known s a else static)
       -- A copy of a test's result asks the same.
       return some (match a with
         | .var y _ => match s.tests.lookup y with

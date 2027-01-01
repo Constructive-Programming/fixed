@@ -123,9 +123,10 @@ call, and `Reduce.lean` about the value of a loop that is cut; the two are not j
 cell owns is not legal in `Runtime/`. One that it borrows is a word there, with the address in a table beside the heap,
 and no legal call looks at it. The C code's `fx_drop_moved` counts nothing for the fields of a frame cell, so owning code
 would take a reference that nobody made (`Borrow.lean`, "A frame cell with a heap field"): such a cell is only lent. The
-model leaves out which owner the compiler picks and when it drops it, and it asks that no step fills a hole of a frame
-cell that a caller is still building. That is checked on the code of each test program
-(`Counting/Check.lean`), not proved.
+model leaves out which owner the compiler picks and when it drops it, and it assumes that no step fills a hole that the
+callers can reach. A call may be given a caller's cell to fill: then that cell counts as the callee's, and the loan needs
+another owner. `Counting/Check.lean` refuses a loan of a cell with an open hole and of what such a cell reaches, on the
+code of each test program. That this meets the assumption is argued, not proved.
 
 **Checked, not proved.** Which `dup`, `drop` and reuse the compiler emits
 (`backend/Rc.scala`): `Runtime/` states what a legal sequence is, and `Counting/` checks

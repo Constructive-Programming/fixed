@@ -2,7 +2,7 @@ package fixed.backend
 
 import java.nio.file.{Files, Path}
 
-import fixed.cli.{CliParser, Command}
+import fixed.cli.{CliParser, Command, Commands}
 
 /** Which frame cells borrow the references they hold, and which do not ([[Loans]], `spec/memory_management.md` Rule
   * MM4.2, case 1). `modes/lend_frame` and `modes/lend_lanes` run such programs in every mode, and `formal/Fixed/Counting`
@@ -52,6 +52,8 @@ class LoansSuite extends munit.FunSuite, EmitHarness:
     assertEquals(lending(built(program(f(cells, "sum(t).wrappingAdd(most(t))")), frames = false)), 0)
     val own = f("let s = n.show().concat(s)", cells, "let a = sum(t)", "a.wrappingAdd(long(s, n))")
     assertEquals(lending(built(program(own))), 2, "its own text, used after the last read of the cell")
+    val mixed = f("let t = Two.More(s, 1, Two.More(\"-\", n, Two.End))", "sum(t).wrappingAdd(most(t))")
+    assertEquals(lending(built(program(mixed))), 2, "the inner cell holds no reference, and goes with the outer one")
 
   test("Rule MM4.2: the cell owns what may end before it, on one path or on all"):
     def no(why: String, src: String) = assertEquals(lending(built(src)), 0, why)
@@ -124,3 +126,16 @@ class LoansSuite extends munit.FunSuite, EmitHarness:
     val u = Native.compiled("<unit>", program(f(cells, "sum(t).wrappingAdd(most(t))")))
     val p = Backend.analyse(u).fold(ds => fail(s"lowering failed: $ds"), Lending(_, frames = true, loans = false))
     assertEquals(lending(p), 0)
+
+  test("Rule CM8.7: `fixed link` lends in a source program as `fixed ship` does, and not with `--dev`"):
+    val dir = Files.createTempDirectory("loans")
+    val file = Files.writeString(dir.resolve("a.fixed"), program(f(cells, "sum(t).wrappingAdd(most(t))")))
+    def ir(command: String, flags: String*): String =
+      val out = dir.resolve("a.ll")
+      val args = List(command, file.toString, "-o", out.toString, "--lock", dir.resolve("lock").toString) ++ flags
+      assertEquals(Console.withErr(java.io.OutputStream.nullOutputStream)(Commands.run(args.toArray)), 0)
+      Files.readString(out)
+    val (release, dev) = (ir("link"), ir("link", "--dev"))
+    assertEquals(release, ir("ship"))
+    assertEquals(dev, ir("ship", "--dev"))
+    assertNotEquals(release, dev)

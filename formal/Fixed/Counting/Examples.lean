@@ -307,6 +307,17 @@ def lends := "fn g 1 ba 1 L bl b 1 1 ba L oe r fx_print 0 1 0 1 bl R _ "
   some ([], none)
 #guard both 2 s!"{lends}fn main 0 L ba k 0 1 _ L bn r fx_hole 0 0 0 0 L bx k 1 1 bn L hx h bx 0 L oa c g 1 ba L ou f hx _ X ba R _" =
   some ([], none)
+-- The callee is given a caller's cell to fill, and fills it while a cell of its own borrows. What lends must be another
+-- value (`Lent.loan_live_spared`): not the cell with the open hole, nor what that cell reaches, in the callee or before.
+def fillsLent (mid : String) := s!"fn g 3 ba 1 bx 1 hx 0 {mid} L ou f hx _ L oe r fx_print 0 1 0 1 bl R _ fn main 0 L ba k 0 1 _ "
+def beside := "L bn r fx_hole 0 0 0 0 L bx k 1 1 bn L hx h bx 0 L oa c g 3 ba bx hx X ba R _"
+def within := "L bn r fx_hole 0 0 0 0 L bx k 0 2 ba bn L hx h bx 1 "
+#guard both 2 s!"{fillsLent "L bl b 1 1 ba"}{beside}" = some ([], none)
+#guard both 2 s!"{fillsLent "L bl b 1 1 bx"}{beside}" = some (["g: bx is lent to a cell with an unfilled hole"], none)
+#guard both 2 s!"{fillsLent "L bt g bx 0 L bl b 1 1 bt"}{within}L oa c g 3 ba bx hx X bx R _" =
+  some (["g: bx is read with an unfilled hole", "main: ba is passed to g with an unfilled hole"], none)
+#guard both 2 (s!"fn g 2 bx 1 hx 0 L ou f hx _ R _ fn main 0 L ba k 0 1 _ {within}L bl b 1 1 ba L oa c g 2 bx hx " ++
+    "L oe r fx_print 0 1 0 1 bl X bx R _") = some (["main: ba is lent to a cell with an unfilled hole"], none)
 -- A loan stored as if the cell owned it; and a cell whose loan has ended, given to code that may read it.
 #guard both 1 "fn main 0 L ba k 0 1 _ L bl b 1 1 ba L bt g bl 0 L bm b 0 1 bt X ba R _" =
   some (["main: bt, which borrows, is stored in a cell that does not borrow it"], some "drops a reference nobody owns")

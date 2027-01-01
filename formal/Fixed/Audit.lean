@@ -1327,6 +1327,10 @@ import Fixed.Packages
 #guard_msgs in
 #print axioms Fixed.Memory.Runtime.Lent.loan_live
 
+/-- info: 'Fixed.Memory.Runtime.Lent.loan_live_spared' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Lent.loan_live_spared
+
 /-- info: 'Fixed.Memory.Runtime.Lent.loan_join' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Runtime.Lent.loan_join

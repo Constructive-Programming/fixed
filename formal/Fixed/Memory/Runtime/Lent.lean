@@ -562,8 +562,11 @@ theorem loan_live (g : Good ⟨st.heap, st.roots ++ rest, st.dests⟩) (w : Whol
   ⟨k, h1, r, .more d a⟩
 
 /-- **The same while a caller builds a list on a frame**, if no step until the use fills a hole that the callers can
-    reach (`Spared`). The counts do not say that, so it is asked of the code: a function has the address of a caller's
-    hole only where it got the cell with it, and that cell is then not the caller's any more. -/
+    reach (`Spared`). The counts do not say that, so it is asked.
+
+    A call may be given a caller's cell to fill, with the address of its hole. During that call the reference to the cell
+    is the callee's, in `st.roots`, and `rest` is what the callers hold without it. So the loan needs an owner other than
+    that cell: what only that cell reaches is not `Held` by `rest`, and the theorem says nothing of it. -/
 theorem loan_live_spared (g : Good ⟨st.heap, st.roots ++ rest, st.dests⟩)
     (out : Outer st.heap rest st.dests.length) (hq : Held st.heap rest q) (d : Spared rest st.dests.length st st') :
     (∃ c c', st.heap.cells q = some c ∧ st'.heap.cells q = some c' ∧ c'.slots = c.slots ∧

@@ -114,9 +114,11 @@ library, that proves properties of small models of Fixed.
 
 - **A frame cell that borrows.** A cell on a frame may hold a heap value that
   it does not own, where the owner surely outlives the cell. The model shows
-  that no step of the runtime looks at such a loan (`step_shown`), that the
-  value lives for as long as its owner keeps its reference (`loan_live`), also
-  across lanes that run in between (`loan_join`), and that a lane cannot take
+  that no step of the runtime looks at such a loan (`step_shown`). The value
+  lives for as long as its owner keeps its reference (`loan_live`), even while
+  callers build lists on the heap, or on a frame if nothing fills a hole that
+  they can reach (`loan_live_spared`). It also lives across lanes that run in
+  between (`loan_join`), and a lane cannot take
   it over (`lane_refuses`). The compiler makes such cells only in a program it
   compiles whole, not in a package. That it keeps to the conditions is checked
   on the counted code of every test program, not proved.

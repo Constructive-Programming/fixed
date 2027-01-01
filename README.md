@@ -60,7 +60,7 @@ A check handles each input independently. `compile` takes one source file or a p
 | `fixed <file>...` | One summary per file, including property counts |
 | `fixed compile <package-dir> -o <out-dir>` | Compile the sources listed in `fixed.json` and write a package directory. |
 | `fixed compile <file> -o <out.ll>` | Property counts. Writes LLVM IR to the output file. |
-| `fixed link <app-dir or file.fixed> [<dependency-dir>...] [-o <out>]` | Link compiled package directories or source files into an executable, or write LLVM IR when `<out>` ends in `.ll`. Updates the application lock and prints the selection report when `--explain-selection` is given. |
+| `fixed link <app-dir or file.fixed> [<dependency-dir>...] [-o <out>] [--dev]` | Link compiled package directories or source files into an executable, or write LLVM IR when `<out>` ends in `.ll`. Updates the application lock and prints the selection report when `--explain-selection` is given. |
 | `fixed compile <file> --explain-selection [--format text\|json]` | Report representation choices and update the application lock. |
 | `fixed ship <file> -o <out>` | Property counts. Builds the executable or target module. |
 | `fixed compile <file> --explain-memory [--format text\|json]` | Memory and specialization report. |

@@ -243,7 +243,8 @@ private[backend] object Loans:
 
     /** Who keeps `y`, which `f` has, alive for as long as `holders` are used. */
     private def owner(f: String, y: String, holders: Set[String]): Option[Set[Node]] =
-      if partsOf(f, None)(y) || holders.forall(afterOf(f).outlives(y, _)) then Some(Set.empty)
+      if partsOf(f, None)(y) || holders.forall(afterOf(f).outlives(y, _)) then
+        Some(Set.empty)
       else param(f, y)
 
     /** The parameter that `y` is a part of, if it may become borrowed. */

@@ -345,7 +345,10 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   the owner keeps its reference, what was lent is there with the same fields, and a `dup` makes an owned reference of it.
   The callers may be building lists on the heap at that time, one that has nothing to do with the loan included: no legal
   step reaches a hole in a heap cell that a caller holds. `loan_live_spared`: the same where a caller builds a list on a
-  frame, if no step fills a hole that the callers can reach. No count says that, so it is asked, and only checked.
+  frame, if no step fills a hole that the callers can reach. No count says that, so it is an assumption. It does not hold
+  for a cell passed on with its hole, which the callee may fill: for that call the cell is counted as the callee's, not
+  the callers', and the loan needs another owner. The checker asks for the cell beside each hole that is passed, and lets
+  no cell with an open hole be read or lent. That it so keeps the assumption is argued and tested, not proved.
   `loan_join`: a loan made before a fork is good after the join. `lane_refuses`: a lane may not count, drop, take apart or
   return what the parent's loan names. `Examples`: an owner that goes too early leaves a cell that refers to a freed one,
   and a cell, or what it borrows, that escapes is refused.
