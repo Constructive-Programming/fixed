@@ -181,8 +181,7 @@ that every benchmark built for `wasm32-wasip1` counts the same allocations, free
 `drop`s, witness calls and frame cells as its native build. The native suites run on the host. The emitted IR also compiles to objects for
 `x86-64`, `i386`, `aarch64`, `riscv64`, `s390x`, `ppc64`, `wasm32` and `wasm64`; only the host and
 `wasm32-wasip1` are executed by the test suite. For `amdgcn`, `GpuSuite` holds device tests that
-are off by default (`FIXED_GPU_TESTS=1` enables them) and **have not run on a device since the
-port of the device runtime**: they build and run examples `01`, `03`, `04` and `05` against their golden output, and
+are off by default (`FIXED_GPU_TESTS=1` enables them) and have passed on a `gfx1151`: they build and run examples `01`, `03`, `04` and `05` against their golden output, and
 integer and float parsing, conversions, `f64` show, `writeByte`, `trim` and `trimAscii`, function
 values reading current handlers, parameterised immediates and a guarded reuse in baseline
 versions, holes that abort part way and total ones, a table built at run time, the overflow and
