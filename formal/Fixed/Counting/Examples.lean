@@ -379,6 +379,21 @@ def takenApart (x : String) := s!"L be c down 2 {x} bc L bz g bv 0 R _"
   "L br c down 2 bk bc L oz c peek 1 bw R _") = some (["main: bw is lent to peek after its last reference is gone"], none)
 #guard both 3 (s!"{down} fn f 2 bx 0 ba 0 L bt r fx_reuse_excl 0 0 0 1 bx L bz u bt 1 ba R bz fn main 0 {value 1} L bh k 1 1 bc " ++
   "L br c f 2 bh bv " ++ takenApart "br") = reusedSince "bv is read"
+-- However many cells lie between, and under each name that a cell has: read again out of one it was put into, or out of
+-- another name of the one it was read from.
+#guard both 2 s!"{down} fn main 0 {value 1} L bx k 1 1 bv L bw k 1 1 bv L bh g bw 0 L be c down 2 bx bc L bz g bh 0 R _" =
+  some (["main: bh is read after its last reference is gone"], some "reads a cell reused since")
+def reusedAlone (x y : String) := s!"L bt r fx_reuse_excl 0 0 0 1 {x} L bn k 0 0 L bu u bt 1 bn L bo g {y} 0 R _"
+#guard both 2 s!"fn f 1 bx 0 L bw k 1 1 bx L by g bw 0 {reusedAlone "bx" "by"} fn main 0 {value 1} L ou c f 1 bv R _" =
+  some (["f: by is read after its last reference is gone"], some "reads a cell reused since")
+#guard both 2 (s!"fn f 1 bx 0 L bs i _ R bx R bx L by g bx 0 L bz g bs 0 {reusedAlone "by" "bz"} " ++ s!"fn main 0 {two 1} L ou c f 1 bw R _") =
+  some (["f: bz is read after its last reference is gone"], some "reads a cell reused since")
+-- Also where the callee does not know whether its destination is a frame.
+#guard both 3 (s!"{down} fd f 1 bx 0 L bz i _ L bp k 2 1 bx R bp L bq k 2 1 bx R bq R bz fn main 0 L bc k 0 0 L bh k 0 1 bc " ++
+  s!"L ba c f 1 bh X ba L bv k 1 1 bc L br d 1 f 1 bv {takenApart "br"}") = reusedSince "bv is read"
+-- Two fields of a cell are two cells: one may be taken, and the other read.
+#guard both 3 (s!"{down} fn f 1 bk 0 L bc k 0 0 L bx g bk 0 L by g bk 1 L be c down 2 bx bc L bz g by 0 R _ " ++
+  s!"fn main 0 {two 1} L bh k 1 1 bc L bk k 1 2 bw bh L ou c f 1 bk R _") = some ([], none)
 -- What the callee only reads is in no result.
 #guard both 3 (s!"{down} fn f 2 bx 0 ba 0 L bz g ba 0 R bx fn main 0 {value 1} L bh k 1 1 bc L br c f 2 bh bv " ++ takenApart "br") =
   some ([], none)

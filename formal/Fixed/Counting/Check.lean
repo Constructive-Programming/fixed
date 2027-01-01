@@ -95,7 +95,7 @@ structure State where
   lender : List (Var × Var) := []
   /-- The others that it is a part of on some path. -/
   also : List (Var × List Var) := []
-  /-- The cells an uncounted value was put into, which it does not depend on. -/
+  /-- Values that may share a frame cell, by more than what one was read out of: the first is a part of the second. -/
   within : List (Var × Var) := []
   /-- The variable that holds field `slot` of a variable. -/
   part : List ((Var × Nat) × Var) := []
@@ -217,23 +217,34 @@ def State.origins (s : State) (ends : Var → Bool) : Nat → Var → List Var
 /-- The variables that own `x`, one for each value that it may be a part of. -/
 def State.owners (s : State) (x : Var) : List Var := s.origins (fun r => s.own.contains r || s.free.contains r) fuel x
 
-/-- The values `todo` and all that they are a part of or were put into. -/
-partial def State.above (s : State) (todo : List Var) (seen : List Var := []) : List Var :=
-  match todo with
-  | [] => seen
-  | x :: rest =>
-    let r := s.root x
-    if seen.contains r then s.above rest seen else
-      s.above (s.lenders r ++ s.within.filterMap (fun (z, y) => if z = r then some y else none) ++ rest) (r :: seen)
+/-- Each field read, with what it was read out of, where the two may share a frame cell. -/
+def State.reads (s : State) : List (Var × Var) :=
+  (s.part.map fun ((y, _), z) => (z, y)).filter fun (z, y) => !(s.known z).lasting && !(s.known y).lasting
 
-/-- The values that may share a frame cell with `x`: what it or a part of it is a part of or was put into. -/
-def State.kin (s : State) (x : Var) : List Var :=
-  let parts := (s.within.map (·.1) ++ s.lender.map (·.1)).filter fun z => !(s.known z).lasting && (s.above [z]).contains (s.root x)
-  s.above (x :: parts)
+/-- The other pairs of values that may share a frame cell, the first a part of the second. -/
+def State.links (s : State) : List (Var × Var) :=
+  let lent := (s.lender ++ s.also.flatMap fun (z, ys) => ys.map (z, ·)).filter fun (z, y) =>
+    !(s.known z).lasting && !(s.known y).lasting && !s.part.any fun ((y', _), z') => z' = z && y' = y
+  s.within ++ lent
 
-/-- `x` may share frame cells with each of `ys`, on either side. -/
+/-- `seen`, and what the pairs lead to from there, in either direction. A value marked was reached from a field read
+    out of it: its other fields are other cells. -/
+partial def linked (links reads : List (Var × Var)) (seen : List (Var × Bool)) : List (Var × Bool) :=
+  let more := seen.flatMap fun (x, field) =>
+    links.filterMap (fun (z, y) => if z = x then some (y, false) else if y = x then some (z, false) else none) ++
+      reads.filterMap fun (z, y) => if z = x then some (y, true) else if y = x && !field then some (z, false) else none
+  let more := more.eraseDups.filter fun (y, field) => !seen.contains (y, false) && !(field && seen.contains (y, true))
+  if more.isEmpty then seen else linked links reads (more ++ seen)
+
+/-- What may reach a cell of `x`; with `deep` unset, `x` itself: then its parts are left out. -/
+def State.kin (s : State) (x : Var) (deep : Bool) : List Var :=
+  let r := s.root x
+  let up := List.filter fun (_, y) => deep || y ≠ r
+  (linked (up s.links) (up s.reads) [(r, false)]).map (·.1)
+
+/-- `x` may share frame cells with each of `ys`, or be one of them. -/
 def State.tie (s : State) (x : Var) (ys : List Var) : State :=
-  { s with within := ys.flatMap (fun y => [(y, x), (x, y)]) ++ s.within }
+  { s with within := (ys.filter fun y => !(s.known y).lasting).flatMap (fun y => [(s.root y, x), (x, s.root y)]) ++ s.within }
 
 /-- `x` may reach an unfilled hole. A cell with one has one reference, so what reaches it holds it. -/
 def State.holed (s : State) (x : Var) : Bool :=
@@ -311,7 +322,9 @@ def lend (s : State) (into : Var) (a : Atom) : State :=
   | .var x .counted =>
     let r := s.root x
     let moved := s.free.contains r && s.aborted.holed r
-    if s.usable fuel r && !moved then { s with within := (r, into) :: s.within } else
+    let s := if (s.known r).lasting then s else
+      { s with within := (r, into) :: s.links.filter (fun l => l.1 = r && !s.within.contains l) ++ s.within }
+    if s.usable fuel r && !moved then s else
       { s with lender := (r, into) :: s.lender.filter (·.1 ≠ r), free := if moved then s.free.filter (· ≠ r) else s.free }
   | _ => s
 
@@ -341,7 +354,7 @@ def spend (s : State) (y : Var) (deep : Bool) : M State := do
   if old.lasting then return s
   if s.lent (g.self.params.filter (·.borrowed)) fuel y then throw s!"{shown names y}, which is lent, is reused without a test"
   for i in old.from'.getD [] do unless g.sig.spent.contains i do demote (.spent g.self.name i)
-  let gone := if deep then s.kin y else s.above [y]
+  let gone := s.kin y deep
   return { s with free := s.free.filter fun z => (s.known z).isStatic || !gone.contains z }
 
 /-- A cell `x` with fields `as`, in the memory of a cell of which `old` is known if that was taken without a test;
@@ -393,7 +406,7 @@ def pass (s : State) (f : String) (sig : Sig) (to : Place) (jump : Bool) (as : L
     if let .var x .counted := a then if sig.spent.contains i && !(s.known x).lasting then
       for (b, j) in as.zipIdx do
         if let .var y .counted := b then
-          if i ≠ j && !(s.known y).isStatic && (s.kin x).contains (s.root y) then
+          if i ≠ j && !(s.known y).isStatic && (s.kin x true).contains (s.root y) then
             throw s!"{shown names y} is passed to {f} beside {shown names x}, which that may reuse without a test"
   for (((a, p), holder), i) in ((as.zip sig.params).zip (holders ++ [false])).zipIdx do
     unless p.borrowed do
@@ -661,6 +674,7 @@ partial def branches (s : State) (x : Var) (c : Cls) (last : Bool) (bs : List (S
   let out := fun (a : Atom) (t : State) => do
     let known := known t a
     let t := { t with tests := [] }
+    let t := match a with | .var y _ => t.tie x [y] | _ => t
     filled names t.aborted a "is a branch's result"
     if let .var y .words := a then
       if (t.lender.lookup (t.root y)).isNone && t.isFree y then return ({ t with free := x :: t.free }, known)
@@ -723,8 +737,12 @@ partial def branches (s : State) (x : Var) (c : Cls) (last : Bool) (bs : List (S
       match parts with
       | y :: more => if known.free then { t with lender := (x, y) :: t.lender, also := (x, more) :: t.also } else t
       | [] => t
+  -- What the branches linked stays so, though the variables between are gone. With no frame cell there is nothing to ask.
+  let within := if ends.all (·.facts.all (·.2.lasting)) then s.within else
+    let reads := s.reads
+    (ends.flatMap fun t => t.links ++ t.reads.filter (!reads.contains ·)).eraseDups
   return some (result { s with
-    own, pending, mixed := ends.any (·.mixed), within := (ends.flatMap fun t => (t.tie x ((t.lenders x).filter fun y => !(t.known y).lasting)).within).eraseDups, tests := [], kept := first.kept, free := gone ++ s.free.filter (!moved.contains ·)
+    own, pending, mixed := ends.any (·.mixed), within, tests := [], kept := first.kept, free := gone ++ s.free.filter (!moved.contains ·)
     blanks := s.blanks.filter fun b => ends.all (·.blanks.contains b)
     open' := left, unsure := (unsure.filter (s.usable fuel)).eraseDups
     lender := ((one.lender.map (·.1)).filter fun z => s.own.contains z && !own.contains z || moved.contains z).filterMap (fun z =>
@@ -756,7 +774,7 @@ def function (entry : Bool) : M Unit := do
     if !f.lends && sig.ret.both known != sig.ret then demote (.ret f.name known)
     if sig.quiet && !quiet then demote (.quiet f.name)
     if let .var y .counted := a then unless known.lasting do
-      let kin := t.kin y
+      let kin := t.kin y true
       for (p, i) in f.params.zipIdx do
         if kin.contains p.var && !sig.shares.contains i then demote (.shares f.name i)
     match a, t.pending with

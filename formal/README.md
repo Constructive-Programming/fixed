@@ -557,7 +557,8 @@ on a frame, and needs no `drop`. The checker accepts
   cell, or one that it reaches or is reached from, in the caller either, nor is one given to another parameter of the
   same call. What a function that takes a whole value may have reused includes every cell that shares a part with it:
   the checker follows a part through a cell it is put into, the result of branches, a hole that a callee fills, and the
-  result of a call, for which it finds which arguments may share a cell with it (`Sig.shares`). A text (`fx_str_append`) is never on a frame: no `k` makes one. With the
+  result of a call, for which it finds which arguments may share a cell with it (`Sig.shares`). It takes two fields read
+  out of one cell for different cells: that a cell reused without a test was held once is not looked for (below). A text (`fx_str_append`) is never on a frame: no `k` makes one. With the
   test, a frame cell is left alone and the new one is made on the heap;
 - *an abort:* after a call that may have aborted before it filled a hole, the cell is not read
   or handed on before a test says that no abort is pending. A handler tests at once whether
