@@ -73,6 +73,6 @@ keeps the closure. §4 holds here too: a function that puts such a closure in a 
 Each generic function now has such entries, also those of the prelude. The emitted code is the same, and so is the
 time of a compile, within the 3 % by which two runs differ.
 
-**Open.** In a default body of a capability, `self` has the type `Self`, which the ownership analysis does not follow. A
-body `fn late -> (() -> u64) = () -> self.val` is accepted, also for a resource
-([item 52](../plans/resource-ownership.md)).
+In a default body of a capability, `Self` is any type that satisfies it, so `self` is such a value too. A body
+`fn late -> (() -> u64) = () -> self.val` takes no resource: a call on one is `E072`, and so is a call that gives one to a
+function with the bound `is Late`, which may call `late`. A resource that needs the member writes its own body.

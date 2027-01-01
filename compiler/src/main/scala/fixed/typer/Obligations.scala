@@ -29,7 +29,11 @@ final private[fixed] class Obligations(symbols: SymbolTable):
         case (acc, _)                             => acc
       }
     case Type.TupleType(ts) => ts.foldLeft(nothing)((acc, field) => acc.union(shape(field, summaries)))
-    case _                  => nothing
+
+    /** `Self` in a default body, or a result `is C`: one of the types that satisfy `C`. */
+    case Type.CapRef(c, _, _) => Owes(false, false, Set(c))
+    case Type.IsBound(bs)     => bs.foldLeft(nothing)((acc, b) => acc.union(shape(b, summaries)))
+    case _                    => nothing
 
   /** The data types, each with the types of its fields. */
   lazy val stored: List[(SymbolId, List[Type])] =

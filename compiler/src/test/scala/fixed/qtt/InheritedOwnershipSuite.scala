@@ -45,3 +45,35 @@ class InheritedOwnershipSuite extends munit.FunSuite:
     assertEquals(discard.cleanupTypeParamNames(u.symbols), List("A"))
     assert(Ownership.ownershipTracked(u.symbols)(fixed.core.Type.TypeRef(u.symbols.scope("H"), Nil)))
     assert(Ownership.ownershipTracked(u.symbols)(fixed.core.Type.TypeRef(u.symbols.scope("T"), Nil)))
+
+  test("a default body that hands on `self`, or a closure that reads it, takes no resource, also through a bound"):
+    val late = "cap Late:\n    fn val -> u64\n    fn late -> (() -> u64) = () -> self.val\n" +
+      "    fn me -> Self = self\n    fn same(o: Self) -> bool = (() -> self.val)() == o.val\n" +
+      "    fn two(x: B) -> (B, B) = (x, x)\n    fn swap(consume o: Self) -> Self = o\n" +
+      "u64 satisfies Late:\n    fn val = self\n"
+    val through = "fn go(x: A is Late) -> bool = x.same(x)\nfn hop(x: A is Late) -> bool = go(x)\n" +
+      "cap Runs:\n    fn runs(x: A is Late) -> bool = x.same(x)\nu64 satisfies Runs\n"
+    def run(own: String, result: String, body: String) = errors(
+      late + through + s"H satisfies Late:\n    fn val = self.n\n$own" +
+        s"fn run(n: u64) -> $result with Console =\n    let h = H.H(3)\n    $body\n"
+    )
+    List(
+      "bool" -> "(h.late)() == 3",
+      "bool" -> "h.me.val == 3",
+      "bool" -> "go(h)",
+      "bool" -> "hop(h)",
+      "bool" -> "n.runs(h)"
+    )
+      .foreach((result, body) => assertEquals(run("", result, body), List(DiagCode.E072), body))
+    List(
+      "bool" -> "h.same(h)",
+      "(u64, u64)" -> "h.two(n)",
+      "H" -> "h.swap(H.H(4))",
+      "u64" -> "n.me.me",
+      "bool" -> "go(n)"
+    )
+      .foreach((result, body) => assertEquals(run("", result, body), Nil, body))
+
+    /** With bodies of its own for the two, a resource may go where the bound is. */
+    val own = "    fn late = () -> 5\n    fn me = H.H(8)\n"
+    List("h.me.val == 3", "hop(h)", "n.runs(h)").foreach(body => assertEquals(run(own, "bool", body), Nil, body))

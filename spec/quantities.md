@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.6.53
+**Status:** Draft v0.6.54
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
 **Last revised:** 2027-01-01
+
+**Changes from v0.6.53.** Rules Q7.6 and Q7.6.c, item 1: `self` in a default body of a capability, and every other value of type `Self` there, is followed as a value of a type parameter is. Before, a default body could return `self`, or a closure that reads it, for a resource too. A call that gives a resource to a type parameter whose bound has such a member is `E072`, as the function may call it.
 
 **Changes from v0.6.52.** Rule Q7.6 (owner's decision of 2027-01-01, `docs/decisions/P15-reading-an-owner.md` §5): a closure names the values of a type parameter that it reads, too. New: a generic function that gives such a closure to an operation that resumes, puts it in a field whose function type has no row variable, or returns one that reads the parameter of a lambda, takes no resource there.
 
@@ -627,7 +629,7 @@ The current checker conservatively includes potential resource payloads from the
 
 **Rule Q7.6.c (Members of capabilities).** Rule Q7.6 holds for the body of every member: one that a satisfaction writes, and a default body of a capability. The callers of a member do not see which body runs, so its modes come from the capability and not from the body:
 
-1. A call through a value borrows `self` and every argument whose parameter the capability does not declare `consume`. A name that a `let` or a `match` gives to such a value, or to a part of it, borrows too. A body that hands on a concrete owner it borrowed is `error[E072]`. A body may hand on a part of a generic `self` (`fn get = self.v` on a `Box of T`); a call of it, where the receiver or the argument carries an obligation, is `error[E072]`.
+1. A call through a value borrows `self` and every argument whose parameter the capability does not declare `consume`. A name that a `let` or a `match` gives to such a value, or to a part of it, borrows too. A body that hands on a concrete owner it borrowed is `error[E072]`. A body may hand on a part of a generic `self` (`fn get = self.v` on a `Box of T`); a call of it, where the receiver or the argument carries an obligation, is `error[E072]`. The same holds of a default body of a capability, where `Self` stands for any type that satisfies it: `fn me -> Self = self` and `fn late -> (() -> u64) = () -> self.val` take no resource. A resource may satisfy such a capability, and may write a body of its own for that member. A function with a type parameter bounded by the capability may call the member, whether it does or not, so a call that gives a type with an obligation to that parameter is `error[E072]`, where the member runs such a body on that type. *As built, this is seen for the bodies of the program's own package.*
 2. A `consume` parameter of the capability's member, and every parameter of a static member, passes to the body. The body cleans it where it still owns it.
 3. The row of the member, as the capability writes it, has to name the effects of the cleanups in the body, else `error[E080]`.
 4. A member takes the evidence `Cleanup of T` for each type parameter of its own, such as `B` in `fn map(f: Part -> B) -> Self of B`, whether its body uses it or not: a table's entries have one calling convention for all bodies *(owner's decision of 2026-12-29)*. A body infers which of them it uses, as a `fn` does. A call where the body is known has to provide the release effects of those; a call through a bound, which does not show the body, has to provide those of all (`E080`). A type parameter of the type or of the capability has no such evidence: in a program with a `Resource`, a body that has to clean up a value of one is `error[E080]`, unless item 1 already keeps owners from it.
@@ -649,7 +651,7 @@ A reusable closure cannot leave the scope of a resource that it reads: a borrowe
 
 Within the scope, a closure is used only while what it reads is there. After the owner, or a part of it, moved or was released, on any path that leads there, a use of the closure, or of a value that keeps it, is `error[E072]`, as a use of the owner is. One call cannot be given both an owner and a closure that reads it.
 
-If the captured value is of a type parameter, the same rule decides, but the function is no error. Where its closure leaves the scope, or is used after the value moved, infer a duplicate mode for the parameter that the value came from. This permits ordinary instantiations and rejects callers that supply a resource (`error[E072]`). Where it came from no parameter of the function, as that of a lambda, the type parameter takes no resource (`error[E085]` at the call). *As built, a default body of a capability that returns a closure over `self` is not seen.*
+If the captured value is of a type parameter, the same rule decides, but the function is no error. Where its closure leaves the scope, or is used after the value moved, infer a duplicate mode for the parameter that the value came from. This permits ordinary instantiations and rejects callers that supply a resource (`error[E072]`). Where it came from no parameter of the function, as that of a lambda, the type parameter takes no resource (`error[E085]` at the call).
 
 When a named function becomes a value, check its contract at instantiation, including through aliases. Reject a duplicating parameter that may receive an owner, a borrowing parameter whose argument requires cleanup under the function-value calling convention, or an affine-only parameter receiving a mandatory resource. If the instantiation needs inferred cleanup evidence that the function type omits, report `error[E072]`. Plain instantiations remain valid.
 

@@ -743,7 +743,10 @@ final private[qtt] class Walk(
           expr(a, Pos.Dup, env)
         else expr(a, pos, env)
       } {
-        member.foreach(handsOn(m, _))
+        member.foreach { id =>
+          handsOn(m, id)
+          boundedCall(m.method, instantiation(id, signature(m)), m)
+        }
         performed(signature(m), m, cleansFor(m, typeOf(m.receiver)))
       }
       temp(m, pos)
