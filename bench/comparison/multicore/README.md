@@ -1,5 +1,7 @@
 # Does Fixed parallelize the histogram automatically?
 
+> This study is finished. Commit [`dc6e774e`](https://github.com/Constructive-Programming/fixed/tree/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/multicore) is the last with its raw data and all of its scripts. Check it out to run the commands below.
+
 **Yes, for key generation.** The unmodified Fixed program uses Updating.tabulate. It is the histogram of that time, which builds XOR from arithmetic: `git show fb3b7c71:bench/comparison/memory/histogram.fixed`. The [present one](../memory/histogram.fixed) uses the XOR of the language. The compiler emits fx_lanes for independent writes, and the [runtime](../../../compiler/src/main/resources/runtime/fixed_rt.c) samples their cost before sharing work. The histogram loop carries its bin array between iterations and remains serial. The [Bend program](https://github.com/bendlang/bend/blob/6dda2093ab084e21529e1906b3d0e55b8b5ebe50/bench/runtime/histogram/main.bend) explicitly splits generation and counting into 2,048 blocks, uses a private histogram per block, then merges columns. These are different strategies for computing the same result.
 
 ## Elapsed milliseconds per process
@@ -31,12 +33,12 @@ The original experiment used 2^22 keys, one block, one round, CPU 8 and one Bend
 
 * Linux strace showed affinity [8] and no clone or clone3 calls. The executable never spawned a worker in this configuration.
 * Disassembly of WL_FID_fill contains scalar shifts, XORs and 32-bit key stores. WL_FID_rows loads the materialized keys and increments indexed bins. A separate five-run perf check counted about 36.9 million user cycles and 150.7 million user instructions per process. Counter availability depends on host permissions.
-* [Independent measurements](verification.csv) for 2^20, 2^21, 2^22, 2^23 and 2^24 keys gave median CPU times of 3.93, 7.21, 13.78, 26.78 and 52.57 ms. Eight rounds on the same buffers at 2^22 took 70.82 ms. The [independent C oracle](oracle.c) verifies the checksums without storing the keys. It is not a timing competitor.
+* [Independent measurements](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/multicore/verification.csv) for 2^20, 2^21, 2^22, 2^23 and 2^24 keys gave median CPU times of 3.93, 7.21, 13.78, 26.78 and 52.57 ms. Eight rounds on the same buffers at 2^22 took 70.82 ms. The [independent C oracle](oracle.c) verifies the checksums without storing the keys. It is not a timing competitor.
 * In the separate nine-trial sweep, one-block Bend again used 13.91 ms CPU and 14.66 ms wall at 2^22. The upstream [native C twin](https://github.com/bendlang/bend/blob/6dda2093ab084e21529e1906b3d0e55b8b5ebe50/bench/runtime/histogram/main.c) with the same one-block settings took 9.47 ms CPU and 10.14 ms wall.
 
 ## Full upstream preset
 
-The unmodified Bend preset uses 2^24 keys, 2,048 blocks and 128 rounds per process, reusing buffers across 2,147,483,648 keys. The [separate runner](../bend_sustained.py) measured three shuffled trials per worker count, all returning the upstream checksum 122845198. Median elapsed seconds for 1, 2, 4, 8 and 16 workers were 6.439, 4.949, 3.363, 3.318, 2.308. The 16-worker speedup was 2.79×. The [15 trials](sustained.csv) are Bend-only. Shared-host scheduling and startup amortization both affect these results.
+The unmodified Bend preset uses 2^24 keys, 2,048 blocks and 128 rounds per process, reusing buffers across 2,147,483,648 keys. The [separate runner](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/bend_sustained.py) measured three shuffled trials per worker count, all returning the upstream checksum 122845198. Median elapsed seconds for 1, 2, 4, 8 and 16 workers were 6.439, 4.949, 3.363, 3.318, 2.308. The 16-worker speedup was 2.79×. The [15 trials](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/multicore/sustained.csv) are Bend-only. Shared-host scheduling and startup amortization both affect these results.
 
 ## Reproduction
 
@@ -44,12 +46,10 @@ Use the [previously documented toolchains](../README.md#reproduction-and-sources
 
 ```sh
 python3 -B multicore.py
-python3 -B bend_sustained.py
-python3 -B -m unittest test_multicore
 cc -O2 multicore/oracle.c -o /tmp/hist-oracle && /tmp/hist-oracle
 ```
 
-The [runner](../multicore.py) uses the [Linux wait4 launcher](../memory/measure.c) for one fresh process per trial. Each worker limit sets CPU affinity and both runtime limits, starting with CPU 8 and expanding through 15, then 0–7. There is one warmup per configuration and nine seeded shuffled measurement rounds, 306 measured trials. Checksums are 2193965948 and 3619189904. All data are process-level measurements. The [summary](results.csv) reports median wall, median absolute deviation, median CPU, median per-trial CPU/wall, speedup and median peak RSS. The [raw observations](samples.csv) retain all trials. The one-block and C rows are serial controls. The probe rows are experimental.
+The [runner](../multicore.py) uses the [Linux wait4 launcher](../memory/measure.c) for one fresh process per trial. Each worker limit sets CPU affinity and both runtime limits, starting with CPU 8 and expanding through 15, then 0–7. There is one warmup per configuration and nine seeded shuffled measurement rounds, 306 measured trials. Checksums are 2193965948 and 3619189904. All data are process-level measurements. The [summary](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/multicore/results.csv) reports median wall, median absolute deviation, median CPU, median per-trial CPU/wall, speedup and median peak RSS. The [raw observations](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/multicore/samples.csv) retain all trials. The one-block and C rows are serial controls. The probe rows are experimental.
 
 For tracing, keep the generated binaries by calling multicore.build with an empty scratch directory. From that directory run
 

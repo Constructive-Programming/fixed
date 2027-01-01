@@ -84,4 +84,5 @@ A new optimization brings a switch, a program that gains from it, and a program 
    line names.
 4. **Move the programs** into their categories, once the open branches that touch them have landed. Six test suites, CI
    and the documentation name their paths.
-5. **Prune.** Delete the raw data and the one-off scripts of finished studies, and the runners that `ci.py` replaces.
+5. **Prune. Done** for raw data and one-off scripts: 213 files, 1.6 MB. Each study names the commit that still has them.
+   What is left is to join the runners that overlap, with step 4.

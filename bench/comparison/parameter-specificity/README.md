@@ -1,5 +1,7 @@
 # How much does generalizing a Fixed parameter cost?
 
+> This study is finished. Commit [`dc6e774e`](https://github.com/Constructive-Programming/fixed/tree/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/parameter-specificity) is the last with its raw data and all of its scripts. Check it out to run the commands below.
+
 The 34 signature edits in 19 files (`ed77bb9d`) kept all measured answers and
 all default-build allocation, reuse, reference-count and witness counters
 unchanged. Across the 22 workloads the median ratio of after to before CPU
@@ -18,19 +20,19 @@ a suggested edit changes the program the optimizer sees.
   compilation. It reports high-confidence private cases by default. Use
   `--warn-parameter-specificity=all` for broader review or
   `--no-warn-parameter-specificity` to disable it.
-- [Warning counts](w119-counts.csv) across 20 builds of the edited programs fell
+- [Warning counts](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/parameter-specificity/w119-counts.csv) across 20 builds of the edited programs fell
   from 33 to zero by default, and from 40 to seven in the opt-in mode. On 26
   additional programs the counts stayed at zero and 16 respectively.
   The two Queens builds reuse helper code, so these counts include duplicates.
-  [Diagnostic details](w119-details.json) record the suggested edits.
-- All [40 LLVM comparisons](ir-parity.csv) matched byte for byte with the
+  [Diagnostic details](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/parameter-specificity/w119-details.json) record the suggested edits.
+- All [40 LLVM comparisons](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/parameter-specificity/ir-parity.csv) matched byte for byte with the
   warning enabled and disabled on the same input. These cover the original and
-  edited sources independently. The [paired run](results.csv) compares
+  edited sources independently. The [paired run](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/parameter-specificity/results.csv) compares
   **different sources** with the same compiler at `723be3e8`.
 
 ## Cost of the warning itself
 
-[This probe](WarningCost.java) repeatedly runs the Fixed checker in a single
+[This probe](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/parameter-specificity/WarningCost.java) repeatedly runs the Fixed checker in a single
 JVM. It alternates between an unchanged file and a new comment appended on
 each round. The comment changes the source cache key without changing the
 program. Four warmups precede 11 randomized rounds per file. These are check
@@ -54,7 +56,7 @@ disappears.
 to the affected functions and callers, with a fallback to checking the full
 unit when dependencies are uncertain. A per-unit time budget would also let
 an editor defer remaining suggestions. Measure the changed-file case when
-evaluating improvements. The [raw observations](warning-cost.csv) show why
+evaluating improvements. The [raw observations](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/parameter-specificity/warning-cost.csv) show why
 a repeated check of identical input can hide the cost.
 
 ## Paired measurements
@@ -62,8 +64,8 @@ a repeated check of identical input can hide the cost.
 One pinned CPU, one warmup, five randomized pairs, separate instrumented
 executables. CPU medians include process launch. Every measured output was
 checked against a reference, including both 16 MiB captures and 73,712
-solutions in each Queens build. The [440 timed samples](samples.csv) and
-[88 instrumented runs](counters.json) cover both compiler modes. Timings
+solutions in each Queens build. The [440 timed samples](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/parameter-specificity/samples.csv) and
+[88 instrumented runs](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/parameter-specificity/counters.json) cover both compiler modes. Timings
 below are milliseconds. Small variations are consistent with run-to-run noise.
 
 | Workload | Default before | Default after | Specialization off before | Specialization off after | Extra heap allocations with specialization off |
@@ -87,7 +89,7 @@ The list's mapping and folding functions survive as distinct calls. That
 run allocated 2,000,003 heap cells and executed 3,000,000 witness operations.
 The concrete version allocated three cells and executed zero witness operations.
 
-The [fusion diagnostics](fusion.csv) also lose one fused reference each in
+The [fusion diagnostics](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/parameter-specificity/fusion.csv) also lose one fused reference each in
 `fail_chain`, `fresh_map` and `generic_chain` with specialization off.
 `closures` keeps its fused reference count but pays for 200,000 extra allocations
 and 3.2 million extra duplicates. A fused-loop count alone cannot establish
@@ -131,9 +133,9 @@ tree enumeration. These timings do not establish equal recursive call counts.
 | Immutable capture | 95.42 | 95.35 | 95.97 | 95.27 | 96.82 | 94.83 |
 | Mutable capture | 110.08 | 109.23 | 110.69 | 106.50 | 107.77 | 105.41 |
 
-[Core controls](continuations/core-results.csv) use seven rounds.
-[Extended controls](continuations/ext-results.csv) use five. The
-[native sweep](continuations/native-results.csv) uses seven and includes
+[Core controls](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/parameter-specificity/continuations/core-results.csv) use seven rounds.
+[Extended controls](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/parameter-specificity/continuations/ext-results.csv) use five. The
+[native sweep](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/parameter-specificity/continuations/native-results.csv) uses seven and includes
 alternative idioms and multicore Queens. Each has a matching samples file.
 
 ### Native 13-Queens
@@ -155,19 +157,19 @@ still spend time scanning columns and checking arithmetic.
 
 ### More results
 
-- [Examples, source lines and binary sizes](examples/results.csv) include
+- [Examples, source lines and binary sizes](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/parameter-specificity/examples/results.csv) include
   101 samples per program. The tiny workloads are dominated by startup.
-- [Scaling](scale/results.csv) puts Fixed at 2.956 ns/item for the recurrence
+- [Scaling](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/parameter-specificity/scale/results.csv) puts Fixed at 2.956 ns/item for the recurrence
   and 40.482 for GCD. Decimal formatting costs 65.721 ns/item compared with
   Rust at 57.655 and Blood at 24.338.
-- [Memory](memory/results.csv) shows the Fixed range at 11.36 ms CPU and
+- [Memory](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/parameter-specificity/memory/results.csv) shows the Fixed range at 11.36 ms CPU and
   32.24 MiB compared with Rust at 11.82 ms and 32.47 MiB. The packed stack
   reduces peak RSS from 123.86 to 32.30 MiB.
-- [Recursion-free memory kernels](folds/memory/results.csv) reduced the tree
+- [Recursion-free memory kernels](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/parameter-specificity/folds/memory/results.csv) reduced the tree
   workload from 113.02 ms CPU and 9.90 MiB to 18.33 ms and 1.90 MiB. The
-  [fold scaling run](folds/scale/results.csv) measured 2.878 ns/item on the
+  [fold scaling run](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/parameter-specificity/folds/scale/results.csv) measured 2.878 ns/item on the
   recurrence, 43.629 on GCD and 73.527 on decimal formatting.
-- [Multicore histogram](multicore/results.csv) shows the arithmetic Fixed
+- [Multicore histogram](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/parameter-specificity/multicore/results.csv) shows the arithmetic Fixed
   control going from 1,183.85 ms on one CPU to 122.75 ms on 16. Bend goes
   from 55.33 to 24.71 ms for the same 16,777,216 keys.
 - [Runtime versus C](runtime-2026-12-29-w119.md) and
@@ -230,7 +232,7 @@ do
 done
 ```
 
-[The paired driver](paired.py) reads the original sources from Git and
+[The paired driver](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/parameter-specificity/paired.py) reads the original sources from Git and
 constructs both Queens entry points. It checks outputs during warmup, during
 timing, and in separate `--stats` builds with `FIXED_RT_STATS=1`. The two
 16 MiB capture cases use independent reference digests. The extra compiler flag

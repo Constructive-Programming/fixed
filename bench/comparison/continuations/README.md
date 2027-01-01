@@ -1,5 +1,7 @@
 # Continuation workloads
 
+> This study is finished. Commit [`dc6e774e`](https://github.com/Constructive-Programming/fixed/tree/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations) is the last with its raw data and all of its scripts. Check it out to run the commands below.
+
 CI times none of these controls, but [a search for subset sums](../subset-sum/effects.fixed), where choosing and giving up are the problem itself, with handlers and [without](../subset-sum/direct.fixed).
 
 **29 December 2026** · [Combined compiler results across five languages](integrated/README.md)
@@ -28,8 +30,8 @@ of the algorithms. They do not measure native continuation capture in those lang
 ## Single-core results
 
 Median process CPU time in milliseconds at the larger input. Compare across
-each row. Rows use different batch counts. [All sizes and peak RSS](results.csv)
-and [individual trials](samples.csv) include wall time as well.
+each row. Rows use different batch counts. [All sizes and peak RSS](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/results.csv)
+and [individual trials](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/samples.csv) include wall time as well.
 
 | Workload | Batches | Rust | Bend | Goose | Blood |
 |---|---:|---:|---:|---:|---:|
@@ -90,7 +92,7 @@ This rebuilds all six programs and writes `combined-samples.csv` and
 classpath if setting `FIXED_CP`. The Fixed sources use the
 operation modifiers and assume the matching handler is reinstated on resume.
 
-The [runner](../continuations.py) uses a regular file for stdin containing
+The [runner](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations.py) uses a regular file for stdin containing
 `10 * batches + mode`, where modes 1–5 follow the list above. The initial
 state is 17. Each batch adds its one-based index to its result modulo 65,521
 to form the next seed. Each executable prints the final state. The independent
