@@ -67,8 +67,13 @@ object Satisfaction:
       case r @ Type.TypeRef(id, recvArgs)     =>
         val d = s.symbols(id)
         d.kind match
-          case SymKind.TypeParam => throughBounds(s, Members.boundsOf(s, id), cap, args)
-          case SymKind.Data      =>
+          case SymKind.TypeParam =>
+            /** A member's bounds are read at the satisfying type in its body only (`TyperState.rigidBounds`): a check
+              * after it finds the capability's own parameters there.
+              */
+            val member = Set(SymKind.Method, SymKind.StaticMethod)(s.symbols(d.owner).kind)
+            throughBounds(s, Members.boundsOf(s, id), cap, args, member && !s.rigidBounds.contains(id.toInt))
+          case SymKind.Data =>
             /** A requested `Clone` holds at an instance whose arguments are `Clone` too. An argument
               * not solved yet is not refused for the bound it was instantiated with, which lists
               * what it must satisfy, not all it may satisfy.
@@ -459,14 +464,21 @@ object Satisfaction:
         written.map(c => s"`$name satisfies $c`").mkString(" or ")
     }
 
-  /** A forwarding parameter can supply a rigid row, including a fixed prefix, through an inherited bound. */
-  private def throughBounds(s: TyperState, bs: List[Type], cap: SymbolId, args: List[Type]): Option[TyperState] =
-    if args.isEmpty || Resources.rowParams(s.symbols, cap).isEmpty then Option.when(boundsReach(s, bs, cap))(s)
+  /** `cap of args` by one of the bounds `bs`, which gives `args` what it writes, through an alias or an inherited bound
+    * too: a type (`Updating of (Cell, u64)`), or a rigid row that a forwarding parameter has, a fixed prefix included.
+    * `Part` in a bound, the element of a `Self` not known there, gives nothing; where `unread`, no type does.
+    */
+  private def throughBounds(s: TyperState, bs: List[Type], cap: SymbolId, args: List[Type], unread: Boolean = false)
+      : Option[TyperState] =
+    if args.isEmpty || unread && Resources.rowParams(s.symbols, cap).isEmpty then
+      Option.when(boundsReach(s, bs, cap))(s)
     else
       Members.expandAliases(s.symbols, bs).iterator.flatMap {
         case Type.CapRef(c, as, _) => MemberTables.reached(s.symbols, c, Some(as), BitSet.empty)
         case _                     => Nil
-      }.collect { case (`cap`, Some(as)) => as }.flatMap(withArgs(s, _, args, Some(cap))).nextOption()
+      }.collect { case (`cap`, as) => as.filterNot(_.exists(_.contains(Type.PartType))).getOrElse(Nil) }.flatMap(
+        withArgs(s, _, args, Some(cap))
+      ).nextOption()
 
   /** The fixed entries of a row must all occur in the provided row. The open tail receives the set difference,
     * including the empty row. A type variable inside an effect argument is not a row tail.

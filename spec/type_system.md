@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.75
+**Status:** Draft v0.5.76
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.37.
 **Last revised:** 2027-01-01
+
+**Changes from v0.5.75.** Rule 5.8: a value known by a bound gives another bound the arguments that its own writes, through an alias and through `extends`. Before, as built, only a bound that names the same capability was compared, so `first(cells)` with `first(a: C is DenseIndexed of (A, u64)) -> A` and `cells: is RandomAccess of (Cell, u64)` typed as a `u64` where one was expected.
 
 **Changes from v0.5.74.** Rule 7.4.h, case 1 (owner's decision of 2026-12-31): an integer that falls at each call, or rises at each, ends the calls, wherever it starts and whatever bounds it, since it has finitely many values and an operation that leaves them aborts. So `fn spin(n: u64) -> ! with Overflow = spin(n + 1)` needs no `Diverge`, as `spin(n - 1)` did not, nor does a counter whose test may miss its end (`if i == n`), or whose bound an effect gives. That makes the measures simpler: a side of a comparison that no parameter gives counts as 0, a next value needs no test of its own, and 0 is no limit. Rule 7.4.i: so it is for an `unfold`.
 
@@ -626,6 +628,8 @@ A direct alias such as `type Map = Indexed` preserves capability identity. A bou
 If a constituent `Ci` declares more type parameters than the alias receives, the unspecified parameters remain **abstract** (fresh type variables introduced at the use site, scoped to the same signature).
 
 `of`-distribution applies before `extends`-flattening: an alias's `of` arguments are propagated to its constituent caps before those caps' inherited members are inlined into the obligation set.
+
+A value whose type is known by a bound, an anonymous one or that of a type parameter, satisfies another bound at the arguments that its own gives, through aliases and through `extends`. With `type Cells = Updating of (Cell, u64)`, a value of `is Cells` is a `DenseIndexed of (Cell, u64)`; where `DenseIndexed of (u64, u64)` is wanted, it is `T010`. A capability that several parts of the bound reach holds at the arguments of each.
 
 **Rule 5.8.a (An alias of capabilities written bare).** Where a type is written, the name of an alias of two or more capabilities, with or without `of` arguments, is its anonymous bound: `fn f(b: Bytes) -> Bytes` is `fn f(b: is Bytes) -> is Bytes` (owner's decision of 2026-12-21). Each occurrence is a bound of its own, as each `is` is (§5.1): in `fn f(b: Bytes, c: Bytes)`, `b` and `c` may have different types, and a function that compares them names one type, `fn f(b: B is Bytes, c: B)`. An alias of one capability (`type Map = Indexed`) is that capability, as above. A static call qualified by such an alias, `Bytes.cons(h, t)`, is the static member of that name of the first capability of the alias whose `extends` chain declares it (`Sequencing.cons`), and where nothing else is expected its result is a value of the alias's bound, so `Bytes.empty()` builds what `is Bytes` selects. *(As built: the alias must be declared with `type`; `T001` where none of its capabilities declares the member.)*
 
