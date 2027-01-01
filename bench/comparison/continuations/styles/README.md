@@ -12,7 +12,7 @@
 | Plain | [Source](core-plain.fixed.inc) | [Source](ext-plain.fixed.inc) | Derived folds and unfolds, ordinary branching, no custom handlers |
 | Handlers | [Source](core-handlers.fixed.inc) | [Source](ext-handlers.fixed.inc) | Folds and unfolds with operation-specific linear, affine, abortive and multi-shot handlers |
 
-The two higher-level versions have **zero explicit recursive functions**. They share [indices and descent](common.fixed.inc), the [core driver](core-main.fixed.inc), [board operations, array traversal and extended driver](ext-main.fixed.inc), and [parallel prefixes](native.fixed.inc). The test checks the named call graph for cycles. A compiler-generated traversal may still recurse. A callback such as `build` is part of the derived scheme.
+The two higher-level versions have **zero explicit recursive functions**. They share [descent](common.fixed.inc), the [core driver](core-main.fixed.inc), [board operations, array traversal and extended driver](ext-main.fixed.inc), and [parallel prefixes](native.fixed.inc). The test checks the named call graph for cycles. A compiler-generated traversal may still recurse. A callback such as `build` is part of the derived scheme.
 
 The direct program anchors the cost of each computation. Plain and handlers use the same inputs and output oracles. Their control flow can differ substantially. For instance, plain N-Queens builds a tree of legal alternatives, while the handler explores one path per resumption. The ratio measures the complete implementations. It cannot isolate a single resume instruction. The earlier [recursive handler programs](../extended/effects.fixed) remain available for investigating that distinction.
 

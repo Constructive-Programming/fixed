@@ -628,8 +628,7 @@ class PropsLockSuite extends fixed.SlowTests:
   test("through the command line, a lambda's undeclared effect gets the hint, and the flag's budget is used"):
     val file = dir("main").resolve("a.fixed")
     val code = "use std.io.Console\nfn say(x: u64) -> u64 with Console =\n    Console.printLine(x.show())\n    x\n" +
-      "fn total(n: u64) -> u64 =\n    upto(n).map((x) -> say(x + 1)).fold(0, (a, x) -> a.wrappingAdd(x))\n" +
-      "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n" +
+      "fn total(n: u64) -> u64 =\n    FoldingSequence.indices(n).map((x) -> say(x + 1)).fold(0, (a, x) -> a.wrappingAdd(x))\n" +
       "fn main() -> () = ()\n"
     def run(args: String*): (Int, String) =
       val out = java.io.ByteArrayOutputStream()
@@ -642,9 +641,9 @@ class PropsLockSuite extends fixed.SlowTests:
     assertEquals(failed, 8, text)
     val hint =
       "  hint: the range goal was not proved within the budget of 1 steps; props.lock recorded a budget of 100000"
-    assertEquals(text.linesIterator.count(_ == hint), 2, text)
+    assertEquals(text.linesIterator.count(_ == hint), 1, text)
     val lines = text.linesIterator.toList
-    assertEquals(lines.count(_.contains("error[E080]")), 3, text)
+    assertEquals(lines.count(_.contains("error[E080]")), 2, text)
     val console = lines.indexWhere(_.contains("effect Console is not declared"))
     assert(console >= 0 && lines.lift(console + 1).forall(_ != hint), "no hint on an effect no goal removes")
 

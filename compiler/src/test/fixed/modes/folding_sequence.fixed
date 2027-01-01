@@ -1,0 +1,30 @@
+// `FoldingSequence.indices`, and choice points that `map` makes from another: the two have one representation, whichever
+// of them a use restricts (spec/type_system.md Rule 5.4.c).
+use std.io.Console
+
+fn step(acc: u64, x: u64) -> u64 = acc.wrappingMul(31).wrappingAdd(x) % 1000003
+fn digest(xs: is Folding of u64) -> u64 = xs.fold(7, step)
+fn third(a: is RandomAccess of (u64, u64)) -> u64 = a.get(2).fold((x) -> x, () -> 99)
+fn thirdOfArray(a: Array of u64) -> u64 = a.get(2).fold((x) -> x, () -> 99)
+fn text(xs: is Folding of String) -> String = xs.fold("", (a, b) -> a.concat(b))
+
+fn sevens(n: u64) -> is FoldingSequence + Functor of u64 = FoldingSequence.indices(n).map((x) -> x.wrappingMul(7))
+fn listed(n: u64) -> List of String = FoldingSequence.indices(n).map((x) -> x.show())
+fn stored(n: u64) -> Array of String = FoldingSequence.indices(n).map((x) -> x.show())
+
+// Each index is below the size, so the reads need no test: no `OutOfBounds` in the row.
+fn sum(a: Array of u64) -> u64 = FoldingSequence.indices(a.size()).fold(0, (s, i) -> s.wrappingAdd(a.at(i)))
+
+fn main() -> () with Console =
+    Console.printLine(digest(FoldingSequence.indices(1000)).show())
+    Console.printLine(FoldingSequence.indices(1000).map((x) -> x.wrappingMul(3)).fold(7, step).show())
+    Console.printLine(third(FoldingSequence.indices(5).map((x) -> x.wrappingMul(10))).show())
+    let xs = FoldingSequence.indices(5)
+    let ys = xs.map((x) -> x.wrappingAdd(1).show())
+    Console.printLine(thirdOfArray(xs).show().concat(text(ys)))
+    Console.printLine(FoldingSequence.indices(9).map((x) -> x.wrappingMul(2)).filter((x) -> x > 9).fold(0, step).show())
+    Console.printLine(text(sevens(4).map((x) -> x.show())))
+    Console.printLine(text(listed(4)).concat(text(stored(5))))
+    Console.printLine(digest(List.indices(3)).show().concat(digest(Array.indices(3)).show()))
+    Console.printLine(digest(FoldingSequence.indices(0)).show())
+    Console.printLine(sum(Updating.tabulate(9, (i) -> i)).show())

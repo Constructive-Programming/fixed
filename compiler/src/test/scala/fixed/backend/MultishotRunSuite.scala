@@ -424,11 +424,8 @@ class MultishotRunSuite extends munit.FunSuite, EmitHarness:
         |    handle paths(7, rows):
         |        Choose.flip() => resume(true) + resume(false)
         |
-        |fn indices(n: u64) -> List of u64 =
-        |    List.unfold(0, (i, next) -> if i >= n: List.Nil else: List.Cons(i, next(i + 1)))
-        |
         |fn main() -> () with Console + Overflow =
-        |    Console.printLine(indices(4).fold(0 is u32, (sum, i) -> sum + total(i.toU32())).show())
+        |    Console.printLine(FoldingSequence.indices(4).fold(0 is u32, (sum, i) -> sum + total(i.toU32())).show())
         |""".stripMargin
     check("multishot_beside_list", src, "113\n", in = builds)
 

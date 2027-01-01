@@ -22,12 +22,10 @@ fn swap(a: C is Updating of (A, u64), i: u64, j: u64) -> C with OutOfBounds =
 fn text(c: Cell) -> String = match c:
     Cell.Cell(x, k, on, y) => x.show().concat(" ").concat(k.show()).concat(" ").concat(on.show()).concat(" ").concat(y.show())
 
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-
 // Long enough for lanes.
 fn total(n: u64) -> u64 with Rounding =
     let all = cells(n)
-    upto(n).fold(0, (s: u64, i) -> s.wrappingMul(3).wrappingAdd(all.at(i).k))
+    FoldingSequence.indices(n).fold(0, (s: u64, i) -> s.wrappingMul(3).wrappingAdd(all.at(i).k))
 
 fn main() -> () with Console + OutOfBounds + Rounding =
     let a = cells(5)

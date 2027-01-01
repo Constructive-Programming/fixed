@@ -188,8 +188,17 @@ object Members:
           if sub.freshOwners(s.symbols(p).owner) && s.symbols(s.symbols(p).owner).kind == SymKind.Data =>
         val (s1, v) = s.fresh
         (s1, m.updated(p.toInt, v), v)
-      case Type.SelfType(of) => rebuild(of.toList)(xs => selfOf(sub.self.getOrElse(t), xs.headOption))
-      case Type.PartType     =>
+      case Type.SelfType(None)     => (s, m, sub.self.getOrElse(t))
+      case Type.SelfType(Some(of)) =>
+        val (s1, m1, to) = go(s, of, sub, m)
+        val self = s1.unifier.resolve(sub.self.getOrElse(t))
+        val from = sub.part.orElse(m1.get(PartKey)).getOrElse(to)
+        self match
+          case Type.TypeVar(id) if s1.unifier.boundsOf(id).nonEmpty && !s1.unifier.defaults.contains(id) =>
+            val (u, v) = s1.unifier.sibling(id, from, to)
+            (s1.copy(unifier = u), m1, v)
+          case _ => (s1, m1, reshaped(s1.symbols, self, from, to))
+      case Type.PartType =>
         sub.part.orElse(m.get(PartKey)) match
           case Some(p) => (s, m, p)
           case None    =>
@@ -208,11 +217,38 @@ object Members:
   /** Memo key for the fresh variable standing for an unknown `Part`. */
   private val PartKey: Int = -1
 
-  /** `Self of B`: the receiver with its element (last) argument replaced. */
-  private def selfOf(self: Type, of: Option[Type]): Type =
-    (self, of) match
-      case (Type.TypeRef(id, args), Some(b)) => Type.TypeRef(id, args.dropRight(1) :+ b)
-      case _                                 => self
+  /** `Self of to`, where `self` has elements `from` (`spec/type_system.md` §5.4): a type with its last argument replaced,
+    * a bound with the `Part` of each of its capabilities replaced.
+    *
+    * ponytail: where a capability takes two arguments that are both `from`, the one its `Part` stands for is replaced.
+    */
+  def reshaped(symbols: SymbolTable, self: Type, from: Type, to: Type): Type =
+    self match
+      case Type.TypeRef(id, _) if symbols(id).kind == SymKind.TypeAlias =>
+        Type.IsBound(expandAliases(symbols, List(self)).map(reshaped(symbols, _, from, to)))
+      case Type.TypeRef(id, args)      => Type.TypeRef(id, args.dropRight(1) :+ to)
+      case Type.IsBound(bs)            => Type.IsBound(bs.map(reshaped(symbols, _, from, to)))
+      case r @ Type.CapRef(c, args, _) =>
+        if symbols.typeParamsOf(c).nonEmpty then
+          val at = args.zipWithIndex.collect { case (`from`, i) => i } match
+            case List(i) => i
+            case _       => partIndex(symbols, c)
+          if args.isDefinedAt(at) then r.copy(args = args.updated(at, to)) else r
+        else if args.nonEmpty || implicitPart(symbols, c) then r.copy(args = List(to))
+        else r
+      case _ => self
+
+  /** The `Part` of a value with capabilities `bounds`, where one of them gives it. */
+  def partOf(symbols: SymbolTable, bounds: List[Type]): Option[Type] =
+    expandAliases(symbols, bounds).collectFirst(Function.unlift {
+      case Type.CapRef(c, args, _) =>
+        if symbols.typeParamsOf(c).isEmpty then args.lastOption else args.lift(partIndex(symbols, c))
+      case _ => None
+    })
+
+  /** The place of `Part` among the parameters of capability `cap`, or -1. */
+  private def partIndex(symbols: SymbolTable, cap: SymbolId): Int =
+    partParam(symbols, cap).fold(-1)(symbols.typeParamsOf(cap).indexOf)
 
   /** Capabilities whose members are looked up on a concrete type that does not declare them
     * (`spec/stdlib.md` §4.7, §4.8, §4.10), and `Clone` (§4.11) except on data types and tuples,

@@ -14,11 +14,6 @@ fn sparseWord(s: u64) -> u64 =
 fn denseWord(s: u64) -> u64 =
     u64.max.xor(sparseWord(s))
 
-fn indices(n: u64) -> List of u64 =
-    List.unfold(0, (i, build) ->
-        if i >= n: List.Nil else: List.Cons(i, build(i + 1))
-    )
-
 fn explicitBounded(x: u64) -> u64 =
     List.unfoldN(64, x, List.Nil, (rem, build) ->
         if rem == 0: List.Nil
@@ -30,7 +25,7 @@ fn explicitBounded(x: u64) -> u64 =
     )
 
 fn run(mode: u64, n: u64) -> u64 =
-    let (_, digest) = indices(n).fold((2463534242 is u64, 0 is u64), (st, _) ->
+    let (_, digest) = FoldingSequence.indices(n).fold((2463534242 is u64, 0 is u64), (st, _) ->
         let (seed, h) = st
         let s = nextWord(seed)
         let w = if mode == 0: sparseWord(s) else: denseWord(s)

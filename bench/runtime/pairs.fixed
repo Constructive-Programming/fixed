@@ -18,8 +18,6 @@ Parsed satisfies Result:
 fn parse(s: String) -> is Result of (ParseError, u64) = u64.parse(s)
 fn readSize() -> u64 with Console + Decode = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
 
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-
 fn pairs(n: u32) -> List of Tuple of (u32, u32) =
     List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons((i, i % 7), build(i + 1)))
 
@@ -35,4 +33,4 @@ fn narrow(n: u64) -> u32 with Overflow =
 
 fn main() -> () with Console + Decode + Overflow =
     let xs = pairs(narrow(readSize()))
-    Console.printLine(upto(readSize()).fold(0, (acc, _) -> (acc + round(xs)) % 1000003).show())
+    Console.printLine(FoldingSequence.indices(readSize()).fold(0, (acc, _) -> (acc + round(xs)) % 1000003).show())

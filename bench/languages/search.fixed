@@ -5,11 +5,6 @@ use std.io.Console
 
 type Words = RandomAccess of (u32, u64) + Updating of (u32, u64)
 
-fn indices(n: u64) -> List of u64 =
-    List.unfold(0, (i, build) ->
-        if i >= n: List.Nil else: List.Cons(i, build(i + 1))
-    )
-
 fn step(x: u32) -> u32 =
     x.wrappingMul(25173).wrappingAdd(13849) % 65521
 
@@ -58,10 +53,10 @@ fn queens(rows: u32, cols: u32, left: u32, right: u32) -> u32 with Overflow =
     ).fold((count) -> count, (next) -> next, (take, pass) -> take + pass)
 
 fn power(n: u32) -> u64 with Overflow =
-    indices(n.toU64()).fold(1, (v, _) -> v * 2)
+    FoldingSequence.indices(n.toU64()).fold(1, (v, _) -> v * 2)
 
 fn shard(first: u32, stride: u32) -> u32 with Arithmetic =
-    indices(13).fold(0 is u32, (sum, i) ->
+    FoldingSequence.indices(13).fold(0 is u32, (sum, i) ->
         if i.toU32() % stride == first:
             let b = (1 is u32).shiftLeft(i)
             sum + queens(12, b, b.shiftLeft(1), b.shiftRightLogical(1))
@@ -69,7 +64,7 @@ fn shard(first: u32, stride: u32) -> u32 with Arithmetic =
     )
 
 fn digest(a: is RandomAccess of (u32, u64), seed: u32) -> u32 with Overflow =
-    indices(a.size()).fold(seed, (h, i) -> (step(h) + a.at(i)) % 65521)
+    FoldingSequence.indices(a.size()).fold(seed, (h, i) -> (step(h) + a.at(i)) % 65521)
 
 fn branch(a: Words, index: u64 is within(a) else OutOfBounds, k: u32) -> u32 with Overflow =
     digest(a.set(index, k), k)
@@ -83,14 +78,14 @@ fn snapshots(log: u32) -> u32 with Overflow + OutOfBounds =
     branch(a, middle + 1, 1) + branch(a, middle + 2, 2) + branch(a, middle + 3, 3) + branch(a, middle + 4, 4)
 
 fn emit(x: u32) -> u32 with Overflow =
-    let (last, sum) = indices(128).fold((x, 0 is u32), (state, _) ->
+    let (last, sum) = FoldingSequence.indices(128).fold((x, 0 is u32), (state, _) ->
         let (v, total) = state
         (step(v), (total + v) % 65521)
     )
     (sum + last) % 65521
 
 fn generator(n: u32) -> u32 with Overflow =
-    indices(n.toU64()).fold(17 is u32, (x, i) -> (emit(x) + i.toU32() + 1) % 65521)
+    FoldingSequence.indices(n.toU64()).fold(17 is u32, (x, i) -> (emit(x) + i.toU32() + 1) % 65521)
 
 fn run(workload: u32, n: u32) -> u32 with Arithmetic + OutOfBounds =
     match workload:

@@ -6,9 +6,7 @@ use std.io.Console
 
 type Row = RandomAccess of (u64, u64) + Updating of (u64, u64)
 
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-
-fn total(a: Row) -> u64 with Overflow = upto(a.size()).fold(0, (s, i) -> s + a.at(i))
+fn total(a: Row) -> u64 with Overflow = FoldingSequence.indices(a.size()).fold(0, (s, i) -> s + a.at(i))
 
 // Every position from `bad` on fails, each with its own position.
 fn from(n: u64, bad: u64) -> Row with Fail of u64 = Updating.tabulate(n, (i) -> if i >= bad: Fail.fail(i) else: i)
@@ -49,7 +47,7 @@ fn check(i: u64) -> u64 with Fail of String = if i % 3 == 0: Fail.fail("three ".
 
 // The lanes share a list and a row; each position builds lists and a row of its own.
 fn shared(n: u64) -> u64 with Overflow =
-    let xs = upto(n)
+    let xs = FoldingSequence.indices(n)
     let row = Updating.tabulate(n, (i) -> i * i)
     let sums = Updating.tabulate(n, (i) ->
         let own = Updating.tabulate(i, (j) -> row.at(j) + i)

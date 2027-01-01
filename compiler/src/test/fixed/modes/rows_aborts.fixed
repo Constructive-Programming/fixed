@@ -4,9 +4,7 @@ use std.io.Console
 
 type Row = RandomAccess of (u64, u64) + Updating of (u64, u64)
 
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-
-fn text(r: Row) -> String = join(upto(r.size()).map((i) -> r.at(i).show()), " ")
+fn text(r: Row) -> String = join(FoldingSequence.indices(r.size()).map((i) -> r.at(i).show()), " ")
 
 // The width may be 0, which each step tests.
 fn tested(n: u64, w: u64) -> Row with DivideByZero =

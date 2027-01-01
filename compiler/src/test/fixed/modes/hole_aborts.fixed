@@ -24,8 +24,6 @@ fn total(xs: List of u64) -> u64 with Overflow = xs.fold(0, (a, x) -> a + x)
 
 fn sum(t: Tree of u64) -> u64 with Overflow = t.fold(() -> 0, (l, v, r) -> l + v + r)
 
-fn upto(n: u64) -> List of u64 with Overflow = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-
 fn heap(n: u64) -> Tree of u64 with Overflow = Tree.unfold(0, (i, build) -> if i >= n: Tree.Tip else: Tree.Bin(build(2 * i + 1), i, build(2 * i + 2)))
 
 fn listUnfold(n: u64, bad: u64) -> u64 with Fail of String + Overflow =
@@ -53,12 +51,12 @@ fn treeOverflow(t: Tree of u64, k: u64) -> u64 with Overflow =
     sum(u) + sum(u)
 
 fn guarded(which: u64, n: u64, bad: u64) -> u64 with Overflow =
-    handle (if which == 0: listUnfold(n, bad) else: if which == 1: listMap(upto(n), bad) else: if which == 2: treeUnfold(n, bad) else: treeMap(heap(n), bad)):
+    handle (if which == 0: listUnfold(n, bad) else: if which == 1: listMap(FoldingSequence.indices(n), bad) else: if which == 2: treeUnfold(n, bad) else: treeMap(heap(n), bad)):
         Fail.fail(_) => 999
         return(v) => v
 
 fn wrapped(which: u64, n: u64, k: u64) -> u64 =
-    handle (if which == 0: listOverflow(upto(n), k) else: treeOverflow(heap(n), k)):
+    handle (if which == 0: listOverflow(FoldingSequence.indices(n), k) else: treeOverflow(heap(n), k)):
         Overflow.overflow() => 777
         return(v) => v
 
@@ -75,7 +73,7 @@ fn evens(t: Tree of u64) -> u64 with Overflow =
     u.fold(() -> 0, (l, e, r) -> l + r + (if e: 1 else: 0)) + u.fold(() -> 0, (l, _, r) -> l + r + 1)
 
 fn said(which: u64, bad: u64) -> String with Overflow =
-    handle (if which == 0: words(heap(7), bad) else: spoken(upto(7), bad)):
+    handle (if which == 0: words(heap(7), bad) else: spoken(FoldingSequence.indices(7), bad)):
         Fail.fail(e) => e
         return(v) => v
 

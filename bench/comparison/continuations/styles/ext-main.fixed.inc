@@ -19,16 +19,16 @@ fn fib(n: u32) -> u32 =
     ).fold((v) -> v, (a, b) -> a.wrappingAdd(b))
 
 fn power(n: u32, x: u64) -> u64 with Overflow =
-    indices(n.toU64()).fold(x, (v, _) -> v * 2)
+    FoldingSequence.indices(n.toU64()).fold(x, (v, _) -> v * 2)
 
 fn shard(first: u32, stride: u32) -> u32 with Arithmetic =
-    indices(13).fold(0 is u32, (sum, i) ->
+    FoldingSequence.indices(13).fold(0 is u32, (sum, i) ->
         if i.toU32() % stride == first: sum + column(power(i.toU32(), 1).toU32())
         else: sum
     )
 
 fn digest(a: is RandomAccess of (u32, u64), seed: u32) -> u32 with Overflow + OutOfBounds =
-    indices(a.size()).fold(seed, (h, i) -> (step(h) + a.at(i)) % 65521)
+    FoldingSequence.indices(a.size()).fold(seed, (h, i) -> (step(h) + a.at(i)) % 65521)
 
 fn branch(a: Words, k: u32, write: bool) -> u32 with Overflow + OutOfBounds =
     let index = a.size() / 2 + k.toU64()
@@ -47,7 +47,7 @@ fn run(mode: u32, n: u32) -> u32 with Arithmetic + OutOfBounds =
         10 => capture(power(n, 1), true)
         _ =>
             let count = if mode == 4: 32768 else: n
-            indices(count.toU64()).fold(17 is u32, (v, i) ->
+            FoldingSequence.indices(count.toU64()).fold(17 is u32, (v, i) ->
                 (batch(mode, n, v) + i.toU32() + 1) % 65521
             )
 
