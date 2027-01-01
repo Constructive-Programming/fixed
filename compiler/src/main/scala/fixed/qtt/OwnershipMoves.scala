@@ -154,9 +154,22 @@ abstract private[qtt] class WalkMoves(
         false
       case _ => live.getOrElse(b.tree, false)
 
+  private val keeping = Keeping(types, typeOf, t => unit.typing.flatMap(_.types.expanded(t)).getOrElse(t))
+
+  /** No closure in the value of `scope` may read owner `b`, which ends with it. A generic source can still be
+    * instantiated with plain data, just as for repeated moves.
+    */
+  protected def outlived(scope: Tree, b: Binder): Unit =
+    keeping.closure(scope, b.tree, b.name).foreach { c =>
+      if concrete(b) then
+        report(DiagCode.E085, c.span, s"a closure that captures borrowed `${b.name}` escapes its owner")
+      else { val _ = markDup(b.tree) }
+    }
+
   /** The end of scope `scope` at `span` for the binders it introduced: each still live is cleaned there. */
   protected def closeScope(scope: Tree, span: Span, introduced: Iterable[Binder]): Unit =
     introduced.foreach { b =>
+      outlived(scope, b)
       if settle(b, span) then exitItem(scope, b, span)
       live = live - b.tree
     }

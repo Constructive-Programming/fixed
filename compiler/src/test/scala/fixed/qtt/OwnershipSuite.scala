@@ -40,6 +40,46 @@ class OwnershipSuite extends munit.FunSuite:
   private def fnDecl(u: CompilationUnit, name: String): Trees.FnDecl =
     u.items.collectFirst { case d: Trees.FnDecl if d.name == name => d }.get
 
+  test("a closure that reads an owner does not outlive it, whatever the value that keeps it"):
+    val types = "data Kept of E:\n    Kept(run: u64 -> u64 with E)\n" +
+      "codata Nums:\n    at: u64\n" +
+      "fn kept(f: u64 -> u64 with E) -> Kept of E = Kept.Kept((n) -> f(n))\n" +
+      "fn apply(f: u64 -> A) -> A = f(1)\n"
+    def run(result: String, body: String, param: String = "k: u64") = errors(compile(
+      types + s"fn run($param) -> $result with Console =\n" + body.linesIterator.map("    " + _).mkString("\n") + "\n"
+    ))
+    val own = "let h = Handle.Handle(k)\n"
+    val add = "(n) -> n.wrappingAdd(h.n)"
+    val escapes = List(
+      "(u64 -> u64)" -> s"$own$add",
+      "(u64 -> u64)" -> s"${own}let f = (n: u64) -> n.wrappingAdd(h.n)\nf",
+      "(u64 -> u64)" -> s"${own}let f = (n: u64) -> n.wrappingAdd(h.n)\n(n) -> f(n)",
+      "(u64 -> u64)" -> s"${own}fn f(n: u64) -> u64 = n.wrappingAdd(h.n)\nf",
+      "(u64 -> u64)" -> s"${own}if k == 0: (n) -> n else: $add",
+      "Kept of Console" -> s"${own}kept($add)",
+      "Kept of Console" -> s"${own}Kept.Kept($add)",
+      "(u64, u64 -> u64)" -> s"$own(k, $add)",
+      "Nums" -> s"${own}Nums.unfold(0, (_, _) -> h.n)"
+    )
+    escapes.foreach((result, body) => assertEquals(run(result, body), List(DiagCode.E085), body))
+    assertEquals(run("(u64 -> u64)", "let f = (n: u64) -> n.wrappingAdd(h.n)\nf", "h: Handle"), List(DiagCode.E085))
+
+    /** A closure that ends with its owner, and a result with no room for one or that reads no owner. */
+    val stays = List(
+      "(u64 -> u64)" -> "match Handle.Handle(k):\n    Handle.Handle(m) => (n) -> n.wrappingAdd(m)\n",
+      "u64" -> s"${own}let f = (n: u64) -> n.wrappingAdd(h.n)\nf(1)",
+      "u64" -> s"${own}apply($add)",
+      "List of u64" -> s"$own[k].map($add)",
+      "(u64 -> u64)" -> s"${own}let m = h.n\n(n) -> n.wrappingAdd(m)",
+      "(u64 -> u64)" -> s"${own}let f = (n: u64) -> n.wrappingAdd(h.n)\nlet m = f(1)\n(n) -> n.wrappingAdd(m)",
+      "(u64 -> u64)" -> s"$own(h: u64) -> h.wrappingAdd(k)"
+    )
+    stays.foreach((result, body) => assertEquals(run(result, body), Nil, body))
+
+    /** Of a generic owner: plain data may be kept, a resource may not. */
+    val later = "fn later(x: T) -> (() -> bool) =\n    let f = () -> seen(x)\n    f\nfn seen(_x: T) -> bool = true\n"
+    assertEquals(modes(compile(later), "later"), List(ParamMode.Duplicate))
+
   test("an explicit release on an open Resource row infers Cleanup of T; a closed row does not"):
     val open = "fn close(consume x: T is Resource of E) -> () with E = x.release()\n" +
       "fn closed(consume x: T is Resource of Console) -> () with Console = x.release()\n" +
