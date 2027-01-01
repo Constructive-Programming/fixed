@@ -227,9 +227,6 @@ object Frames:
 
     def usesOf(group: Set[String]): List[Use] = group.toList.flatMap(byVar.getOrElse(_, Nil)).distinct
 
-    /** The fields that a cell built in place is given. */
-    def put(x: String): Set[String] = uses.collect { case (v, Use.Put(`x`)) => v }.toSet
-
     /** The arguments of each direct call, by the variable it binds. */
     lazy val calls: Map[String, List[Atom]] =
       defs.collect { case (y, Rhs.Call(_, as, false)) => y -> as; case (y, Rhs.Catch(_, as)) => y -> as }
@@ -247,11 +244,11 @@ object Frames:
 
     /** The uses of `group` that may keep the value: all but those [[harmless]] accepts by itself. */
     def keeping(group: Set[String], lent: (String, Int) => Boolean): List[Use] =
-      group.toList.flatMap(byVar.getOrElse(_, Nil)).filter {
+      usesOf(group).filter {
         case Use.Into(_) | Use.Read => false
         case Use.Arg(g, i, _)       => !lent(g, i)
         case _                      => true
-      }.distinct
+      }
 
     /** The constructors, the calls and the parameters that the values of `vs` come from or are read out of, but static
       * cells; none where one may come from anything else. With `inPlace`, a cell built in the memory of another comes
@@ -466,7 +463,6 @@ object Frames:
       judged: Set[String]
   ): Map[(String, Int), Set[Int]] =
     val all = facts.view.filterKeys(f => !judged(f) && !Forks.lane(f)).toMap
-    val calls = all.map((f, fs) => f -> fs.calls)
 
     def next(now: (Set[(String, Int)], Map[(String, Int), Set[Int]])) =
       val (kept, mates) = now
@@ -478,11 +474,11 @@ object Frames:
           val group = fs.rebuilt(Set(p))
           val links = fs.usesOf(group).map {
             case Use.Into(_) | Use.Read | Use.Shown => Some(Set.empty[Int])
-            case Use.Rebuilt(x)                     => from(fs.put(x))
+            case Use.Rebuilt(x)                     => from(fs.uses.collect { case (v, Use.Put(`x`)) => v }.toSet)
             case Use.Put(x)                         => from(Set(x))
             case Use.Arg(g, j, y)                   =>
               if !all.contains(g) || kept((g, j)) then None
-              else from(mates.getOrElse((g, j), Set(j)).filter(_ != j).flatMap(k => followed(List(calls(f)(y)(k)))))
+              else from(mates.getOrElse((g, j), Set(j)).filter(_ != j).flatMap(k => followed(List(fs.calls(y)(k)))))
             case _ => None
           }
           (f, i) -> links.foldLeft(Option(Set(i)))((a, b) => a.flatMap(x => b.map(x ++ _)))

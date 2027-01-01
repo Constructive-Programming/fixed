@@ -37,7 +37,7 @@ structure Facts where
 def Facts.both (a b : Facts) : Facts :=
   { free := a.free && b.free, lasting := a.lasting && b.lasting, dest := a.dest && b.dest, long := a.long && b.long
     outlives := a.outlives && b.outlives, mine := a.mine && b.mine
-    from' := do let is ← a.from'; return is ++ (← b.from').filter (!is.contains ·) }
+    from' := do let is ← a.from'; return is.foldr .insert (← b.from') }
 
 /-- What holds of a value of which `a` and `b` both hold. -/
 def Facts.also (a b : Facts) : Facts :=
@@ -867,12 +867,12 @@ def program (p : Program) : List String := Id.run do
         sigs := match d with
           | .param h i known => set h fun s => { s with facts := s.facts.modify i known.both }
           | .ret h known => set h fun s => { s with ret := s.ret.both known }
-          | .apart h pair => set h fun s => { s with apart := if s.apart.contains pair then s.apart else pair :: s.apart }
-          | .spent h i => set h fun s => { s with spent := if s.spent.contains i then s.spent else i :: s.spent }
-          | .shares h i => set h fun s => { s with shares := if s.shares.contains i then s.shares else i :: s.shares }
+          | .apart h pair => set h fun s => { s with apart := s.apart.insert pair }
+          | .spent h i => set h fun s => { s with spent := s.spent.insert i }
+          | .shares h i => set h fun s => { s with shares := s.shares.insert i }
           | .area h => set h fun s => { s with area := false }
           | .quiet h => set h fun s => { s with quiet := false }
-          | .source h i => set h fun s => { s with source := if s.source.contains i then s.source else i :: s.source }
+          | .source h i => set h fun s => { s with source := s.source.insert i }
     unless again do return errors.reverse
   return "what holds of the functions is not found" :: errors.reverse
 
