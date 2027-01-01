@@ -50,7 +50,7 @@ fn atMost(a: N is Ord, b: N) -> bool = a <= b
 
 fn cmp(a: N is Ord, b: N) -> Order = a.compare(b)
 
-fn main() -> () with Console =
+fn main() -> () with Console + Rounding =
     let nan = 0.0 / 0.0
     Console.printLine((A.A(1, 5) == A.A(2, 5)).show())
     Console.printLine(same(A.A(1, 5), A.A(2, 5)).show())

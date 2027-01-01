@@ -49,7 +49,10 @@ class FieldFoldsSuite extends munit.FunSuite, TyperTestSupport:
     val types = "u64 satisfies Same:\n    fn same(other: u64) = self == other\n" +
       "M satisfies Same:\n    fn same(other: M) = self.n == other.n\ndata P:\n    P(v: u64, m: M)\nP satisfies Same\n"
     val found = errors(numericData + derived + types + "fn main() -> u64 = 0\n")
-    assertEquals(found, List((DiagCode.E080, "effect Overflow is not declared by same")))
+    assertEquals(
+      found,
+      List("Rounding", "Overflow").map(e => (DiagCode.E080, s"effect $e is not declared by same"))
+    )
 
   test("a body the type writes is taken before the derivation"):
     val own = "P satisfies Same:\n    fn same(other: P) = true\n"

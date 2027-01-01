@@ -79,7 +79,7 @@ object Invariants:
       for
         case f: Trees.FnDecl <- ts
         id <- scope.get(f.name).toList
-        case Type.ArrowType(_, Type.PrimType("bool"), fx) <- List(symbols(id).info) if fx.effects.isEmpty
+        case Type.ArrowType(_, Type.PrimType("bool"), fx) <- List(symbols(id).info) if symbols.silent(fx)
       yield id -> Predicate(f.params.map(_.name), f.body, scope)
     ).toMap
 

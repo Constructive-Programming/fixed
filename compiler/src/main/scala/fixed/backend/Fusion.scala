@@ -662,7 +662,7 @@ private[backend] trait Fusion:
       case (Some((code, _, _)), _) => pureCode(code.name)
       case (None, v: Var)          =>
         types.get(v.name).exists {
-          case Type.ArrowType(_, _, fx) => fx.effects.isEmpty
+          case Type.ArrowType(_, _, fx) => symbols.silent(fx)
           case _                        => false
         }
       case _ => false

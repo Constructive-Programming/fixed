@@ -1,8 +1,9 @@
 // The prelude's Json array holds `is Sequencing of Json + Show + Eq`: `List` represents it, since it
 // declares `Sequencing` and derives `Show` and `Eq`. `Json satisfies Show` and `Eq` name
 // derivations, so a bare `is Show` or `is Eq` is still represented by `String`. A number is the
-// choice point `is Decimal + Show + Eq + Ord + Substitutive`, represented by `BigDecimal`; the test reads it back from
-// an array, since the derived `Json.show` and `==` reach `Object`'s field, which is `B005`.
+// choice point `is Decimal + Show + Eq + Ord + Substitutive`, which the program decides for `BigDecimal` by building
+// its numbers from it (spec/type_system.md Rule 6.5.5.a); the test reads it back from an array, since the derived
+// `Json.show` and `==` reach `Object`'s field, which is `B005`.
 use std.io.Console
 
 fn count(j: Json) -> u64 with Overflow = match j:
@@ -17,13 +18,13 @@ fn word() -> is Eq = "a"
 fn later() -> is Ord = "b"
 
 // A number's canonical text, whether it equals 1 and 2, and its nearest float.
-fn number(j: Json) -> String = match j:
+fn number(j: Json) -> String with Rounding = match j:
     Json.Number(n) =>
         let eqs = (n == BigDecimal.fromI64(1)).show().concat("/").concat((n == BigDecimal.fromI64(2)).show())
-        n.show().concat(":").concat(eqs).concat(":").concat(n.toF64().fold((v) -> v.show(), () -> "none"))
+        n.show().concat(":").concat(eqs).concat(":").concat(n.toF64().show())
     _ => "other"
 
-fn main() -> () with Console + Overflow =
+fn main() -> () with Console + Arithmetic =
     let a = Json.Array([Json.Number(BigDecimal.fromI64(1)), Json.Null])
     Console.printLine(count(a).show())
     match a:

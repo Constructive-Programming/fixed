@@ -14,20 +14,29 @@ effect Overflow:
 effect DivideByZero:
     fn divideByZero -> !
 
-type Arithmetic = Overflow + DivideByZero
+// The mark of a result that is the nearest value its type has, not always the exact one (spec/effects.md Rule E3.6.k):
+// it has no operation, so no handler and no cost.
+effect Rounding
+
+// `x`, a value that the program rounded; and the value of `body`, whose rounding the program answers for.
+fn rounded(x: A) -> A with Rounding = $marked(x)
+fn nearest(body: () -> A with Rounding + E) -> A with E = $unmarked(body)()
+
+// Each of the three, together: a row with this name admits any of them (spec/effects.md Rule E4.5.f).
+type Arithmetic = Overflow + DivideByZero + Rounding
 
 data ArithmeticError:
     Overflowed
     DividedByZero
 
 // The handlers of spec/effects.md Rule E3.6.h: the arithmetic effects of `body` as a value.
-fn arithmeticOrNone(body: () -> A with Arithmetic + E) -> is Optional of A with E =
+fn arithmeticOrNone(body: () -> A with Overflow + DivideByZero + E) -> is Optional of A with E =
     handle body():
         Overflow.overflow() => Optional.none
         DivideByZero.divideByZero() => Optional.none
         return(v) => Optional.some(v)
 
-fn arithmeticOrError(body: () -> A with Arithmetic + E) -> is Result of (ArithmeticError, A) with E =
+fn arithmeticOrError(body: () -> A with Overflow + DivideByZero + E) -> is Result of (ArithmeticError, A) with E =
     handle body():
         Overflow.overflow() => Result.err(ArithmeticError.Overflowed)
         DivideByZero.divideByZero() => Result.err(ArithmeticError.DividedByZero)
@@ -299,17 +308,21 @@ prop orderTransitive: forall (a: F is Ord, b: F, c: F, r: Order, s: Order, t: Or
 prop orderEach: forall (a: F is Ord, b: F, r: Order) ->
     orderField(a, b, () -> r) == (if a < b: Order.Less else: if a == b: r else: Order.Greater)
 
-// Arithmetic only (owner's decision of 2026-11-27, "Equality", item 7): it extends nothing. The
+// A value from an `i64` (spec/stdlib.md §4.9): the member that an integer literal at a `Numeric` calls, shared by
+// `Numeric` and `Decimal` so that a type that satisfies both has one `fromI64`.
+cap FromInteger:
+    Self.fn fromI64(n: i64) -> Self with Overflow + Rounding
+
+// Arithmetic only (owner's decision of 2026-11-27, "Equality", item 7): it extends only `FromInteger`. The
 // integer types satisfy `Ord` besides (below); `f32` and `f64` satisfy `Numeric` only.
-cap Numeric:
-    Self.fn fromI64(n: i64) -> Self with Overflow
-    fn add(other: Self) -> Self with Overflow
-    fn sub(other: Self) -> Self with Overflow
-    fn mul(other: Self) -> Self with Overflow
+cap Numeric extends FromInteger:
+    fn add(other: Self) -> Self with Overflow + Rounding
+    fn sub(other: Self) -> Self with Overflow + Rounding
+    fn mul(other: Self) -> Self with Overflow + Rounding
     fn div(other: Self) -> Self with Arithmetic
-    fn rem(other: Self) -> Self with Arithmetic
+    fn rem(other: Self) -> Self with Overflow + DivideByZero
     fn negate -> Self with Overflow
-    // Members without `Overflow` (spec/effects.md Rule E3.6.i); the compiler provides them on the
+    // Members without `Overflow` or `Rounding` (spec/effects.md Rule E3.6.i); the compiler provides them on the
     // primitive types.
     fn wrappingAdd(other: Self) -> Self
     fn wrappingSub(other: Self) -> Self
@@ -324,11 +337,11 @@ cap Numeric:
     fn saturatingDiv(other: Self) -> Self with DivideByZero
     // The operation's value, or `none` where it would perform `Overflow` or `DivideByZero`
     // (spec/stdlib.md §4.9): default bodies.
-    fn checkedAdd(other: Self) -> is Optional of Self = arithmeticOrNone(() -> self.add(other))
-    fn checkedSub(other: Self) -> is Optional of Self = arithmeticOrNone(() -> self.sub(other))
-    fn checkedMul(other: Self) -> is Optional of Self = arithmeticOrNone(() -> self.mul(other))
+    fn checkedAdd(other: Self) -> is Optional of Self with Rounding = arithmeticOrNone(() -> self.add(other))
+    fn checkedSub(other: Self) -> is Optional of Self with Rounding = arithmeticOrNone(() -> self.sub(other))
+    fn checkedMul(other: Self) -> is Optional of Self with Rounding = arithmeticOrNone(() -> self.mul(other))
     fn checkedNegate -> is Optional of Self = arithmeticOrNone(() -> self.negate())
-    fn checkedDiv(other: Self) -> is Optional of Self = arithmeticOrNone(() -> self.div(other))
+    fn checkedDiv(other: Self) -> is Optional of Self with Rounding = arithmeticOrNone(() -> self.div(other))
     fn checkedRem(other: Self) -> is Optional of Self = arithmeticOrNone(() -> self.rem(other))
 
 // Numbers with none between `a` and `a + 1`: a tag and its laws (spec/stdlib.md Rule S4.9.k), those of a
@@ -383,13 +396,13 @@ cap Float:
     fn ieeeLe(other: Self) -> bool
     fn isNaN -> bool
     fn ordered -> is Optional of (Ordered of Self)
-    fn sqrt -> Self
+    fn sqrt -> Self with Rounding
     fn abs -> Self
     Self.fn pi -> Self
-    fn sin -> Self
-    fn cos -> Self
-    fn exp -> Self
-    fn log -> Self
+    fn sin -> Self with Rounding
+    fn cos -> Self with Rounding
+    fn exp -> Self with Rounding
+    fn log -> Self with Rounding
     fn floor -> Self
     fn truncateToI64 -> i64 with Overflow
     fn truncateToU64 -> u64 with Overflow
@@ -399,8 +412,8 @@ cap Float:
 // every integer that fits its significand, and for an `f32` as an `f64`. The compiler provides it
 // on the numeric types.
 cap ToFloat:
-    fn toF64 -> f64
-    fn toF32 -> f32
+    fn toF64 -> f64 with Rounding
+    fn toF32 -> f32 with Rounding
 
 // An integer in another integer type, its value unchanged (spec/stdlib.md Rule S4.9.l): `Overflow` where the
 // type does not have it. On an integer type, a conversion to one that has every value performs nothing. The
@@ -496,9 +509,9 @@ cap BitSet:
 
 // A number read from its decimal text (spec/stdlib.md §4.9), the whole string: for an integer type
 // digits only, leading zeros accepted, one leading `-` for a signed type; for `f32` and `f64`
-// `-?digits[.digits][(e|E)-?digits]`, rounded to nearest.
+// `-?digits[.digits][(e|E)-?digits]`, rounded to nearest; for a `Decimal` the number of ECMA-404 (Rule S4.15.b).
 cap Parseable:
-    Self.fn parse(text: String) -> is Result of (ParseError, Self)
+    Self.fn parse(text: String) -> is Result of (ParseError, Self) with Rounding
 
 // A byte below 128, a character of ASCII: its own encoding in UTF-8. `String.fromUtf8` performs no `Decode` on an array
 // whose elements are shown to be such bytes (spec/stdlib.md Rule S3.7.c).
@@ -530,6 +543,9 @@ fn $array(t: is Sequencing of A) -> Array of A
 // The bits of a float and the float of these bits.
 fn $bits(x: f64) -> u64
 fn $float(bits: u64) -> f64
+// The mark of spec/effects.md Rule E3.6.k: `x` with it, and `body` without it.
+fn $marked(x: A) -> A with Rounding
+fn $unmarked(body: () -> A with Rounding + E) -> (() -> A with E)
 fn $finite(x: f64) -> bool = $bits(x) / 4503599627370496 % 2048 != 2047
 
 // The byte of `b` at `i`, or 0 past its end.
@@ -649,18 +665,19 @@ cap Show:
 fn showField(i: u64, name: String, a: F is Show, rest: () -> String) -> String =
     (if i == 0: "" else: ", ").concat(a.show()).concat(rest())
 
-// A decimal number of any precision, read from and shown as ECMA-404 text (spec/stdlib.md §4.15):
-// no arithmetic and no effects, a value equal only to itself. `BigDecimal` is the prelude's one
-// satisfier.
-cap Decimal:
-    Self.fn parse(text: String) -> is Result of (ParseError, Self)
-    Self.fn fromI64(n: i64) -> Self
-    Self.fn fromU64(n: u64) -> Self
-    Self.fn fromF64(x: f64) -> is Optional of Self
+// A decimal number, read from ECMA-404 text and shown as it (spec/stdlib.md §4.15): `parse` of `Parseable`, `fromI64`
+// of `FromInteger`, `toF64` and `toF32` of `ToFloat`. A satisfier may round: `Decimal64` keeps sixteen digits.
+cap Decimal extends FromInteger + Parseable + ToFloat:
+    Self.fn fromU64(n: u64) -> Self with Rounding
+    Self.fn fromF64(x: f64) -> is Optional of Self with Rounding
     fn toI64 -> is Optional of i64
     fn toU64 -> is Optional of u64
-    fn toF64 -> is Optional of f64
     fn isInteger -> bool
+
+// A decimal of any precision (Rule S4.15.a): `parse`, `fromI64`, `fromU64` and `fromF64` keep every digit, so two
+// satisfiers give the same values: none of these members performs `Rounding`. `BigDecimal` is the prelude's one
+// satisfier.
+cap ExactDecimal extends Decimal
 
 // The number of the digits of `ds` from the last `left` on after `c`, below zero; exact where it is an `i64`.
 fn $coefficient(ds: Array of u8, left: u64, c: i64) -> i64 =
@@ -844,6 +861,12 @@ fn $exponent(d: BigDecimal) -> i64 = match d:
     BigDecimal.SimpleInt(_) => 0
     BigDecimal.Split(_, e) => e.toI64()
     BigDecimal.Large(_, _, e) => e
+
+// The float nearest a decimal, of `bits` bits down to 2 to `least` (Rule S4.15.e): infinite of its sign beyond the last.
+fn $bigFloat(d: BigDecimal, bits: u64, least: i64) -> f64 with Rounding =
+    let ds = $digitsOf(d)
+    let q = $exponent(d)
+    $nearest($sign(d) < 0, ds.size(), (i) -> $byte(ds, i), 0, $magnitude(q), q < 0, bits, least)
 
 // The order of the magnitudes of two decimals that are not zero: the place of the first digit, then the digits.
 fn $order(a: BigDecimal, b: BigDecimal) -> is Ordering =
@@ -1069,7 +1092,7 @@ fn $appended(a: Array of u64, digit: (u64) -> u64, end: u64, left: u64, unit: u6
         let nine = $joined(digit, end.wrappingSub(left).wrappingAdd(9), 9, 0)
         $appended($times(a, 1000000000, limbs, nine.wrappingMul(unit)), digit, end, left - 9, unit, limbs)
 
-fn $tenTo(n: u64, x: f64) -> f64 = if n == 0: x else: $tenTo(n - 1, x * 10.0)
+fn $tenTo(n: u64, x: f64) -> f64 with Rounding = if n == 0: x else: $tenTo(n - 1, x * 10.0)
 
 // The first 64 bits after the point of `r / s`, the last of them 1 if there are more.
 fn $quotient(r: Array of u64, s: Array of u64, left: u64, n: u64) -> u64 =
@@ -1080,7 +1103,7 @@ fn $quotient(r: Array of u64, s: Array of u64, left: u64, n: u64) -> u64 =
 
 // The float nearest to `n` times 2 to `e`, whose significand has `bits` bits and whose last bit is at least 2 to
 // `least`: of two as near, the one whose last bit is 0. `n` is not below 2^57, and infinity is beyond the last float.
-fn $rounded(n: u64, e: i64, bits: u64, least: i64) -> f64 =
+fn $rounded(n: u64, e: i64, bits: u64, least: i64) -> f64 with Rounding =
     let near = e.wrappingAdd($toSigned($length(n, 0).wrappingSub(bits)))
     let last = if near < least: least else: near
     let cut = last.wrappingSub(e)
@@ -1094,7 +1117,7 @@ fn $rounded(n: u64, e: i64, bits: u64, least: i64) -> f64 =
         else: m.toF64() * $float($magnitude(last.wrappingAdd(1023)).wrappingMul(4503599627370496))
 
 // The float nearest to `size` digits times 10 to `e`, of which `first` holds the first `head`.
-fn $divided(digit: (u64) -> u64, first: u64, head: u64, size: u64, e: i64, bits: u64, least: i64) -> f64 =
+fn $divided(digit: (u64) -> u64, first: u64, head: u64, size: u64, e: i64, bits: u64, least: i64) -> f64 with Rounding =
     let (over, under) = if e < 0: (0, $magnitude(e)) else: ($magnitude(e), 0)
     let long = (if size == head: $length(first, 0) else: size.wrappingMul(1701) / 512 + 1).wrappingAdd($fiveLength(over))
     let short = $fiveLength(under)
@@ -1109,7 +1132,7 @@ fn $divided(digit: (u64) -> u64, first: u64, head: u64, size: u64, e: i64, bits:
 
 // The float of these digits, infinite where it is beyond the last (Rule S4.9.c): of more than 800 digits, the rest
 // counts as a 1. Where the digits and the power of ten are floats, one operation on them is rounded as it should be.
-fn $nearest(negative: bool, n: u64, digit: (u64) -> u8, places: u64, m: u64, down: bool, bits: u64, least: i64) -> f64 =
+fn $nearest(negative: bool, n: u64, digit: (u64) -> u8, places: u64, m: u64, down: bool, bits: u64, least: i64) -> f64 with Rounding =
     let last = $upTo(n, digit)
     let zeros = $zeros(last, last, digit)
     let count = last.wrappingSub(zeros)
@@ -1129,8 +1152,312 @@ fn $nearest(negative: bool, n: u64, digit: (u64) -> u8, places: u64, m: u64, dow
         if e < 0: first.toF64() / ten else: first.toF64() * ten
     else: $divided(figure, first, head, size, e, bits, least)
     if negative: -x else: x
-fn $real(text: String, bits: u64, least: i64) -> Parsed of f64 =
+fn $real(text: String, bits: u64, least: i64) -> Parsed of f64 with Rounding =
     $number(text, false, (negative, n, digit, places, m, down) -> Parsed.Ok($nearest(negative, n, digit, places, m, down, bits, least)))
+
+// IEEE 754-2008 decimal64 (spec/stdlib.md §4.20): sixteen significant digits and exponents from -398 to 369, in the
+// interchange encoding whose coefficient is a binary integer (BID). Each value has one encoding (Rule S4.20.a): there is
+// no NaN, infinity or negative zero, and the coefficient has no zero at its end below the greatest exponent, so the
+// derived `Eq` is equality of values. The bits below: 2^63 the sign, 3584865303386914816 zero, 8646911284551352320
+// infinity (the result of an operation that overflows, never a value), 9999999999999999 the greatest coefficient.
+data Decimal64:
+    Decimal64(bits: u64)
+
+    prop canonical: forall (d: Self) -> decimal64Canonical(d.bits)
+
+// Whether `bits` encode a decimal64 as Rule S4.20.a has it: finite, a coefficient of at most sixteen digits, zero only
+// as 0 times ten to 0, and a last digit that is not 0 below the greatest exponent. A coefficient in the low 53 bits is
+// below 2^53, so of at most sixteen digits, and the encoding finite; the test of the last digit is that of `$d64Strip`.
+fn decimal64Canonical(bits: u64) -> bool =
+    let c = $d64Coefficient(bits)
+    let digit = c.wrappingMul(14757395258967641293).rotateRight(1) > 1844674407370955161 || $d64Exponent(bits) == 767
+    if !$d64Large(bits): if c == 0: bits == 3584865303386914816 else: digit
+    else: bits.and(8646911284551352320) != 8646911284551352320 && c <= 9999999999999999 && digit
+
+// The coefficient and the exponent plus 398 (from 0 to 767) of an encoding, in either of its forms: the coefficient in
+// the low 53 bits, or, behind the bits 11, in the low 51 bits after the bits 100.
+fn $d64Large(b: u64) -> bool = b.and(6917529027641081856) == 6917529027641081856
+fn $d64Coefficient(b: u64) -> u64 =
+    if $d64Large(b): b.and(2251799813685247).or(9007199254740992) else: b.and(9007199254740991)
+fn $d64Exponent(b: u64) -> u64 = (if $d64Large(b): b.shiftRightLogical(51) else: b.shiftRightLogical(53)).and(1023)
+fn $d64Packed(sign: u64, c: u64, e: u64) -> u64 =
+    if c < 9007199254740992: sign.or(e.shiftLeft(53)).or(c)
+    else: sign.or(6917529027641081856).or(e.shiftLeft(51)).or(c.and(2251799813685247))
+fn $d64Infinite(b: u64) -> bool = b.and(9223372036854775807) == 8646911284551352320
+fn $d64Negated(b: u64) -> u64 = if b == 3584865303386914816: b else: b.xor(9223372036854775808)
+
+// The decimal64 of bits that the operations below give: canonical, or infinity, which is `Overflow`, or the greatest
+// value of its sign.
+fn $d64(b: u64) -> Decimal64 = if decimal64Canonical(b): Decimal64.Decimal64(b) else: unreachable
+fn $d64Value(b: u64) -> Decimal64 with Overflow =
+    if decimal64Canonical(b): Decimal64.Decimal64(b) else: if $d64Infinite(b): Overflow.overflow() else: unreachable
+fn $d64Saturated(b: u64) -> Decimal64 =
+    $d64(if $d64Infinite(b): b.xor(8646911284551352320).or(8645652285482926079) else: b)
+
+// Ten to `k`, for `k` up to 19, and 0 beyond.
+fn $d64Ten(k: u64) -> u64 = match k:
+    0 => 1
+    1 => 10
+    2 => 100
+    3 => 1000
+    4 => 10000
+    5 => 100000
+    6 => 1000000
+    7 => 10000000
+    8 => 100000000
+    9 => 1000000000
+    10 => 10000000000
+    11 => 100000000000
+    12 => 1000000000000
+    13 => 10000000000000
+    14 => 100000000000000
+    15 => 1000000000000000
+    16 => 10000000000000000
+    17 => 100000000000000000
+    18 => 1000000000000000000
+    19 => 10000000000000000000
+    _ => 0
+
+// `c` divided by ten to `k`, for `k` from 1 to 19, by a constant for each, which costs a multiplication and no division;
+// `c` for any other `k`.
+fn $d64Cut(c: u64, k: u64) -> u64 = match k:
+    1 => c / 10
+    2 => c / 100
+    3 => c / 1000
+    4 => c / 10000
+    5 => c / 100000
+    6 => c / 1000000
+    7 => c / 10000000
+    8 => c / 100000000
+    9 => c / 1000000000
+    10 => c / 10000000000
+    11 => c / 100000000000
+    12 => c / 1000000000000
+    13 => c / 10000000000000
+    14 => c / 100000000000000
+    15 => c / 1000000000000000
+    16 => c / 10000000000000000
+    17 => c / 100000000000000000
+    18 => c / 1000000000000000000
+    19 => c / 10000000000000000000
+    _ => c
+
+// The number of digits of `c`, 0 for 0: the bits of `c` times log10(2) is that or one less.
+fn $d64Digits(c: u64) -> u64 =
+    let t = 64.wrappingSub(c.leadingZeros()).wrappingMul(1233) / 4096
+    if c >= $d64Ten(t): t.wrappingAdd(1) else: t
+
+// The decimal64 nearest to `c` times ten to `e`, with the sign `sign` (0 or 2^63), of two as near the one whose last
+// digit is even (Rule S4.20.b); where `sticky`, the value is a little more, by less than a unit of the last digit of
+// `c`, which then has more than sixteen digits. One rounding gives sixteen digits and an exponent of at least -398:
+// zero below half the least value, infinity with the sign beyond the greatest.
+fn $d64Near(sign: u64, c: u64, e: i64, sticky: bool) -> u64 =
+    let at = if e < -100000: -100000 else: if e > 100000: 100000 else: e
+    let over = $toSigned($d64Digits(c)).wrappingSub(16)
+    let under = at.wrappingNegate().wrappingSub(398)
+    let k = if over < under: under else: over
+    if c == 0 || k > 19: 3584865303386914816
+    else: if k <= 0: $d64Exact(sign, c, at)
+    else:
+        let p = $d64Ten(k.toU64())
+        let q = $d64Cut(c, k.toU64())
+        let r = c.wrappingSub(q.wrappingMul(p))
+        let half = p / 2
+        let up = r > half || r == half && (sticky || q % 2 == 1)
+        $d64Exact(sign, if up: q.wrappingAdd(1) else: q, at.wrappingAdd(k))
+
+// `$d64Near` of an exact value, without its count of digits where `c` has at most sixteen and `e` is at least -398.
+fn $d64Exactly(sign: u64, c: u64, e: i64) -> u64 =
+    if c < 10000000000000000 && e >= -398: $d64Exact(sign, c, e) else: $d64Near(sign, c, e, false)
+
+// The bits of `c` times ten to `e`, `c` of at most sixteen digits or ten to sixteen, and `e` at least -398.
+fn $d64Exact(sign: u64, c: u64, e: i64) -> u64 = if c == 0: 3584865303386914816 else: $d64Strip(sign, c, e, 16)
+
+// `c` without the zeros at its end: `c` times the inverse of 5 modulo 2^64, rotated right by one bit, is `c / 10` where
+// ten divides `c`, and above the greatest such quotient where it does not.
+rec fn $d64Strip(sign: u64, c: u64, e: i64, left: u64) -> u64 =
+    let q = c.wrappingMul(14757395258967641293).rotateRight(1)
+    if left == 0 || q > 1844674407370955161: $d64Fit(sign, c, e)
+    else: $d64Strip(sign, q, e.wrappingAdd(1), left - 1)
+
+// The bits of `c` times ten to `e`, `c` with no zero at its end: above the greatest exponent the coefficient takes
+// zeros, and the value is infinity where it would have more than sixteen digits.
+fn $d64Fit(sign: u64, c: u64, e: i64) -> u64 =
+    if e <= 369: $d64Packed(sign, c, $wrapped(e.wrappingAdd(398)))
+    else:
+        let p = if e > 384: 0 else: $d64Ten($wrapped(e.wrappingSub(369)))
+        if p == 0: sign.or(8646911284551352320)
+        else: if c > 9999999999999999 / p: sign.or(8646911284551352320)
+        else: $d64Packed(sign, c.wrappingMul(p), 767)
+
+// `x + y`: the coefficient of the larger exponent takes zeros up to nineteen digits; what of the other is still below
+// its last digit is cut off, and only says whether something was (`sticky`), since the sum then has more than sixteen
+// digits.
+fn $d64Sum(x: u64, y: u64) -> u64 =
+    let cx = $d64Coefficient(x)
+    let cy = $d64Coefficient(y)
+    let ex = $d64Exponent(x)
+    let ey = $d64Exponent(y)
+    if cy == 0: x
+    else: if cx == 0: y
+    else: if ex < ey: $d64Aligned(y, cy, ey, x, cx, ex)
+    else: $d64Aligned(x, cx, ex, y, cy, ey)
+
+fn $d64Aligned(a: u64, ca: u64, ea: u64, b: u64, cb: u64, eb: u64) -> u64 =
+    let sa = a.and(9223372036854775808)
+    let sb = b.and(9223372036854775808)
+    let d = ea.wrappingSub(eb)
+    let room = if d == 0: 0 else: 19.wrappingSub($d64Digits(ca))
+    let k = if d < room: d else: room
+    let wide = ca.wrappingMul($d64Ten(k))
+    let gap = d.wrappingSub(k)
+    let e = $toSigned(ea.wrappingSub(k)).wrappingSub(398)
+    if gap == 0:
+        if sa == sb: $d64Exactly(sa, wide.wrappingAdd(cb), e)
+        else: if wide >= cb: $d64Exactly(sa, wide.wrappingSub(cb), e)
+        else: $d64Exactly(sb, cb.wrappingSub(wide), e)
+    else:
+        let p = if gap > 16: 0 else: $d64Ten(gap)
+        let q = if p == 0: 0 else: $d64Cut(cb, gap)
+        let sticky = q.wrappingMul(p) != cb
+        if sa == sb: $d64Near(sa, wide.wrappingAdd(q), e, sticky)
+        else: $d64Near(sa, wide.wrappingSub(q).wrappingSub(if sticky: 1 else: 0), e, sticky)
+
+// `x * y`: one multiplication where the product fits 64 bits; else in limbs of eight digits, and the product cut to
+// nineteen digits.
+fn $d64Product(x: u64, y: u64) -> u64 =
+    let cx = $d64Coefficient(x)
+    let cy = $d64Coefficient(y)
+    let sign = x.xor(y).and(9223372036854775808)
+    let e = $toSigned($d64Exponent(x).wrappingAdd($d64Exponent(y))).wrappingSub(796)
+    if cx == 0 || cy == 0: 3584865303386914816
+    else: if cx.leadingZeros().wrappingAdd(cy.leadingZeros()) >= 64: $d64Exactly(sign, cx.wrappingMul(cy), e)
+    else:
+        let (a1, a0) = (cx / 100000000, cx % 100000000)
+        let (b1, b0) = (cy / 100000000, cy % 100000000)
+        let low = a0.wrappingMul(b0)
+        let mid = a1.wrappingMul(b0).wrappingAdd(a0.wrappingMul(b1)).wrappingAdd(low / 100000000)
+        let high = a1.wrappingMul(b1).wrappingAdd(mid / 100000000)
+        let rest = (mid % 100000000).wrappingMul(100000000).wrappingAdd(low % 100000000)
+        // The product is `high` times ten to 16 and `rest`.
+        if high < 1000: $d64Near(sign, high.wrappingMul(10000000000000000).wrappingAdd(rest), e, false)
+        else:
+            let j = $d64Digits(high).wrappingSub(3)
+            let p = $d64Ten(j)
+            let q = $d64Cut(rest, j)
+            $d64Near(sign, high.wrappingMul($d64Ten(16.wrappingSub(j))).wrappingAdd(q), e.wrappingAdd($toSigned(j)), q.wrappingMul(p) != rest)
+
+// `x / y`: long division of the coefficient of `x` with zeros up to nineteen digits, so that the first quotient has
+// three digits or more, then as many digits at a step as keep the remainder times ten to them below 2^64, until the
+// quotient has seventeen digits or the remainder is 0.
+fn $d64Quotient(x: u64, y: u64) -> u64 with DivideByZero =
+    let cx = $d64Coefficient(x)
+    let cy = $d64Coefficient(y)
+    let sign = x.xor(y).and(9223372036854775808)
+    let e = $toSigned($d64Exponent(x)).wrappingSub($toSigned($d64Exponent(y)))
+    if cy == 0: DivideByZero.divideByZero()
+    else: if cx == 0: 3584865303386914816
+    else:
+        let up = 19.wrappingSub($d64Digits(cx))
+        let wide = cx.wrappingMul($d64Ten(up))
+        $d64Long(sign, wide / cy, wide % cy, cy, 19.wrappingSub($d64Digits(cy)), e.wrappingSub($toSigned(up)), 8)
+
+rec fn $d64Long(sign: u64, q: u64, r: u64, cy: u64, step: u64, e: i64, left: u64) -> u64 =
+    let n = $d64Digits(q)
+    if left == 0 || r == 0 || n >= 17: $d64Near(sign, q, e, r != 0)
+    else:
+        let room = 19.wrappingSub(n)
+        let s = if step < room: step else: room
+        let p = $d64Ten(s)
+        let w = r.wrappingMul(p)
+        let d = if cy == 0: 0 else: w / cy
+        $d64Long(sign, q.wrappingMul(p).wrappingAdd(d), w.wrappingSub(d.wrappingMul(cy)), cy, step, e.wrappingSub($toSigned(s)), left - 1)
+
+// `x % y`, the sign of `x`: `x` less `y` times the quotient cut to an integer, exact (Rule S4.20.c).
+fn $d64Remainder(x: u64, y: u64) -> u64 with DivideByZero =
+    let cx = $d64Coefficient(x)
+    let cy = $d64Coefficient(y)
+    let ex = $d64Exponent(x)
+    let ey = $d64Exponent(y)
+    let sign = x.and(9223372036854775808)
+    if cy == 0: DivideByZero.divideByZero()
+    else: if cx == 0 || $d64Above(x, y) < 0: x
+    else: if ex < ey:
+        let m = cy.wrappingMul($d64Ten(ey.wrappingSub(ex)))
+        $d64Near(sign, if m == 0: 0 else: cx % m, $toSigned(ex).wrappingSub(398), false)
+    else: $d64Near(sign, $d64Mod(cx % cy, cy, ex.wrappingSub(ey), 19.wrappingSub($d64Digits(cy)), 800), $toSigned(ey).wrappingSub(398), false)
+
+// `r` times ten to `d`, modulo `m`, `step` digits at a time.
+rec fn $d64Mod(r: u64, m: u64, d: u64, step: u64, left: u64) -> u64 =
+    if left == 0 || d == 0: r
+    else:
+        let s = if d < step: d else: step
+        let w = r.wrappingMul($d64Ten(s))
+        $d64Mod(if m == 0: 0 else: w % m, m, d.wrappingSub(s), step, left - 1)
+
+// The sign of `|x| - |y|`, `x` and `y` not zero: by the place of the first digit, then by the digits.
+fn $d64Above(x: u64, y: u64) -> i64 =
+    let cx = $d64Coefficient(x)
+    let cy = $d64Coefficient(y)
+    let ex = $d64Exponent(x)
+    let ey = $d64Exponent(y)
+    let nx = $d64Digits(cx)
+    let ny = $d64Digits(cy)
+    let (ax, ay) = (ex.wrappingAdd(nx), ey.wrappingAdd(ny))
+    if ex == ey: $d64Sign(cx, cy)
+    else: if ax != ay: $d64Sign(ax, ay)
+    else: if nx < ny: $d64Sign(cx.wrappingMul($d64Ten(ny.wrappingSub(nx))), cy)
+    else: $d64Sign(cx, cy.wrappingMul($d64Ten(nx.wrappingSub(ny))))
+fn $d64Sign(a: u64, b: u64) -> i64 = if a < b: -1 else: if a == b: 0 else: 1
+
+// The order of two decimal64s: the sign, then the magnitude (a zero has none).
+fn $d64Compare(x: u64, y: u64) -> i64 =
+    if x == y: 0
+    else: if x.xor(y) >= 9223372036854775808: if x >= 9223372036854775808: -1 else: 1
+    else: if $d64Coefficient(x) == 0: -1
+    else: if $d64Coefficient(y) == 0: 1
+    else: if x >= 9223372036854775808: $d64Above(y, x)
+    else: $d64Above(x, y)
+
+// `parse`: the first nineteen significant digits, and whether any after them is not 0.
+fn $d64Read(negative: bool, n: u64, digit: (u64) -> u8, places: u64, m: u64, down: bool) -> Parsed of u64 =
+    let last = $upTo(n, digit)
+    let zeros = $zeros(last, last, digit)
+    let count = last.wrappingSub(zeros)
+    let take = if count > 19: 19 else: count
+    let c = $joined((i: u64) -> digit(i).toU64(), zeros.wrappingAdd(take), take, 0)
+    let far = $toSigned(if m > 100000: 100000 else: m)
+    let base = $toSigned(n.wrappingSub(zeros).wrappingSub(take)).wrappingSub($toSigned(places))
+    let b = $d64Near(if negative: 9223372036854775808 else: 0, c, if down: base.wrappingSub(far) else: base.wrappingAdd(far), count > 19)
+    if $d64Infinite(b): Parsed.Err(ParseError.OutOfRange) else: Parsed.Ok(b)
+
+// The text of `c` times ten to `e`, the zeros at the end of `c` taken off (spec/stdlib.md Rule S4.15.c).
+rec fn $d64Shown(negative: bool, c: u64, e: i64, left: u64) -> String =
+    if left == 0 || c % 10 != 0: $shownDecimal(negative, $digits(c), e)
+    else: $d64Shown(negative, c / 10, e.wrappingAdd(1), left - 1)
+
+// The magnitude of the integer that a decimal64 is, where it is one not above `limit`.
+fn $d64Whole(b: u64, limit: u64) -> Maybe of u64 =
+    let c = $d64Coefficient(b)
+    let e = $d64Exponent(b)
+    if c == 0: Maybe.Just(0)
+    else: if e < 398: Maybe.Nothing
+    else:
+        let p = $d64Ten(e - 398)
+        if p == 0: Maybe.Nothing else: if c > limit / p: Maybe.Nothing else: Maybe.Just(c.wrappingMul(p))
+
+// The float nearest to a decimal64, whose significand has `bits` bits (Rule S4.20.e): where the coefficient and the
+// power of ten are exact doubles, one operation rounds as it should.
+fn $d64Float(b: u64, bits: u64, least: i64) -> f64 with Rounding =
+    let c = $d64Coefficient(b)
+    let e = $d64Exponent(b)
+    let x = if bits == 53 && c < 9007199254740992 && 379 <= e && e <= 417:
+        if e < 398: c.toF64() / $d64Ten(398 - e).toF64() else: c.toF64() * $d64Ten(e - 398).toF64()
+    else:
+        let ds = $digits(c)
+        let q = $toSigned(e).wrappingSub(398)
+        $nearest(false, ds.size(), (i) -> $byte(ds, i), 0, $magnitude(q), q < 0, bits, least)
+    if b >= 9223372036854775808: -x else: x
 
 cap Clone:
     fn clone -> Self
@@ -1322,16 +1649,17 @@ Maybe satisfies Folding:
         Maybe.Nothing => init
 Json satisfies Show
 Json satisfies Eq
-BigDecimal satisfies Decimal:
+BigDecimal satisfies ExactDecimal:
     Self.fn parse(text: String) = $parsed($parsedDecimal(text), (d) -> Maybe.Just(d))
-    Self.fn fromI64(n: i64) = BigDecimal.SimpleInt(n)
+    Self.fn fromI64(n: i64) -> BigDecimal = BigDecimal.SimpleInt(n)
     Self.fn fromU64(n: u64) = if n <= 9223372036854775807: BigDecimal.SimpleInt(n.toI64()) else: $decimalOf(n, 0)
     Self.fn fromF64(x: f64) = $parsedDecimal(x.show()).fold((d) -> Optional.some(d), (_) -> Optional.none)
     fn toI64 = match self:
         BigDecimal.SimpleInt(n) => Optional.some(n)
         _ => Optional.none
     fn toU64 = $unsigned(self.show()).fold((n) -> Optional.some(n), (_) -> Optional.none)
-    fn toF64 = f64.parse(self.show()).fold((x) -> Optional.some(x), (_) -> Optional.none)
+    fn toF64 = $bigFloat(self, 53, -1074)
+    fn toF32 = $bigFloat(self, 24, -149).toF32()
     fn isInteger = $exponent(self) >= 0
 BigDecimal satisfies Show:
     fn show = match self:
@@ -1342,6 +1670,65 @@ BigDecimal satisfies Ord:
     fn compare(other: BigDecimal) =
         let (a, b) = ($sign(self), $sign(other))
         if a != b || a == 0: a.compare(b) else: if a < 0: $order(other, self) else: $order(self, other)
+// Decimal64 (spec/stdlib.md §4.20): the arithmetic of IEEE 754 rounded to the nearest, of two as near the even, with
+// `Overflow` in place of an infinity and `DivideByZero` in place of a division by zero. A decimal has no modulus, so
+// its `wrapping…` members are its `saturating…` ones (Rule S4.20.c).
+Decimal64 satisfies Eq
+Decimal64 satisfies Substitutive
+Decimal64 satisfies Ord:
+    fn compare(other: Decimal64) =
+        let s = $d64Compare(self.bits, other.bits)
+        if s < 0: Order.Less else: if s == 0: Order.Equal else: Order.Greater
+    assume prop irreflexive
+    assume prop StrictPartialOrd.transitive
+    assume prop nonStrict
+    assume prop congruent
+    assume prop congruentRight
+    assume prop total
+    assume prop consistent
+Decimal64 satisfies Show:
+    fn show =
+        let b = self.bits
+        let c = $d64Coefficient(b)
+        let e = $d64Exponent(b)
+        if e == 398: $natural(c, b >= 9223372036854775808)
+        else: $d64Shown(b >= 9223372036854775808, c, $toSigned(e).wrappingSub(398), 16)
+Decimal64 satisfies Decimal:
+    Self.fn parse(text: String) = $parsed($number(text, true, $d64Read), (b) -> Maybe.Just($marked($d64(b))))
+    Self.fn fromU64(n: u64) = $marked($d64($d64Near(0, n, 0, false)))
+    Self.fn fromF64(x: f64) = Decimal64.parse(x.show()).fold((d) -> Optional.some(d), (_) -> Optional.none)
+    fn toF64 = $d64Float(self.bits, 53, -1074)
+    fn toF32 = $d64Float(self.bits, 24, -149).toF32()
+    fn toI64 =
+        let b = self.bits
+        if b >= 9223372036854775808: $d64Whole(b, 9223372036854775808).fold((m) -> Optional.some($toSigned(0.wrappingSub(m))), () -> Optional.none)
+        else: $d64Whole(b, 9223372036854775807).fold((m) -> Optional.some($toSigned(m)), () -> Optional.none)
+    fn toU64 =
+        let b = self.bits
+        if b >= 9223372036854775808: Optional.none else: $d64Whole(b, 18446744073709551615).fold((m) -> Optional.some(m), () -> Optional.none)
+    fn isInteger = $d64Coefficient(self.bits) == 0 || $d64Exponent(self.bits) >= 398
+Decimal64 satisfies Limits:
+    Self.fn min = $d64(17869024322337701887)
+    Self.fn max = $d64(8645652285482926079)
+Decimal64 satisfies Numeric:
+    Self.fn fromI64(n: i64) -> Decimal64 = $marked($d64($d64Near(if n < 0: 9223372036854775808 else: 0, $magnitude(n), 0, false)))
+    fn add(other: Decimal64) = $marked($d64Value($d64Sum(self.bits, other.bits)))
+    fn sub(other: Decimal64) = $marked($d64Value($d64Sum(self.bits, $d64Negated(other.bits))))
+    fn mul(other: Decimal64) = $marked($d64Value($d64Product(self.bits, other.bits)))
+    fn div(other: Decimal64) = $marked($d64Value($d64Quotient(self.bits, other.bits)))
+    fn rem(other: Decimal64) = $d64($d64Remainder(self.bits, other.bits))
+    fn negate = $d64($d64Negated(self.bits))
+    fn wrappingAdd(other: Decimal64) = $d64Saturated($d64Sum(self.bits, other.bits))
+    fn wrappingSub(other: Decimal64) = $d64Saturated($d64Sum(self.bits, $d64Negated(other.bits)))
+    fn wrappingMul(other: Decimal64) = $d64Saturated($d64Product(self.bits, other.bits))
+    fn wrappingNegate = $d64($d64Negated(self.bits))
+    fn wrappingDiv(other: Decimal64) = $d64Saturated($d64Quotient(self.bits, other.bits))
+    fn wrappingRem(other: Decimal64) = $d64($d64Remainder(self.bits, other.bits))
+    fn saturatingAdd(other: Decimal64) = $d64Saturated($d64Sum(self.bits, other.bits))
+    fn saturatingSub(other: Decimal64) = $d64Saturated($d64Sum(self.bits, $d64Negated(other.bits)))
+    fn saturatingMul(other: Decimal64) = $d64Saturated($d64Product(self.bits, other.bits))
+    fn saturatingNegate = $d64($d64Negated(self.bits))
+    fn saturatingDiv(other: Decimal64) = $d64Saturated($d64Quotient(self.bits, other.bits))
 String satisfies Clone
 List satisfies Clone
 Maybe satisfies Clone
@@ -1625,9 +2012,9 @@ f32 satisfies Parseable:
 f64 satisfies Parseable:
     Self.fn parse(text: String) = $parsed($real(text, 53, -1074), (x) -> if $finite(x): Maybe.Just(x) else: Maybe.Nothing)
 f32 satisfies Float:
-    fn ordered = if self.isNaN() || self.ieeeEq(0.0) && (1.0 / self).ieeeLt(0.0): Optional.none else: Optional.some(Ordered.Ordered(self))
+    fn ordered = if self.isNaN() || self.ieeeEq(0.0) && (1.0 is f32).wrappingDiv(self).ieeeLt(0.0): Optional.none else: Optional.some(Ordered.Ordered(self))
 f64 satisfies Float:
-    fn ordered = if self.isNaN() || self.ieeeEq(0.0) && (1.0 / self).ieeeLt(0.0): Optional.none else: Optional.some(Ordered.Ordered(self))
+    fn ordered = if self.isNaN() || self.ieeeEq(0.0) && (1.0 is f64).wrappingDiv(self).ieeeLt(0.0): Optional.none else: Optional.some(Ordered.Ordered(self))
 Ordered satisfies Eq:
     fn eq(other: Ordered of F) = self.value.ieeeEq(other.value)
 Ordered satisfies PartialOrd:

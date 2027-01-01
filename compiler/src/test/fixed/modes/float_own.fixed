@@ -24,13 +24,13 @@ Fx satisfies Float:
     fn truncateToU64 -> u64 with Overflow = self.v.truncateToU64()
     fn truncateToU8 -> u8 with Overflow = self.v.truncateToU8()
 
-fn root(x: F is Float) -> F = x.sqrt()
+fn root(x: F is Float) -> F with Rounding = x.sqrt()
 
 fn piOf(_x: F is Float) -> F = F.pi
 
 fn slot(x: F is Float) -> u64 with Overflow = x.floor().truncateToU64()
 
-fn main() -> () with Console + Overflow =
+fn main() -> () with Console + Arithmetic =
     let a = Fx.Fx(-2.25)
     Console.printLine(a.abs().v.show())
     Console.printLine(a.abs().sqrt().v.show())

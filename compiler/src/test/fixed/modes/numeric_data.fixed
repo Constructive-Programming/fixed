@@ -32,9 +32,9 @@ M satisfies Show:
 
 fn named(a: T is Numeric, b: T) -> T with Overflow + Arithmetic = a + b * 2 - (a / b) % 5 + -a
 
-fn anon(a: is Numeric + Show) -> String with Overflow = (a * a + 1).show()
+fn anon(a: is Numeric + Show) -> String with Arithmetic = (a * a + 1).show()
 
-fn through(a: T is Numeric + Show, b: T) -> String =
+fn through(a: T is Numeric + Show, b: T) -> String with Rounding =
     a.checkedSub(b).fold((v) -> v.show(), () -> "none")
 
 fn main() -> () with Console + Overflow + Arithmetic =

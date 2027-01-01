@@ -23,11 +23,11 @@ fn signs() -> is Grid of i8 with Overflow = Grid.tabulate(2, 2, (x, y) -> if x =
 
 fn short(i: u64) -> i16 = if i == 0: -300 else: 7
 
-fn halves() -> is Grid of f32 with Overflow = Grid.tabulate(3, 2, (x, y) -> x.toF32() + y.toF32() / 2.0)
+fn halves() -> is Grid of f32 with Arithmetic = Grid.tabulate(3, 2, (x, y) -> x.toF32() + y.toF32() / 2.0)
 
 fn seen(body: () -> u64 with OutOfBounds) -> String = boundsOrNone(body).fold((v) -> v.show(), () -> "outside")
 
-fn main() -> () with Console + Overflow + OutOfBounds =
+fn main() -> () with Console + Arithmetic + OutOfBounds =
     let g = table(4, 3)
     Console.printLine(join([g.width.show(), g.height.show(), g.at(3, 2).show(), g.at(0, 1).show()], " "))
     let marked = g.set(1, 2, 99)

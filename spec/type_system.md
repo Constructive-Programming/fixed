@@ -2,11 +2,15 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.76
+**Status:** Draft v0.5.78
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.37.
 **Last revised:** 2027-01-01
 
-**Changes from v0.5.75.** Rule 5.8: a value known by a bound gives another bound the arguments that its own writes, through an alias and through `extends`. Before, as built, only a bound that names the same capability was compared, so `first(cells)` with `first(a: C is DenseIndexed of (A, u64)) -> A` and `cells: is RandomAccess of (Cell, u64)` typed as a `u64` where one was expected. A capability without an `of` clause has the `Part` of the one that extends it there; before, `total(Optional.some(9))` with `total(c: C is Folding of u64)` was `B005`.
+**Changes from v0.5.77.** Rule 5.8: a value known by a bound gives another bound the arguments that its own writes, through an alias and through `extends`. Before, as built, only a bound that names the same capability was compared, so `first(cells)` with `first(a: C is DenseIndexed of (A, u64)) -> A` and `cells: is RandomAccess of (Cell, u64)` typed as a `u64` where one was expected. A capability without an `of` clause has the `Part` of the one that extends it there; before, `total(Optional.some(9))` with `total(c: C is Folding of u64)` was `B005`.
+
+**Changes from v0.5.76.** Rule 6.5.5.a holds for every capability, a program's own included, and is read from the rows (owner's decision of 2026-12-31, on the effect `Rounding`, `spec/effects.md` Rule E3.6.k): candidates give different results where one of them rounds in a member that gives a `Self`. Before, the prelude's `Decimal` and `ExactDecimal` were named by the rule. So two candidates of `is Numeric`, one of them `Decimal64`, are `E064` too; before, a score decided. Rule 5.13, item 2: `Rounding` in a constant.
+
+**Changes from v0.5.75.** New Rule 6.5.5.a (user's request of 2026-12-30, after the manifesto: "If a capability has more than one candidate, with distinct results or effects, the program must disambiguate"): a choice point whose candidates give different results, `BigDecimal` and `Decimal64` at a bound of `Decimal` (`spec/stdlib.md` Rule S4.15.f), is not decided by score; the program chooses, by the type of the values it builds, by a pin in the lock file or by the narrower bound `ExactDecimal`, else `E064`. Rule 4.1.a: a value of a data type that the program gives a field-local choice point restricts it to that type, as a body restricts a function's result (Rule 5.1.2); two such types leave no viable candidate. §8.5, case 3, says so.
 
 **Changes from v0.5.74.** Rule 7.4.h, case 1 (owner's decision of 2026-12-31): an integer that falls at each call, or rises at each, ends the calls, wherever it starts and whatever bounds it, since it has finitely many values and an operation that leaves them aborts. So `fn spin(n: u64) -> ! with Overflow = spin(n + 1)` needs no `Diverge`, as `spin(n - 1)` did not, nor does a counter whose test may miss its end (`if i == n`), or whose bound an effect gives. That makes the measures simpler: a side of a comparison that no parameter gives counts as 0, a next value needs no test of its own, and 0 is no limit. Rule 7.4.i: so it is for an `unfold`.
 
@@ -258,7 +262,7 @@ data Color2 of N is Numeric:                   // N: chosen by each user of Colo
     RGB2(red: N, green: N, blue: N)
 ```
 
-A user who wants to choose writes the variable in `of`. Rules 5.9, 7.4.c and 7.4.d speak of `of` parameters, and a field-local variable is not one. It is never phantom, because it occurs in a field. It is never the target of an auto-derived `Functor`. An accessor of its field returns a value of the choice point's type.
+A user who wants to choose writes the variable in `of`. A program may also choose by what it builds: a value of a data type that a constructor call gives the field restricts the choice point to that type, as a body that constructs data restricts a function's result (Rule 5.1.2): `Json.Number(Decimal64.fromI64(30))` makes every Json number a `Decimal64`. Two such calls that give two data types leave no viable candidate (§6.5.3) *(as built, `E064`, Rule 6.5.5.a, where the bound is one of candidates that give different results; another bound is not decided by the slice, `B005`)*. Rules 5.9, 7.4.c and 7.4.d speak of `of` parameters, and a field-local variable is not one. It is never phantom, because it occurs in a field. It is never the target of an auto-derived `Functor`. An accessor of its field returns a value of the choice point's type.
 
 Reason: a per-value variable would need a witness in every cell. A per-use variable is an `of` parameter, which the user can already write.
 
@@ -389,7 +393,7 @@ Two forms:
 
 ```fixed
 fn count(c: is Folding) -> u64                          // anonymous: any Folding
-fn fibIter(n: N is Numeric) -> N with Overflow + Diverge  // named: input and output share type
+fn fibIter(n: N is Numeric) -> N with Arithmetic + Diverge  // named: input and output share type
 fn evenDoubled(numbers: C is Filtering of (N is Numeric) + Functor of N) -> C
 //              ^reused C    ^reused N as element type
 ```
@@ -731,7 +735,7 @@ fn covered(x: u64) -> bool = x < width
 **Rule 5.13.** A top-level `let name: T = e` (grammar `ConstDecl`) declares the constant `name`. It means the function `fn name() -> T = e`, called wherever `name` is written: the same types, bounds, choice points and proofs hold for both, and neither can be told from the other by what a program prints. From this follows:
 
 1. **The type is written** *(author's choice)*. No declaration at the top level has a type that another body decides, so a change inside `e` cannot change what a reader of `name` is checked against, and an importer reads `T` from the interface. `T` may be an anonymous bound: the constant is then a choice point, as a function's result is (Rule 5.1.2), and `e` fixes it: `let limit: is Show = 120` is an integer that the program may only show. The part of a type may be such a bound too, `is Folding of (is Show)`. A type variable with a name is another thing, the caller's (Rule 5.1.2, second case): `let ts: is Folding of (T is Show) = [1, 2]` is `T010`, since `T` is not known to be the type of `1`.
-2. **It has no effect.** The effect row is empty: a use of `name` performs nothing. `e` itself may perform four effects, since the compiler runs it and sees whether one of them happens: `Diverge`, `Overflow`, `DivideByZero` and `OutOfBounds`. Any other effect in `e` is `E080` at the constant. A `handle` inside `e` is no effect of `e`. Arithmetic on literals is checked here (`T025`, §5.7).
+2. **It has no effect.** The effect row is empty: a use of `name` performs nothing. `e` itself may perform four effects, since the compiler runs it and sees whether one of them happens: `Diverge`, `Overflow`, `DivideByZero` and `OutOfBounds`. `Rounding` in `e` counts as nothing: the constant is the value that `e` gives (`spec/effects.md` Rule E3.6.k). Any other effect in `e` is `E080` at the constant. A `handle` inside `e` is no effect of `e`. Arithmetic on literals is checked here (`T025`, §5.7).
 
    A constant whose `e` performs one of the four is **computed or it is an error**, `E114: `name` has no value`, with the reason: the arithmetic overflows, a division is by zero, an index is out of bounds, or the limit on steps is reached (`spec/compilation_model.md` Rule CM5.9). The error is given where the constant is declared, used or not, so an importer never meets it.
 
@@ -1128,7 +1132,7 @@ Refinement caps (Marker class, §6.4) are viable iff their `prop` obligations ve
 
 **Refined fields.** A candidate whose variant refines a constructor-requirement parameter (Rule 8.1.a) is viable only if every abstract constructor call of the choice point passes arguments of the refined field types. The package records those argument types in the summary of the choice point, so that the link step can check them without bodies.
 
-If zero candidates are viable, the choice point has no representation: `error[E060]: no representation satisfies <bound set>`, listing each cap and the candidates that came closest. At package compile this is a compile error. At link it is a link error (`spec/compilation_model.md` Rule CM8.4). **This is the only error selection can report.**
+If zero candidates are viable, the choice point has no representation: `error[E060]: no representation satisfies <bound set>`, listing each cap and the candidates that came closest. At package compile this is a compile error. At link it is a link error (`spec/compilation_model.md` Rule CM8.4). **This is the only error selection can report**, besides candidates that give different results and that the program does not choose between (`E064`, Rule 6.5.5.a).
 
 #### 6.5.4 Scoring (Rule 6.5.4)
 
@@ -1181,9 +1185,51 @@ These rules rank candidates of *different* data types. Two satisfactions of the 
 
 Rules 1 and 2 apply at link, where the lock file is. A choice point decided at package compile has no lock file, and rules 3–6 decide it. Such a choice is invisible to the program (Rule 5.1.1, item 3).
 
-The only error is zero viable candidates (§6.5.3).
+The only error is zero viable candidates (§6.5.3), and the one of Rule 6.5.5.a.
 
 Reason: a tie between correct candidates is a question of speed, not of meaning, so stopping the build for it gives the user work without protecting anything. The lock file makes the outcome reproducible and visible instead.
+
+**Rule 6.5.5.a (Candidates that give different results).** The rules above choose among candidates that give the same results, so only speed is at stake. The manifesto requires more where they do not: "If a capability has more than one candidate, with distinct results or effects, the program must disambiguate which candidate is selected" (user's request of 2026-12-30). The effect `Rounding` tells where they do not (owner's decision of 2026-12-31; `spec/effects.md` Rule E3.6.k). A candidate **rounds** in a capability where some member of it
+
+- gives a `Self`, or a type that contains one, by its signature in the capability;
+- is declared there `with Rounding`; and
+- performs `Rounding` in the body that the candidate has for it (`spec/effects.md` Rule E3.6.e.4 says what a body performs; one whose body is not at hand, in a package without it, is taken to perform what the member declares).
+
+So `Decimal64` rounds in `Decimal` and in `Numeric`, and `BigDecimal` in neither. Where a choice point has several viable candidates and one of them rounds in a capability of its bound set, inherited ones included, the candidates give different results: rules 2 to 6 do not apply, and the program chooses in one of three ways:
+
+1. it builds the values of the choice point from one candidate: a function's body that constructs a data type (Rule 5.1.2), or a constructor call that gives a value of a data type to a field-local choice point (Rule 4.1.a);
+2. a pin in the lock file (rule 1), at link;
+3. it writes a narrower bound, which only one of the candidates satisfies: `-> is ExactDecimal`, whose one prelude candidate is `BigDecimal` (`spec/stdlib.md` Rule S4.15.f).
+
+Otherwise the choice point is `error[E064]` (class 16, `spec/reports.md` Rule RP5.5), at the first use of the choice point in the program, naming the candidates and these three ways. So is one whose values the program builds from two of its candidates. A program that never meets the choice point (it builds no `Json.Number` and matches none) is not affected.
+
+```fixed
+fn total(j: Json) -> String = match j:
+    Json.Number(n) => n.show()              // E064 if nothing below builds a number
+    _ => "none"
+
+fn price() -> Json with Rounding = Json.Number(Decimal64.fromI64(1999))   // every Json number is a Decimal64
+```
+
+A capability of a program is no different:
+
+```fixed
+cap Mean:
+    Self.fn of2(a: f64, b: f64) -> Self with Rounding
+    fn text -> String
+
+data Exact:                        // keeps both numbers
+    Exact(a: f64, b: f64)
+
+data Near:                         // keeps (a + b) / 2.0, so its `of2` rounds
+    Near(m: f64)
+
+fn mean(a: f64, b: f64) -> is Mean with Rounding = Mean.of2(a, b)     // E064: Exact and Near
+```
+
+What a member that gives no `Self` returns is not asked: `show` and `toF64` read a value, and two candidates that hold the same value may be read alike or not without the choice being one of meaning *(author's choice)*. The rule sees rounding only. Candidates that differ in another way, such as two orders of a set, are told apart by the laws of their capability or not at all.
+
+*As built:* the backend slice reports `E064` before it lowers the program, for a constructor call or a pattern of a variant with such a field and for a top-level `fn` whose body leaves such a result to selection; the link step reports it at a choice point of the program with no viable pin. A package's interface says of each satisfaction whether it rounds (`spec/compilation_model.md` Rule CM7.1), so the link reads no body.
 
 #### 6.5.6 Commit
 
@@ -1599,7 +1645,7 @@ Self-recursion (a single data type referencing itself) is the trivial 1-element 
      - a call of a function whose body is known, the prelude's `filter` and `tail` among them: what its body gives. For a function that calls itself, that its result weighs no more than its first parameter, or another one, or all together, is supposed of its own calls, and shown of its body by induction on the calls.
 
      Of any other expression no weight is known. So a quicksort, a list of trees still to visit (`go(List.Cons(l, List.Cons(r, rest)))` for the tree `Node(l, r)`), and a recursion that makes one element of two are accepted.
-   - **A generic function is judged at the types it is called with** *(owner's decision of 2026-12-31)*. In `rec fn up(i: N is Integral + Ord, n: N) -> N with Overflow = if i < n: up(i + 1, n) else: i` the bound gives laws and no range, so it shows no end. Each instantiation is a function of the graph (above), and there `N` is a type whose values are known: at `u8`, `up` is what it would be with `u8` written out. An error names the type: `` where `N` is `i64` ``. A function that no code calls is judged with `u64` for each such parameter *(author's choice)*. A generic `pub fn`, which another package may call at any type, has only the lines and the weights, and is `T027` where it counts: a type of the package may satisfy `Integral` and have no last value.
+   - **A generic function is judged at the types it is called with** *(owner's decision of 2026-12-31)*. In `rec fn up(i: N is Integral + Ord, n: N) -> N with Overflow + Rounding = if i < n: up(i + 1, n) else: i` the bound gives laws and no range, so it shows no end. Each instantiation is a function of the graph (above), and there `N` is a type whose values are known: at `u8`, `up` is what it would be with `u8` written out. An error names the type: `` where `N` is `i64` ``. A function that no code calls is judged with `u64` for each such parameter *(author's choice)*. A generic `pub fn`, which another package may call at any type, has only the lines and the weights, and is `T027` where it counts: a type of the package may satisfy `Integral` and have no last value.
    - **Not shown**, so `T027`: `up(i + s, n, s)` where nothing says that `s` is not 0; `up(i.wrappingAdd(1), n)` where nothing says that `i + 1` fits (under `i < n` it does); two values that change places while one falls, `go(St.St(s.v, s.k - 1))`; a list that a step chooses to start again, `t.fold(t, (acc, x) -> if x > h: acc else: List.Nil)`; and one child taken out of a node that is put back behind it, which leaves the weight of the list as it was.
 
 2. **`Diverge`.** A function whose row has the effect `Diverge` may recurse without restriction: `fn spin(n: u64) -> ! with Diverge = spin(n)`. `Diverge` says that the function may not return. It has no operations and no handler removes it; it propagates to every caller, `main` included. A function with `Diverge` in its row is not total: its props are not proved by enumeration over it, it is never a fork site, and a cost bound on it is a bound per step, not on the call.
@@ -2115,7 +2161,7 @@ A call `Cap.ctor(args...)` resolves by the **expected type** at the call site: t
 
 1. **A concrete data type** `T` (`fn f() -> Maybe of u64 = Optional.some(42)`). The call resolves to the variant that the satisfaction of (`T`, `Cap`) maps to `ctor`. `T` is fixed as soon as its data type is known: at the field `cells: Array of A` of a generic constructor, the call builds an `Array` while `A` is still to be solved. Rule 8.4 picks the satisfaction. If no satisfaction of the pair is in scope, the call is a type error. Where the satisfaction is built in without a variant mapping (`Array satisfies Sequencing of A`), a static constructor requirement call (`Sequencing.cons`, `Sequencing.empty`) takes the expected type `T` as its result, selecting `T`'s own representation (the array's flat buffer, not a default sequence); at an expected bound that reaches the capability (`Bytes`, Rule 5.8.a) it takes that bound.
 2. **A type parameter** `R` of the enclosing function (`-> R is Optional of u64`). The call stays abstract. It resolves at the caller, through the capability table in `R`'s witness (Rule 5.1.2).
-3. **An anonymous bound** (`-> is Optional of u64`, a field `xs: is Optional of u64`), a bound on a parameter of the function the call is passed to, or no requirement at all (Rule 5.1.1, item 2). The call is a choice point (Rule 5.1.1, item 2), and representation selection decides it (§6.5). If the body also constructs a data type directly for the same result, that type is the choice (Rule 5.1.2). Several satisfying types are not an ambiguity here: they are the candidates. The only failure is zero viable candidates (§6.5.3).
+3. **An anonymous bound** (`-> is Optional of u64`, a field `xs: is Optional of u64`), a bound on a parameter of the function the call is passed to, or no requirement at all (Rule 5.1.1, item 2). The call is a choice point (Rule 5.1.1, item 2), and representation selection decides it (§6.5). If the body also constructs a data type directly for the same result, that type is the choice (Rule 5.1.2), and so is a data type that a constructor call gives a field-local choice point (Rule 4.1.a). Several satisfying types are not an ambiguity here: they are the candidates. The only failures are zero viable candidates (§6.5.3) and candidates that give different results, which the program does not choose between (Rule 6.5.5.a).
 
 The call's arguments are typed against the requirement's parameters. In case 1 they are also typed against the variant's fields, which may refine the parameters (Rule 8.1.a). In case 3 that check is part of viability (§6.5.3). In case 2 the caller's type fixes the variant.
 

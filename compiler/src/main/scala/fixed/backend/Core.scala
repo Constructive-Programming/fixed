@@ -281,14 +281,26 @@ object Core:
 
   def closures(f: Fn): List[String] = lets(f.body).collect { case (_, made: Rhs.Closure) => made.code }
 
+  /** `f` on `e` and on every expression in it, branches included, in order. */
+  private def each(e: Expr)(f: Expr => Unit): Unit =
+    f(e)
+    e match
+      case Expr.Let(_, rhs, body) =>
+        branches(rhs).foreach(each(_)(f))
+        each(body)(f)
+      case Expr.Dup(_, b)  => each(b)(f)
+      case Expr.Drop(_, b) => each(b)(f)
+      case Expr.Ret(_)     => ()
+
   /** Every `let` of `e` that has code, branches included, in order. */
   def lets(e: Expr): List[(Atom.Var, Rhs)] =
-    e match
-      case Expr.Let(_, _: Rhs.Needs, body) => lets(body)
-      case Expr.Let(x, rhs, body)          => (x, rhs) :: branches(rhs).flatMap(lets) ++ lets(body)
-      case Expr.Dup(_, b)                  => lets(b)
-      case Expr.Drop(_, b)                 => lets(b)
-      case Expr.Ret(_)                     => Nil
+    val out = List.newBuilder[(Atom.Var, Rhs)]
+    each(e) {
+      case Expr.Let(_, _: Rhs.Needs, _) => ()
+      case Expr.Let(x, rhs, _)          => out += x -> rhs
+      case _                            => ()
+    }
+    out.result()
 
   /** `e` with `f` applied to the right-hand side of every `let`, branches included. */
   def mapLets(e: Expr)(f: (Atom.Var, Rhs) => Rhs): Expr = rebuilt(e)((x, rhs, b) => Expr.Let(x, f(x, rhs), b))
@@ -393,11 +405,13 @@ object Core:
 
   /** Every operand of `e`, its branches' included. */
   def operands(e: Expr): List[Atom] =
-    e match
-      case Expr.Let(_, r, b) => atoms(r) ++ branches(r).flatMap(operands) ++ operands(b)
-      case Expr.Ret(a)       => List(a)
-      case Expr.Dup(_, b)    => operands(b)
-      case Expr.Drop(_, b)   => operands(b)
+    val out = List.newBuilder[Atom]
+    each(e) {
+      case Expr.Let(_, rhs, _) => out ++= atoms(rhs)
+      case Expr.Ret(a)         => out += a
+      case _                   => ()
+    }
+    out.result()
 
   /** The user functions `e` calls, closures' and tables' code included. */
   def callees(e: Expr): Set[String] = calls(e) ++ tableEntries(e)

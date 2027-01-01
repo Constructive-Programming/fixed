@@ -4,9 +4,9 @@
 // Rule E3.6.b): the arithmetic_aborts tests run that.
 use std.io.Console
 
-fn big(x: N is Numeric + Show) -> N with Overflow = N.fromI64(200).add(x)
+fn big(x: N is Numeric + Show) -> N with Arithmetic = N.fromI64(200).add(x)
 
-fn conv(x: N is Numeric + Show, n: i64) -> String with Overflow = N.fromI64(n).show().concat(" ").concat(x.show())
+fn conv(x: N is Numeric + Show, n: i64) -> String with Arithmetic = N.fromI64(n).show().concat(" ").concat(x.show())
 
 fn main() -> () with Console + Arithmetic =
     Console.printLine(3.add(4).show())

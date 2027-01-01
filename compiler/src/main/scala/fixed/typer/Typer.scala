@@ -395,7 +395,7 @@ object Typer:
       case cs  =>
         Choice.choose(s, cs, t.args, t.span) { c =>
           val (s1, member) = c()
-          applyArgs(s1, member, t.args, t.span)
+          Ranges.exactly(applyArgs(s1, member, t.args, t.span), t, Type.PrimType(p), c.origin)
         }._2
 
   /** `x.m(args)` with `candidates` for `m`: the one [[Choice.choose]] takes, recorded for later phases. */
@@ -814,7 +814,7 @@ object Typer:
         row,
         body,
         if main || s.symbols.isPublic(id) then EffectRow.empty else fx
-      )(using inBody).checkRow(RowCheck(row, fx, d.name, fn.span, unused = true, main, fn.isConstant))
+      )(using inBody).checkRow(RowCheck(row, fx, d.name, fn.span, true, main, fn.isConstant, Effects.groups(s, fn)))
     }
 
   /** Method `fn`'s body against `sig`, whose parameter types come from elsewhere (capability member `member`'s

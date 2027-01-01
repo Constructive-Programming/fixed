@@ -7,17 +7,17 @@ data Scale:
     Scale(by: f32)
 
 cap Reader:
-    fn read(a: is RandomAccess of (f32, u64) + Updating of (f32, u64)) -> f32 with OutOfBounds
+    fn read(a: is RandomAccess of (f32, u64) + Updating of (f32, u64)) -> f32 with OutOfBounds + Rounding
 
 Scale satisfies Reader:
     fn read(a: is RandomAccess of (f32, u64) + Updating of (f32, u64)) = a.at(2) * self.by
 
-fn doubled(a: is RandomAccess of (f32, u64) + Updating of (f32, u64)) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) =
+fn doubled(a: is RandomAccess of (f32, u64) + Updating of (f32, u64)) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) with Rounding =
     Updating.tabulate(a.size(), (i) -> a.at(i) * 2.0)
 
 fn alias(a: Image) -> f32 with OutOfBounds = a.at(2)
 
-fn named(a: C is RandomAccess of (f32, u64) + Updating of (f32, u64), b: C) -> f32 with OutOfBounds = a.at(2) + b.at(1)
+fn named(a: C is RandomAccess of (f32, u64) + Updating of (f32, u64), b: C) -> f32 with OutOfBounds + Rounding = a.at(2) + b.at(1)
 
 fn first(b: is RandomAccess of (u8, u64) + Updating of (u8, u64)) -> u8 with OutOfBounds = b.at(1)
 
@@ -27,7 +27,7 @@ fn bytes(xs: is Sequencing of u8 + RandomAccess of (u8, u64)) -> u64 = xs.size()
 
 fn held(o: is Optional of u64 + Folding of u64) -> u64 with Overflow = o.fold(0, (a, x) -> a + x)
 
-fn main() -> () with Console + OutOfBounds + Overflow =
+fn main() -> () with Console + OutOfBounds + Arithmetic =
     Console.printLine(doubled(Updating.tabulate(3, (i) -> i.toF32())).at(2).show())
     Console.printLine(doubled(doubled(Updating.tabulate(3, (i) -> i.toF32()))).at(2).show())
     Console.printLine(alias(Updating.tabulate(3, (i) -> i.toF32())).show())

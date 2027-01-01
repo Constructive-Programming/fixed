@@ -28,7 +28,7 @@ fn shown(r: Read of u8) -> String = match r:
     Read.Good(n) => n.show()
     Read.Bad(e) => e
 
-fn main() -> () with Console =
+fn main() -> () with Console + Rounding =
     let h = H.H(1)
     Console.printLine(u64.parse("12").fold((v) -> v, (_) -> 0).show())
     Console.printLine(i8.parse("-129").fold((v) -> v.show(), (e) -> e.show()))

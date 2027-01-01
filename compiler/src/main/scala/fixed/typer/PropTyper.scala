@@ -326,7 +326,8 @@ object PropTyper:
     */
   private def noEffects(s: TyperState, body: fixed.ast.Tree, row: List[(fixed.core.EffectBound, Span)]): TyperState =
     val (arithmetic, other) =
-      Effects.performed(s, row).partition((e, _) => arithmeticEffects.contains(s.symbols.preludeName(e.sym)))
+      Effects.performed(s, row).filterNot((e, _) => s.symbols.silent(e.sym))
+        .partition((e, _) => arithmeticEffects.contains(s.symbols.preludeName(e.sym)))
     val s1 = other.foldLeft(s) { case (si, (effect, span)) =>
       si.error(DiagCode.E100, span, s"effect ${Effects.show(si, effect)} performed in prop body")
     }

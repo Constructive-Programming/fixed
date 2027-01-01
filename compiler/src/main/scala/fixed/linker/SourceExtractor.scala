@@ -123,6 +123,8 @@ object SourceExtractor:
             declarationOrder = idx,
             isBuiltin = d.owner == SymbolId.Prelude,
             satisfiedBounds = satNames,
+            roundedBounds =
+              satisfied.filter(c => unit.typing.exists(Satisfaction.rounds(_, d.id, c))).map(symbols(_).name),
             footprintBytes = footprint,
             localityScore = locality,
             cardinality = cardStr,

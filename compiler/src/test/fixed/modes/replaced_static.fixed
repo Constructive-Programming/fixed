@@ -35,7 +35,7 @@ fn parsed(text: String) -> String = match u8.parse(text):
     Parsed.Ok(v) => v.show()
     Parsed.Err(e) => e.show()
 
-fn main() -> () with Console =
+fn main() -> () with Console + Rounding =
     Console.printLine(parsed("3"))
     Console.printLine(parsed("x"))
     Console.printLine(bool.yes().show())
@@ -50,7 +50,7 @@ fn builtIn(text: String) -> String = match i8.parse(text):
     Parsed.Err(e) => e.show()
 
 // Through a bound too, the program's `parse` is `u8`'s.
-fn viaBound(x: T is Parseable + Show, text: String) -> String = match T.parse(text):
+fn viaBound(x: T is Parseable + Show, text: String) -> String with Rounding = match T.parse(text):
     Parsed.Ok(v) => v.show()
     Parsed.Err(e) => e.show()
 

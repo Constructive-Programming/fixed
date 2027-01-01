@@ -392,10 +392,12 @@ class BoundSuite extends munit.FunSuite, TyperTestSupport:
 
   test("spec 5.1: a named type inside two anonymous bounds is shared"):
     val q = "cap Quantity of U:\n    Self.fn new(value: f64) -> Self\n    fn value -> f64\ncap Meters\ncap Seconds\n" +
-      "fn add(a: is Quantity of U, b: is Quantity of U) -> is Quantity of U = Quantity.new(a.value + b.value)\n"
-    val same = "fn g(m: is Quantity of Meters, n: is Quantity of Meters) -> is Quantity of Meters = add(m, n)\n"
+      "fn add(a: is Quantity of U, b: is Quantity of U) -> is Quantity of U with Rounding = Quantity.new(a.value + b.value)\n"
+    val same =
+      "fn g(m: is Quantity of Meters, n: is Quantity of Meters) -> is Quantity of Meters with Rounding = add(m, n)\n"
     assertEquals(typedUnit(q + same).diags, Nil)
-    val mixed = "fn g(m: is Quantity of Meters, s: is Quantity of Seconds) -> is Quantity of Meters = add(m, s)\n"
+    val mixed =
+      "fn g(m: is Quantity of Meters, s: is Quantity of Seconds) -> is Quantity of Meters with Rounding = add(m, s)\n"
     assertEquals(
       typedUnit(q + mixed).diags.map(d => (d.code, d.message)),
       List(
@@ -405,9 +407,9 @@ class BoundSuite extends munit.FunSuite, TyperTestSupport:
     )
 
   test("3.1.M2: values flowing into `is` bounds must satisfy them (T010)"):
-    val sum = "fn total(xs: is Folding of (N is Numeric)) -> N with Overflow = xs.fold(0, (a, x) -> a + x)\n"
-    assertEquals(typedUnit(sum + "fn ok(xs: List of u64) -> u64 with Overflow = total(xs)\n").diags, Nil)
-    assertEquals(codes(typedUnit(sum + "fn bad(s: String) -> u64 with Overflow = total(s)\n")), List(DiagCode.T010))
+    val sum = "fn total(xs: is Folding of (N is Numeric)) -> N with Arithmetic = xs.fold(0, (a, x) -> a + x)\n"
+    assertEquals(typedUnit(sum + "fn ok(xs: List of u64) -> u64 with Arithmetic = total(xs)\n").diags, Nil)
+    assertEquals(codes(typedUnit(sum + "fn bad(s: String) -> u64 with Arithmetic = total(s)\n")), List(DiagCode.T010))
     val show = "fn render(x: is Show) -> String = x.show()\ndata Fn1:\n    Fn1(f: u64 -> u64)\n"
     assertEquals(typedUnit(show + "fn ok(n: u64) -> String = render(n)\n").diags, Nil)
     assertEquals(codes(typedUnit(show + "fn bad(f: Fn1) -> String = render(f)\n")), List(DiagCode.T010))

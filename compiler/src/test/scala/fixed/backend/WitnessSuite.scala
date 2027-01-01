@@ -512,10 +512,10 @@ class WitnessSuite extends munit.FunSuite:
     val order = (cap: String) => Tables.members(symbols, symbols.scope(cap))
     assertEquals(
       order("Numeric"),
-      List("fromI64", "add", "sub", "mul", "div", "rem", "negate") ++
+      List("add", "sub", "mul", "div", "rem", "negate") ++
         List("Add", "Sub", "Mul", "Negate", "Div", "Rem").map("wrapping" + _) ++
         List("Add", "Sub", "Mul", "Negate", "Div").map("saturating" + _) ++
-        List("Add", "Sub", "Mul", "Negate", "Div", "Rem").map("checked" + _)
+        List("Add", "Sub", "Mul", "Negate", "Div", "Rem").map("checked" + _) ++ List("fromI64")
     )
     assertEquals(order("Ord"), List("compare", "le", "lt", "eq"))
     assertEquals(order("PartialOrd"), List("le", "lt", "eq"))
@@ -528,11 +528,11 @@ class WitnessSuite extends munit.FunSuite:
     assertEquals(order("Show"), List("show"))
     assertEquals(
       Lower(unit).table(PrimType("bool"), symbols.scope("Numeric")),
-      Left("`bool` does not define `Numeric.fromI64`")
+      Left("`bool` does not define `Numeric.add`")
     )
     assertEquals(
       Lower(unit).table(data("List", PrimType("u64")), symbols.scope("Numeric")),
-      Left("`List of u64` does not define `Numeric.fromI64`")
+      Left("`List of u64` does not define `Numeric.add`")
     )
     val a = TypeRef(symbols.typeParamsOf(symbols.scope("List")).head, Nil)
     assert(Lower(unit).table(data("List", a), symbols.scope("Folding")).left.exists(_.contains("no static table")))

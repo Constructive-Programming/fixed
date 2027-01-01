@@ -41,15 +41,15 @@ is unordered. A `handle` removes the effects its clauses handle:
 ```fixed
 use std.io.Console
 
-fn ratio(a: f64, b: f64) -> f64 with Fail of String =
+fn ratio(a: f64, b: f64) -> f64 with Fail of String + Rounding =
     if b.ieeeEq(0.0): Fail.fail("division by zero") else: a / b
 
 // The row is unordered: `Console + Fail of String` is `Fail of String + Console`.
-fn printRatio(a: f64, b: f64) -> () with Console + Fail of String =
+fn printRatio(a: f64, b: f64) -> () with Console + Fail of String + Rounding =
     Console.printLine(ratio(a, b).show())
 
 // A `handle` removes the effects its clauses handle; `Console` stays.
-fn main() -> () with Console =
+fn main() -> () with Console + Rounding =
     handle printRatio(3.0, 4.0):
         Fail.fail(e) => Console.printLine("error: ".concat(e))
         return(v) => v
@@ -64,12 +64,15 @@ It has `<` and `>`, the IEEE ones (false where either side is NaN), and no
 `<=` or `>=`, since `!(b < a)` is not `a <= b` at NaN;
 `b.ordered()` gives a value of the subset without NaN and `-0.0`, which has
 `==`, `<=` and `compare` (Rule S4.9.g). A float also has `b.sqrt()`,
-`b.abs()` and `f64.pi`, as IEEE 754 gives them, with no effect (Rule
+`b.abs()` and `f64.pi`, as IEEE 754 gives them (Rule
 S4.9.h), and `sin`, `cos`, `exp`, `log` and `floor`, as the C maths
-library gives them (Rule S4.9.i). A float becomes an integer by
+library gives them (Rule S4.9.i). Those with a result that may not be exact,
+`sqrt`, `sin`, `cos`, `exp` and `log`, perform `Rounding`, as `+`, `-`, `*`
+and `/` do. A float becomes an integer by
 `b.truncateToI64()`, `b.truncateToU64()` or `b.truncateToU8()`, which perform `Overflow` on
 NaN and out of range, and a number becomes a float by `n.toF64()` or
-`n.toF32()` (Rule S4.9.j). An integer becomes one of another type by
+`n.toF32()` (Rule S4.9.j), with `Rounding` where the float type does not have
+every value of `n`'s. An integer becomes one of another type by
 `n.toU8()`, `n.toI64()` and their kin: with no effect where the type has
 every value of `n`'s or the prover shows that `n` fits, as in
 `(n % 256).toU8()`, and with `Overflow` elsewhere (Rule S4.9.l). A float literal has them too: `let z = 2.0` then `z.sqrt()`
@@ -79,6 +82,55 @@ the prelude. `fail` returns `!`, so the clause gives the value of the
 whole `handle`. An effect that is not handled before `main` is a
 compile error. The runtime handles a few effects at `main` itself,
 such as `Console`. A pure helper has no `with` clause.
+
+## One name for several effects
+
+A type alias of effects is a group. A function that declares a group may
+perform any part of it, and callers see the effects it stands for. The prelude
+has one for numbers, `Arithmetic`, which is
+`Overflow + DivideByZero + Rounding`. A program writes wider ones:
+
+```fixed
+use std.io.Console
+
+type Kernel = Arithmetic + OutOfBounds
+
+fn relative(samples: is RandomAccess of (f64, u64), i: u64) -> f64 with Kernel =
+    samples.at(i) / samples.at(0)
+
+fn main() -> () with Console + Kernel =
+    let samples = Updating.tabulate(3, (i) -> i.toF64() + 2.0)
+    Console.printLine(relative(samples, 1).show())
+```
+
+It prints `1.5`. `relative` only rounds and reads, and the compiler does not ask
+for a narrower type: a group is one word for "this is numeric code". A group of which
+the function performs nothing is `W081`, as a single effect that is not
+performed is ([`effects.md`](../effects.md) Rule E4.5.f).
+
+## Say where a result is rounded
+
+`Rounding` marks a result that is the nearest value of its type and may not be
+the exact one ([`effects.md`](../effects.md) Rule E3.6.k). No handler
+runs for it, and it costs nothing at run time. `nearest` removes the mark
+where rounding is what you want, and `rounded` adds it to code of your own that
+rounds:
+
+```fixed
+use std.io.Console
+
+// The caller of `share` needs no mark: a percentage for a report is rounded by design.
+fn share(part: f64, whole: f64) -> f64 = nearest(() -> part / whole * 100.0)
+
+// Cents are exact; this function is not, and its type says so.
+fn half(cents: u64) -> u64 with Rounding = rounded(cents / 2)
+
+fn main() -> () with Console + Rounding =
+    Console.printLine(share(1.0, 8.0).show())
+    Console.printLine(half(101).show())
+```
+
+It prints `12.5` and `50`.
 
 ## Handlers that resume
 

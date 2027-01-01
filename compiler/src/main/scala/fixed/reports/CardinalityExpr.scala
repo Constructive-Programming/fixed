@@ -306,7 +306,7 @@ object SymbolicCardinality:
 
     private def evalAbortive(effect: EffectBound): CardResult =
       val ops = Cardinality.operationsOf(symbols, effect)
-      if ops.isEmpty then CardResult(CardExpr.One)
+      if ops.isEmpty then CardResult(if symbols.silent(effect.sym) then CardExpr.Zero else CardExpr.One)
       else
         val sigma = Cardinality.typeSubst(symbols, effect.sym, effect.args)
         combineAdd(ops.map(op => combineMul(Cardinality.operands(op.info.substituted(sigma)).map(eval))))

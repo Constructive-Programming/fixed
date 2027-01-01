@@ -119,6 +119,7 @@ object LinkModel:
       declarationOrder: Int,
       isBuiltin: Boolean = false,
       satisfiedBounds: Set[String] = Set.empty,
+      roundedBounds: Set[String] = Set.empty,
       refinementProps: List[(String, String)] = Nil,
       costClaims: List[CostClaim] = Nil,
       failedContracts: List[String] = Nil,

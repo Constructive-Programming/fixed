@@ -185,7 +185,7 @@ This is the tagless final encoding applied to an entire language: programs are w
 
 Every sample below was compiled and run with the compiler in this repository and the output shown is what it printed, unless it is marked **Specified, not built** or **Built in part**. Samples with no built implementation are grouped under [Specified, not built](#specified-not-built). Longer working programs are in `examples/`; examples `01`, `03`, `04` and `05` compile and run.
 
-The compiled samples use no integer arithmetic. An integer operation that is not proved to stay in range performs the effect `Overflow` (`spec/effects.md` §3.6), and a function that does such arithmetic declares it. Arithmetic on `f64` follows IEEE 754 and performs no effect.
+The compiled samples use no integer arithmetic. An integer operation that is not proved to stay in range performs the effect `Overflow` (`spec/effects.md` §3.6), and a function that does such arithmetic declares it. Arithmetic on `f64` follows IEEE 754 and performs `Rounding`, which says that the result is the nearest `f64` and may not be the exact one.
 
 ### Hello world
 
@@ -275,7 +275,7 @@ data Expr:
 
 // `fold` is derived from the shape of `Expr`: one function per variant,
 // and each recursive field arrives already evaluated.
-fn eval(e: Expr) -> f64 =
+fn eval(e: Expr) -> f64 with Rounding =
     e.fold(
         (v) -> v,
         (l, r) -> l + r,
@@ -283,7 +283,7 @@ fn eval(e: Expr) -> f64 =
         (x) -> -x,
     )
 
-fn main() -> () with Console =
+fn main() -> () with Console + Rounding =
     Console.printLine(Color.Rgb(255, 128, 0).show())
     let e = Expr.Add(Expr.Lit(1.5), Expr.Mul(Expr.Lit(2.0), Expr.Neg(Expr.Lit(3.0))))
     Console.printLine(eval(e).show())
@@ -296,36 +296,36 @@ It prints `Rgb(255, 128, 0)` and `-4.5`. Neither type declares `fold` or `show`:
 ```fixed
 use std.io.Console
 
-fn ratio(a: f64, b: f64) -> f64 with Fail of String =
+fn ratio(a: f64, b: f64) -> f64 with Fail of String + Rounding =
     if b == 0.0: Fail.fail("division by zero") else: a / b
 
-// The handler removes `Fail` from the row: `report` performs no effect.
-fn report(a: f64, b: f64) -> String =
+// The handler removes `Fail` from the row; the mark `Rounding` stays.
+fn report(a: f64, b: f64) -> String with Rounding =
     handle ratio(a, b):
         Fail.fail(e) => "error: ".concat(e)
         return(v) => "ratio: ".concat(v.show())
 
-fn main() -> () with Console =
+fn main() -> () with Console + Rounding =
     Console.printLine(report(3.0, 4.0))
     Console.printLine(report(1.0, 0.0))
 ```
 
 It prints `ratio: 0.75` and `error: division by zero`. `Fail` is declared in the prelude, and its operation `fail` returns `!`: it never returns, so the handler clause gives the value of the whole `handle`. An effect that is not handled before `main` is a compile error: a `main` that calls `ratio` without a handler is rejected with `error[E080]: effect Fail of String is not declared by main`. The runtime handles a few effects at `main` itself, such as `Console`. `Diverge`, the effect of a function that may not return, has no handler. Abortive operations like `fail` compile as direct calls and checked aborts; a resumable operation whose clause is a verified direct tail resume also lowers direct-style. General and multi-shot resumptions lower through yield-bubbling continuation frames in Perceus cells (with a local LIFO `fx_kframe` area for lane-local capturing handlers), direct scalar dispatch via `fx_yield_start_op` or `fx_yield_start`, and per-site monomorphic `fx.resume.<site>` dispatchers; the yield-point memory barriers, runtime primitives and 15 audited Lean 4 continuation theorems are built.
 
-**Integer overflow and division by zero.** **Built in part** (not built: `widen`, removal at a call beyond calls of a `fn` by name, and refinements outside the built sites of `spec/effects.md` §3.6) (`spec/effects.md` §3.6, Rules E3.6.b–E3.6.i):
+**Overflow, division by zero and rounding.** **Built in part** (not built: `widen`, removal at a call beyond calls of a `fn` by name, and refinements outside the built sites of `spec/effects.md` §3.6) (`spec/effects.md` §3.6, Rules E3.6.b–E3.6.k):
 
 ```fixed
-fn sum(numbers: is Folding of (N is Numeric)) -> N with Overflow =
+fn sum(numbers: is Folding of (N is Numeric)) -> N with Arithmetic =
     numbers.fold(0, (acc, x) -> acc + x)
 
-fn describeSum(numbers: is Folding of u8) -> String =
+fn describeSum(numbers: is Folding of u8) -> String with Rounding =
     arithmeticOrNone(() -> sum(numbers)).fold((n) -> n.show(), () -> "does not fit a u8")
 
 fn scale(a: u32, b: u32, c: u32) -> u32 with Arithmetic =
     widen(() -> a * b / c)
 ```
 
-Integer `+`, `-`, `*` and negation perform the effect `Overflow` when the result leaves the range of the type, and so do `MIN / -1`, `MIN % -1` and a conversion to a narrower type. `/` and `%` perform `DivideByZero` when the divisor is zero. `Arithmetic` names both. Nothing wraps silently. The effect is absent from an operation's type where the static prover or a refinement shows the result in range, or where every operand is a constant. Generic code over `N is Numeric` always declares `Overflow`, even when it is called at `f64`. The prelude handles the effect into an optional value (`arithmeticOrNone`) or a result (`arithmeticOrError`), and `widen` computes a block at the next wider integer type and narrows once at the end. Unhandled at `main`, the program stops with the position of the operation and exit status `101`. The `wrapping…` and `saturating…` members of `Numeric` (`a.wrappingAdd(b)`, Rule E3.6.i) perform no `Overflow`. The compiler builds the `wrapping…`, `saturating…` and `checked…` members and conversions between integer types, but not `widen` (planned `T026`; today `error[T001]: not found: widen`), removal at a call beyond calls of a `fn` by name, or refinements outside the built sites of `spec/effects.md` §3.6 ("Built today").
+Integer `+`, `-`, `*` and negation perform the effect `Overflow` when the result leaves the range of the type, and so do `MIN / -1`, `MIN % -1` and a conversion to a narrower type. `/` and `%` perform `DivideByZero` when the divisor is zero. `+`, `-`, `*` and `/` of `f32`, `f64` and `Decimal64` perform `Rounding`: the result is the nearest value of the type, which may not be the exact one. `Arithmetic` names all three, as a group: a function declared `with Arithmetic` may perform any of them (Rule E4.5.f). Nothing wraps or rounds silently. `Rounding` is a mark and costs nothing at run time; `rounded(x)` performs it and `nearest(() -> …)` removes it (Rule E3.6.k). The first two effects are absent from an operation's type where the static prover or a refinement shows the result in range, or where every operand is a constant. Generic code over `N is Numeric` always declares `Overflow` and `Rounding`, whatever type it is called at. The prelude handles `Overflow` and `DivideByZero` into an optional value (`arithmeticOrNone`) or a result (`arithmeticOrError`), and `widen` computes a block at the next wider integer type and narrows once at the end. Unhandled at `main`, the program stops with the position of the operation and exit status `101`. The `wrapping…` and `saturating…` members of `Numeric` (`a.wrappingAdd(b)`, Rule E3.6.i) perform no `Overflow`. The compiler builds the `wrapping…`, `saturating…` and `checked…` members and conversions between integer types, but not `widen` (planned `T026`; today `error[T001]: not found: widen`), removal at a call beyond calls of a `fn` by name, or refinements outside the built sites of `spec/effects.md` §3.6 ("Built today").
 
 ## Specified, not built
 

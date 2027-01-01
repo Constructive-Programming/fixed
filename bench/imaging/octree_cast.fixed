@@ -71,7 +71,7 @@ fn span(from: u64, to: u64) -> List of u64 =
 data Ellipsoid:
     Ellipsoid(v: f64, a: f64, b: f64, h: f64, x: f64, y: f64, z: f64, c: f64, s: f64)
 
-fn ellipsoid(v: f64, a: f64, b: f64, h: f64, x: f64, y: f64, z: f64, degrees: f64) -> Ellipsoid =
+fn ellipsoid(v: f64, a: f64, b: f64, h: f64, x: f64, y: f64, z: f64, degrees: f64) -> Ellipsoid with Rounding =
     let t = degrees * f64.pi / 180.0
     Ellipsoid.Ellipsoid(v, a, b, h, x, y, z, t.cos(), t.sin())
 
@@ -90,7 +90,7 @@ let sheppLogan: is Sequencing + Folding of Ellipsoid =
     ]
 
 // The value ellipsoid `e` adds at (px, py, pz).
-fn valueAt(e: Ellipsoid, px: f64, py: f64, pz: f64) -> f64 =
+fn valueAt(e: Ellipsoid, px: f64, py: f64, pz: f64) -> f64 with Rounding =
     let dx = px - e.x
     let dy = py - e.y
     let u = (dx * e.c + dy * e.s) / e.a
@@ -99,9 +99,9 @@ fn valueAt(e: Ellipsoid, px: f64, py: f64, pz: f64) -> f64 =
     if (u * u + v * v + w * w).ieeeLe(1.0): e.v else: 0.0
 
 // The centre of cell `i` of `n` across [-1, 1].
-fn centre(i: u64, n: u64) -> f64 = (i.toF64() + 0.5) * 2.0 / n.toF64() - 1.0
+fn centre(i: u64, n: u64) -> f64 with Rounding = (i.toF64() + 0.5) * 2.0 / n.toF64() - 1.0
 
-fn phantom(n: u64) -> Volume is sized(n, n, n) with Overflow =
+fn phantom(n: u64) -> Volume is sized(n, n, n) with Arithmetic =
     let es = sheppLogan
     volume(n, n, n, (x, y, z) ->
         let (px, py) = (centre(x, n), centre(y, n))
@@ -110,11 +110,11 @@ fn phantom(n: u64) -> Volume is sized(n, n, n) with Overflow =
     )
 
 // Between `a` and `b`, at `f` of the way; `a` itself where they are equal.
-fn between(a: f64, b: f64, f: f64) -> f64 = a + (b - a) * f
+fn between(a: f64, b: f64, f: f64) -> f64 with Rounding = a + (b - a) * f
 
 // The four neighbours of column `x + fx` and row `y + fy` in plane `z`, weighted.
 fn bilinear(v: Volume, x: u64 is beforeColumn(v), y: u64 is beforeRow(v), z: u64 is plane(v), fx: f64, fy: f64)
-    -> f64 =
+    -> f64 with Rounding =
     between(
         between(voxel(v, x, y, z), voxel(v, x + 1, y, z), fx),
         between(voxel(v, x, y + 1, z), voxel(v, x + 1, y + 1, z), fx),
@@ -124,13 +124,13 @@ fn bilinear(v: Volume, x: u64 is beforeColumn(v), y: u64 is beforeRow(v), z: u64
 data Vec:
     Vec(x: f64, y: f64, z: f64)
 
-fn plus(a: Vec, b: Vec) -> Vec = Vec.Vec(a.x + b.x, a.y + b.y, a.z + b.z)
+fn plus(a: Vec, b: Vec) -> Vec with Rounding = Vec.Vec(a.x + b.x, a.y + b.y, a.z + b.z)
 
-fn times(a: Vec, f: f64) -> Vec = Vec.Vec(a.x * f, a.y * f, a.z * f)
+fn times(a: Vec, f: f64) -> Vec with Rounding = Vec.Vec(a.x * f, a.y * f, a.z * f)
 
-fn cross(a: Vec, b: Vec) -> Vec = Vec.Vec(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+fn cross(a: Vec, b: Vec) -> Vec with Rounding = Vec.Vec(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
 
-fn unit(a: Vec) -> Vec = times(a, 1.0 / (a.x * a.x + a.y * a.y + a.z * a.z).sqrt())
+fn unit(a: Vec) -> Vec with Rounding = times(a, 1.0 / (a.x * a.x + a.y * a.y + a.z * a.z).sqrt())
 
 // A box, from its low corner up to its high one, which is outside.
 data Box:
@@ -141,7 +141,7 @@ fn inside(b: Box, p: Vec) -> bool =
         b.low.z.ieeeLe(p.z) && p.z.ieeeLt(b.high.z)
 
 // The volume at `p`, in voxels, between its eight neighbours; 0 past the edge.
-fn trilinear(img: Volume, p: Vec) -> f64 with Overflow =
+fn trilinear(img: Volume, p: Vec) -> f64 with Arithmetic =
     if (0.0).ieeeLe(p.x) && p.x.ieeeLt((img.width - 1).toF64()) &&
         (0.0).ieeeLe(p.y) && p.y.ieeeLt((img.height - 1).toF64()) &&
         (0.0).ieeeLe(p.z) && p.z.ieeeLt((img.depth - 1).toF64()):
@@ -242,7 +242,7 @@ data Colour:
 fn clear() -> Colour = Colour.Colour(0.0, 0.0, 0.0, 0.0)
 
 // A window of values: clear below `low`, and from there to `high` from red to white and up to the opacity `most`.
-fn window(low: f64, high: f64, most: f64) -> (f64 -> Colour) =
+fn window(low: f64, high: f64, most: f64) -> (f64 -> Colour with Rounding) =
     (v) ->
         if v.ieeeLt(low): clear()
         else:
@@ -254,7 +254,7 @@ fn window(low: f64, high: f64, most: f64) -> (f64 -> Colour) =
 fn full(c: Colour) -> bool = (0.99).ieeeLe(c.a)
 
 // What the ray has seen so far, in front of a sample of colour `c`.
-fn over(seen: Colour, c: Colour) -> Colour =
+fn over(seen: Colour, c: Colour) -> Colour with Rounding =
     if full(seen): seen
     else:
         let w = (1.0 - seen.a) * c.a
@@ -264,20 +264,20 @@ fn over(seen: Colour, c: Colour) -> Colour =
 data Ray:
     Ray(origin: Vec, step: Vec)
 
-fn sample(r: Ray, k: u64) -> Vec = plus(r.origin, times(r.step, k.toF64()))
+fn sample(r: Ray, k: u64) -> Vec with Rounding = plus(r.origin, times(r.step, k.toF64()))
 
 // The camera: its place, and what one unit to the right and up is on the plane through the middle of the volume.
 data Camera:
     Camera(eye: Vec, right: Vec, up: Vec)
 
-fn camera() -> Camera =
+fn camera() -> Camera with Rounding =
     let eye = Vec.Vec(2.4, -2.8, 1.7)
     let ahead = unit(times(eye, -1.0))
     let right = unit(cross(ahead, Vec.Vec(0.0, 0.0, 1.0)))
     Camera.Camera(eye, right, cross(right, ahead))
 
 // The ray of pixel (i, j) of m × m, with half a voxel from sample to sample.
-fn ray(c: Camera, i: u64, j: u64, m: u64, n: u64) -> Ray =
+fn ray(c: Camera, i: u64, j: u64, m: u64, n: u64) -> Ray with Rounding =
     let half = n.toF64() / 2.0
     let target = plus(times(c.right, 1.1 * centre(i, m)), times(c.up, -1.1 * centre(j, m)))
     let ahead = unit(plus(target, times(c.eye, -1.0)))
@@ -285,7 +285,7 @@ fn ray(c: Camera, i: u64, j: u64, m: u64, n: u64) -> Ray =
     Ray.Ray(origin, times(ahead, 0.5))
 
 // Where a ray comes to the plane at `at` of one axis, in samples; for a ray along the plane, `never`.
-fn meets(origin: f64, step: f64, at: f64, never: f64) -> f64 =
+fn meets(origin: f64, step: f64, at: f64, never: f64) -> f64 with Rounding =
     if step.ieeeEq(0.0): never else: (at - origin) / step
 
 fn smaller(a: N is Float, b: N) -> N = if b.ieeeLt(a): b else: a
@@ -293,7 +293,7 @@ fn smaller(a: N is Float, b: N) -> N = if b.ieeeLt(a): b else: a
 fn larger(a: N is Float, b: N) -> N = if a.ieeeLt(b): b else: a
 
 // Where the ray leaves a box, in samples.
-fn leaves(r: Ray, b: Box) -> f64 =
+fn leaves(r: Ray, b: Box) -> f64 with Rounding =
     let (o, s) = (r.origin, r.step)
     let far = (origin: f64, step: f64, low: f64, high: f64) ->
         meets(origin, step, if (0.0).ieeeLt(step): high else: low, 1000000000.0)
@@ -303,7 +303,7 @@ fn leaves(r: Ray, b: Box) -> f64 =
     )
 
 // Where it enters one, 0 at the least.
-fn enters(r: Ray, b: Box) -> f64 =
+fn enters(r: Ray, b: Box) -> f64 with Rounding =
     let (o, s) = (r.origin, r.step)
     let near = (origin: f64, step: f64, low: f64, high: f64) ->
         meets(origin, step, if (0.0).ieeeLt(step): low else: high, 0.0)
@@ -313,23 +313,23 @@ fn enters(r: Ray, b: Box) -> f64 =
     )
 
 // The places that lie between eight voxels.
-fn bounds(img: Volume) -> Box with Overflow =
+fn bounds(img: Volume) -> Box with Arithmetic =
     let last = (img.width - 1).toF64()
     Box.Box(Vec.Vec(0.0, 0.0, 0.0), Vec.Vec(last, last, last))
 
 // The first sample behind the box that sample `k` is in. The division may miss the last one inside by a rounding.
-fn behind(r: Ray, b: Box, k: u64) -> u64 with Overflow =
+fn behind(r: Ray, b: Box, k: u64) -> u64 with Arithmetic =
     let last = leaves(r, b).truncateToU64()
     if last <= k: k + 1
     else: if inside(b, sample(r, last)): last + 1
     else: last
 
 // Samples `from` to `to - 1`, each read from the volume, behind what the ray has `seen`.
-fn read(img: Volume, shade: f64 -> Colour, r: Ray, seen: Colour, from: u64, to: u64) -> Colour with Overflow =
+fn read(img: Volume, shade: f64 -> Colour, r: Ray, seen: Colour, from: u64, to: u64) -> Colour with Arithmetic =
     span(from, to).fold(seen, (c, k) -> over(c, shade(trilinear(img, sample(r, k)))))
 
 // The leaf of side `side` with the voxel (x, y, z), as far as a sample has eight neighbours.
-fn cell(all: Box, x: u64, y: u64, z: u64, side: u64) -> Box with DivideByZero =
+fn cell(all: Box, x: u64, y: u64, z: u64, side: u64) -> Box with Arithmetic =
     let low = Vec.Vec((x - x % side).toF64(), (y - y % side).toF64(), (z - z % side).toF64())
     let s = side.toF64()
     Box.Box(low, Vec.Vec(
@@ -375,7 +375,7 @@ fn cast(img: Volume, tree: Octree, shade: f64 -> Colour, r: Ray) -> Colour with 
         ).fold((seen) -> seen, (seen) -> seen)
 
 // The colour of a ray, sample after sample.
-fn plain(img: Volume, shade: f64 -> Colour, r: Ray) -> Colour with Overflow =
+fn plain(img: Volume, shade: f64 -> Colour, r: Ray) -> Colour with Arithmetic =
     let all = bounds(img)
     let (from, to) = (enters(r, all), leaves(r, all))
     if to.ieeeLt(from): clear()
@@ -393,7 +393,7 @@ fn image(n: u64, colour: Ray -> Colour with Arithmetic) -> Image with Arithmetic
     Grid.tabulate(m, m, (i, j) -> colour(ray(c, i, j, m, n)))
 
 // The sum of `f` over the pixels, row after row.
-fn total(a: Image, f: (u64, u64) -> f64 with OutOfBounds) -> f64 with OutOfBounds =
+fn total(a: Image, f: (u64, u64) -> f64 with OutOfBounds + Rounding) -> f64 with OutOfBounds + Rounding =
     span(0, a.height).fold(0.0, (rows, y) -> span(0, a.width).fold(rows, (s, x) -> s + f(x, y)))
 
 fn equal(a: Colour, b: Colour) -> bool = a.r.ieeeEq(b.r) && a.g.ieeeEq(b.g) && a.b.ieeeEq(b.b) && a.a.ieeeEq(b.a)

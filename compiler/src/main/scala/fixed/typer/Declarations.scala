@@ -289,17 +289,17 @@ object Declarations:
 
   /** Whether the compiler or the prelude's code provides capability `cap` for the primitive type or `String` named `t`
     * (`spec/stdlib.md` §4): `Show`, `Clone` and `StrictPartialOrd` for all of them, `Eq`, `PartialOrd`,
-    * `Ord` and `Substitutive` for all but `f32` and `f64` (§4.9), `Numeric` for the numeric types, `Parseable` for
-    * them too, `Concat` for `String`, `Boolean` for `bool`, `Limits` and `ToInteger` for the integer types,
+    * `Ord` and `Substitutive` for all but `f32` and `f64` (§4.9), `Numeric` and `FromInteger` for the numeric types,
+    * `Parseable` for them too, `Concat` for `String`, `Boolean` for `bool`, `Limits` and `ToInteger` for the integer types,
     * `Float` for `f32` and `f64`, `ToFloat` for the numeric types.
     */
   private def provided(t: String, cap: String): Boolean =
     cap match
-      case "Show" | "Clone" | "StrictPartialOrd"        => true
-      case "Eq" | "PartialOrd" | "Ord" | "Substitutive" => t != "f32" && t != "f64"
-      case "Numeric" | "Parseable" | "ToFloat"          => !Set("String", "Array", "bool", "char")(t)
-      case "Concat"                                     => t == "String"
-      case "Boolean"                                    => t == "bool"
+      case "Show" | "Clone" | "StrictPartialOrd"               => true
+      case "Eq" | "PartialOrd" | "Ord" | "Substitutive"        => t != "f32" && t != "f64"
+      case "Numeric" | "FromInteger" | "Parseable" | "ToFloat" => !Set("String", "Array", "bool", "char")(t)
+      case "Concat"                                            => t == "String"
+      case "Boolean"                                           => t == "bool"
       case "Limits" | "ToInteger" | "Bits" | "BitSize" | "BitComposition" | "BitRotation" =>
         fixed.prover.VarType.named(t).exists(_ != fixed.prover.VarType.Bool)
       case "SignedBits" => fixed.prover.VarType.named(t).exists(_.lo < 0)
@@ -325,7 +325,9 @@ object Declarations:
       val root = s.symbols(s.members.identity(m.id)).owner
       root != cap && own(root)
     val written = writtenEntries(s, d, cap).map(e => s.members.identity(e.member.id)).toSet
-    def defined(m: Denotation) = written(s.members.identity(m.id)) || s.symbols.hasDefault(m.id) ||
+
+    def defined(m: Denotation) = written(s.members.identity(m.id)) || s.bodies.of(s, self, m.id).isDefined ||
+      s.symbols.hasDefault(m.id) ||
       data.exists(Satisfaction.derives(s, _, m)) || fromCompare(m) || fromLt(m)
 
     /** `le` of `PartialOrd`, which a type that writes no `le` takes from its `lt` as `a == b || a < b` (`spec/stdlib.md`

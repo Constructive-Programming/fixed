@@ -40,4 +40,4 @@ fn direct(x: i64) -> String with Arithmetic =
 
 fn directU8(x: u8) -> String with Arithmetic = x.add(10).mul(2).sub(1).rem(50).div(3).show()
 
-fn directF64(x: f64) -> String = x.add(0.5).mul(2.0).sub(1.0).rem(4.0).div(2.0).negate.show()
+fn directF64(x: f64) -> String with Rounding = x.add(0.5).mul(2.0).sub(1.0).rem(4.0).div(2.0).negate.show()

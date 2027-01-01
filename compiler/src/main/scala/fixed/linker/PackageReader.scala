@@ -141,6 +141,7 @@ object PackageReader:
           dt <- reqField(o, "typeName").flatMap(_.asStr)
           cap <- reqField(o, "capName").flatMap(_.asStr)
           ts <- optStr(o, "tableSymbol").map(_.getOrElse(""))
+          rounds <- optBool(o, "rounds").map(_.contains(true))
           propStatuses <- decodeMap(o.get("propStatuses"))((_, jv) => jv.asStr)
         yield
           val (repr, ws, card, assumed) = dataTypes.getOrElse(dt, ("cell", "", "unknown", Nil))
@@ -153,6 +154,7 @@ object PackageReader:
             satisfactionPackage = pkgName,
             declarationOrder = idx,
             satisfiedBounds = Set(cap),
+            roundedBounds = Set(cap).filter(_ => rounds),
             failedContracts = failed,
             footprintBytes = fp,
             localityScore = loc,

@@ -52,7 +52,7 @@ M satisfies Integral:
     assume prop wrapAddZero
     assume prop wrapMulOne
 
-fn place(y: N is Integral, h: N, z: N) -> N with Overflow = if y < h: z * h + y else: y - h + 1
+fn place(y: N is Integral, h: N, z: N) -> N with Arithmetic = if y < h: z * h + y else: y - h + 1
 
 M satisfies ToInteger:
     fn toI8 -> i8 with Overflow = 1
@@ -64,15 +64,15 @@ M satisfies ToInteger:
     fn toU32 -> u32 with Overflow = 1
     fn toU64 -> u64 with Overflow = 4000000000000
 
-fn pick(i: N is Integral + ToInteger, a: Array of u64) -> u64 with OutOfBounds + Overflow =
+fn pick(i: N is Integral + ToInteger, a: Array of u64) -> u64 with OutOfBounds + Arithmetic =
     if 0 <= i && i < 3 && 3 <= a.size(): a.at(i.toU64()) else: 77
 
-fn read(i: N is Integral + ToInteger) -> u64 with Overflow =
+fn read(i: N is Integral + ToInteger) -> u64 with Arithmetic =
     handle pick(i, Updating.tabulate(3, (k) -> k.wrappingAdd(40))):
         OutOfBounds.outOfBounds() => 99
         return(x) => x
 
-fn main() -> () with Console + Overflow =
+fn main() -> () with Console + Arithmetic =
     Console.printLine(place((2 is u64), 5, 3).show())
     Console.printLine(place((9 is i8), 5, 3).show())
     Console.printLine(place(M.M(2), M.M(5), M.M(3)).v.show())

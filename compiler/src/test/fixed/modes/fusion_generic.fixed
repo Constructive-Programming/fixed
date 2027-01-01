@@ -16,7 +16,7 @@ fn upto(n: u64) -> List of u64 =
     )
 
 // A generic consumer and transformers.
-fn total(xs: List of N is Numeric, z: N) -> N with Overflow = xs.fold(z, (a, x) -> a * N.fromI64(3) + x)
+fn total(xs: List of N is Numeric, z: N) -> N with Arithmetic = xs.fold(z, (a, x) -> a * N.fromI64(3) + x)
 
 fn same(xs: List of A) -> List of A = xs.map((x) -> x)
 
@@ -49,37 +49,37 @@ fn until(xs: List of A, z: A, f: (A, A) -> A with Fail of String + Overflow) -> 
 // Not fused: the `map` function may overflow; the consumer reads its list twice.
 fn tripled(xs: List of u64) -> List of u64 with Overflow = xs.map((x) -> x * 3)
 
-fn both(xs: List of N is Numeric) -> N with Overflow = xs.fold(N.fromI64(0), (a, x) -> a + x) * xs.fold(N.fromI64(0), (a, _) -> a + N.fromI64(1))
+fn both(xs: List of N is Numeric) -> N with Arithmetic = xs.fold(N.fromI64(0), (a, x) -> a + x) * xs.fold(N.fromI64(0), (a, _) -> a + N.fromI64(1))
 
-fn generic(n: u64) -> u64 with Overflow = total(upto(n), 1)
+fn generic(n: u64) -> u64 with Arithmetic = total(upto(n), 1)
 
-fn transformed(n: u64) -> u64 with Overflow = total(same(upto(n)), 2)
+fn transformed(n: u64) -> u64 with Arithmetic = total(same(upto(n)), 2)
 
-fn passed(n: u64) -> u64 with Overflow = total(through(upto(n), (x) -> x % 10), 3)
+fn passed(n: u64) -> u64 with Arithmetic = total(through(upto(n), (x) -> x % 10), 3)
 
-fn chained(n: u64) -> u64 with Overflow = total(twice(upto(n)), 4)
+fn chained(n: u64) -> u64 with Arithmetic = total(twice(upto(n)), 4)
 
-fn mixed(n: u64) -> u64 with Overflow = total(through(same(twice(upto(n))), (x) -> x % 5), 5)
+fn mixed(n: u64) -> u64 with Arithmetic = total(through(same(twice(upto(n))), (x) -> x % 5), 5)
 
-fn built(n: u64) -> u64 with Overflow = total(later(n, 9), 8)
+fn built(n: u64) -> u64 with Arithmetic = total(later(n, 9), 8)
 
-fn generics(n: u64) -> u64 with Overflow = total(thrice(upto(n), (x) -> x % 100 + 3), 7)
+fn generics(n: u64) -> u64 with Arithmetic = total(thrice(upto(n), (x) -> x % 100 + 3), 7)
 
 fn stopped(n: u64) -> String with Overflow =
     handle until(twice(upto(n)), 0, (a, x) -> if x == 5: Fail.fail("stop at ".concat(a.show())) else: a * 2 + x):
         Fail.fail(m) => m
         return(v) => v.show()
 
-fn overflowed(n: u64, k: u64) -> String =
+fn overflowed(n: u64, k: u64) -> String with Rounding =
     handle total(twice(upto(n)), k):
         Overflow.overflow() => "overflow"
         return(v) => v.show()
 
-fn refused(n: u64) -> u64 with Overflow = total(tripled(upto(n)), 6)
+fn refused(n: u64) -> u64 with Arithmetic = total(tripled(upto(n)), 6)
 
-fn read(n: u64) -> u64 with Overflow = both(same(upto(n)))
+fn read(n: u64) -> u64 with Arithmetic = both(same(upto(n)))
 
-fn main() -> () with Console + Overflow =
+fn main() -> () with Console + Arithmetic =
     Console.printLine(generic(5).show())
     Console.printLine(transformed(5).show())
     Console.printLine(passed(12).show())

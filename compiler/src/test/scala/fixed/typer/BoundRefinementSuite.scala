@@ -19,10 +19,10 @@ class BoundRefinementSuite extends munit.FunSuite:
                           |fn square() -> cap of Image =
                           |    prop sides: Self.width == Self.height
                           |
-                          |fn dot(a: Line, b: is Line + sameSizeAs(a)) -> f64 =
+                          |fn dot(a: Line, b: is Line + sameSizeAs(a)) -> f64 with Rounding =
                           |    upto(a.size()).fold(0.0, (s, i) -> s + a.at(i) * b.at(i))
                           |
-                          |fn diagonal(img: is Image + square()) -> f64 = upto(img.width).fold(0.0, (s, i) -> s + img.at(i, i))
+                          |fn diagonal(img: is Image + square()) -> f64 with Rounding = upto(img.width).fold(0.0, (s, i) -> s + img.at(i, i))
                           |""".stripMargin
 
   /** `Odd`, a grid with fields named as the sides, of which only the first is one, where `tabulate` gives this value. */
@@ -54,20 +54,21 @@ class BoundRefinementSuite extends munit.FunSuite:
   test("the size of a value known by a bound is proved at a call"):
     val lines = "    let a = Updating.tabulate(n, (i) -> i.toF64())\n    let b = Updating.tabulate"
     accepted(
-      s"fn g(n: u64) -> f64 =\n$lines(n, (_i) -> 1.0)\n    dot(a, b)",
-      "fn g(a: Line, b: Line) -> f64 = if a.size() == b.size(): dot(a, b) else: 0.0",
-      "fn g(a: Array of f64, b: Array of f64) -> f64 = if a.size() == b.size(): dot(a, b) else: 0.0",
-      "fn g(a: Line, b: is Line + sameSizeAs(a)) -> f64 = dot(a, b) + dot(b, a)",
-      "fn g(a: Line) -> f64 = dot(a, a)"
+      s"fn g(n: u64) -> f64 with Rounding =\n$lines(n, (_i) -> 1.0)\n    dot(a, b)",
+      "fn g(a: Line, b: Line) -> f64 with Rounding = if a.size() == b.size(): dot(a, b) else: 0.0",
+      "fn g(a: Array of f64, b: Array of f64) -> f64 with Rounding = if a.size() == b.size(): dot(a, b) else: 0.0",
+      "fn g(a: Line, b: is Line + sameSizeAs(a)) -> f64 with Rounding = dot(a, b) + dot(b, a)",
+      "fn g(a: Line) -> f64 with Rounding = dot(a, a)"
     )
     refused(
-      s"fn g(n: u64) -> f64 =\n$lines(9, (_i) -> 1.0)\n    dot(a, b)" -> List(E107 -> "b"),
-      "fn g(a: Line, b: Line) -> f64 = dot(a, b)" -> List(E107 -> "b"),
-      "fn g(a: Line, b: Line) -> f64 = if a.size() <= b.size(): dot(a, b) else: 0.0" -> List(E107 -> "b")
+      s"fn g(n: u64) -> f64 with Rounding =\n$lines(9, (_i) -> 1.0)\n    dot(a, b)" -> List(E107 -> "b"),
+      "fn g(a: Line, b: Line) -> f64 with Rounding = dot(a, b)" -> List(E107 -> "b"),
+      "fn g(a: Line, b: Line) -> f64 with Rounding = if a.size() <= b.size(): dot(a, b) else: 0.0" -> List(E107 -> "b")
     )
 
   test("a refinement of a data value reads the sizes and the sides of its fields that are known by a bound"):
-    val types = """data Wave:
+    val types =
+      """data Wave:
                   |    Wave(re: Image, im: Image)
                   |
                   |fn squares(n: u64) -> cap of Wave =
@@ -78,7 +79,7 @@ class BoundRefinementSuite extends munit.FunSuite:
                   |
                   |fn even(n: u64) -> Wave is squares(n) with Overflow = Wave.Wave(ones(n, n), ones(n, n))
                   |
-                  |fn sum(n: u64, w: Wave is squares(n)) -> f64 =
+                  |fn sum(n: u64, w: Wave is squares(n)) -> f64 with Rounding =
                   |    upto(n).fold(0.0, (rows, y) -> upto(n).fold(rows, (s, x) -> s + w.re.at(x, y) * w.im.at(y, x)))
                   |
                   |data Two:
@@ -87,42 +88,42 @@ class BoundRefinementSuite extends munit.FunSuite:
                   |fn alike() -> cap of Two =
                   |    prop long: Self.a.size() == Self.b.size()
                   |
-                  |fn both(t: Two is alike()) -> f64 = dot(t.a, t.b)
+                  |fn both(t: Two is alike()) -> f64 with Rounding = dot(t.a, t.b)
                   |
-                  |fn made(a: Line, b: Line) -> f64 = if a.size() == b.size(): both(Two.Two(a, b)) else: 0.0
+                  |fn made(a: Line, b: Line) -> f64 with Rounding = if a.size() == b.size(): both(Two.Two(a, b)) else: 0.0
                   |""".stripMargin
     accepted(
       types,
-      s"$types\nfn g(n: u64) -> f64 with Overflow =\n    let w = even(n)\n    sum(n, w) + sum(n, even(n))",
-      s"$types\nfn g(n: u64) -> f64 with Overflow = sum(n, Wave.Wave(ones(n, n), ones(n, n)))"
+      s"$types\nfn g(n: u64) -> f64 with Arithmetic =\n    let w = even(n)\n    sum(n, w) + sum(n, even(n))",
+      s"$types\nfn g(n: u64) -> f64 with Arithmetic = sum(n, Wave.Wave(ones(n, n), ones(n, n)))"
     )
     refused(
       types.replace("ones(n, n))", "ones(n, 3))") -> List(E107 -> "Wave.Wave(ones(n, n), ones(n, 3))"),
-      s"$types\nfn g(n: u64, w: Wave) -> f64 = sum(n, w)" -> List(E107 -> "w"),
-      s"$types\nfn g(n: u64, m: u64, w: Wave is squares(m)) -> f64 = sum(n, w)" -> List(E107 -> "w"),
-      s"$types\nfn g(a: Line, b: Line) -> f64 = both(Two.Two(a, b))" -> List(E107 -> "Two.Two(a, b)")
+      s"$types\nfn g(n: u64, w: Wave) -> f64 with Rounding = sum(n, w)" -> List(E107 -> "w"),
+      s"$types\nfn g(n: u64, m: u64, w: Wave is squares(m)) -> f64 with Rounding = sum(n, w)" -> List(E107 -> "w"),
+      s"$types\nfn g(a: Line, b: Line) -> f64 with Rounding = both(Two.Two(a, b))" -> List(E107 -> "Two.Two(a, b)")
     )
 
   test("the sides of a grid known by a bound are proved at a call, and are those its `tabulate` was given"):
     def made(w: String, h: String) = s"Grid.tabulate($w, $h, (_x, _y) -> 1.0)"
     accepted(
-      s"fn g(n: u64) -> f64 with Overflow = diagonal(${made("n", "n")})",
-      s"fn g(n: u64) -> f64 with Overflow =\n    let img = ${made("n", "n")}\n    diagonal(img)",
-      "fn g(img: Image) -> f64 = if img.width == img.height: diagonal(img) else: 0.0",
+      s"fn g(n: u64) -> f64 with Arithmetic = diagonal(${made("n", "n")})",
+      s"fn g(n: u64) -> f64 with Arithmetic =\n    let img = ${made("n", "n")}\n    diagonal(img)",
+      "fn g(img: Image) -> f64 with Rounding = if img.width == img.height: diagonal(img) else: 0.0",
       s"fn made(n: u64) -> is Image + square() with Overflow = ${made("n", "n")}\n" +
-        "fn g(n: u64) -> f64 with Overflow =\n    let img = made(n)\n    diagonal(img)"
+        "fn g(n: u64) -> f64 with Arithmetic =\n    let img = made(n)\n    diagonal(img)"
     )
     refused(
-      s"fn g(n: u64) -> f64 with Overflow = diagonal(${made("n", "3")})" -> List(E107 -> made("n", "3")),
-      "fn g(img: Image) -> f64 = diagonal(img)" -> List(E107 -> "img"),
+      s"fn g(n: u64) -> f64 with Arithmetic = diagonal(${made("n", "3")})" -> List(E107 -> made("n", "3")),
+      "fn g(img: Image) -> f64 with Rounding = diagonal(img)" -> List(E107 -> "img"),
       s"fn g(n: u64) -> is Image + square() with Overflow = ${made("n", "3")}" -> List(E107 -> made("n", "3"))
     )
 
   test("a field with the name of a side is not the side"):
     val made = s"${odd()}fn made(n: u64) -> Odd is square() = Odd.Odd(n, 0, n)"
-    accepted(s"${odd()}fn g(o: Odd) -> f64 = if o.width == o.tall: diagonal(o) else: 0.0", made)
+    accepted(s"${odd()}fn g(o: Odd) -> f64 with Rounding = if o.width == o.tall: diagonal(o) else: 0.0", made)
     refused(
-      s"${odd()}fn g(o: Odd) -> f64 = if o.width == o.height: diagonal(o) else: 0.0" -> List(E107 -> "o"),
+      s"${odd()}fn g(o: Odd) -> f64 with Rounding = if o.width == o.height: diagonal(o) else: 0.0" -> List(E107 -> "o"),
       made.replace("(n, 0, n)", "(n, n, 0)") -> List(E107 -> "Odd.Odd(n, n, 0)")
     )
 

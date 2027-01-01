@@ -605,7 +605,7 @@ class FipSuite extends fixed.SlowTests:
 
   /** The build of `code` with a `main` that prints `body`: its diagnostics, as code and message, or its IR. */
   private def built(code: String, body: String = "\"x\"", mode: Mode = Mode.Default) =
-    val u = unit(code + s"fn main() -> () with Console + Overflow =\n    Console.printLine($body)\n")
+    val u = unit(code + s"fn main() -> () with Console + Arithmetic =\n    Console.printLine($body)\n")
     checked(u, mode) match
       case Left(ds)        => (ds.map(d => (d.code, d.message)), "")
       case Right((ws, ir)) => (ws.map(d => (d.code, d.message)), ir)
@@ -641,7 +641,7 @@ class FipSuite extends fixed.SlowTests:
       List(DiagCode.W114 -> s"`same` $noInstance", DiagCode.W114 -> s"`ident` $noInstance")
     )
     val unsupported =
-      "fn h(x: N is Numeric) -> N with Overflow = x + 2.5\nfip fn f(x: u64) -> u64 with Overflow = h(x)\n\n"
+      "fn h(x: N is Numeric) -> N with Arithmetic = x + 2.5\nfip fn f(x: u64) -> u64 with Arithmetic = h(x)\n\n"
     val ws = built(Native.listData + unsupported + forget)._1
     assertEquals(ws.map(_._1), List(DiagCode.E110, DiagCode.W114), "the other unreached fip fn is still checked")
     assert(ws(1)._2.contains("a float literal at a type other than"), ws)

@@ -42,7 +42,7 @@ object ReadSites:
           case m: Trees.InstanceMethod if d.typeName == name =>
             Substitution.defined(s, d, m.name).fold(loose(s"${d.typeName}.${m.name}", m)) { member =>
               val params = m.params.map(_.name).toSet + "self"
-              walked(Owner(s"member:${member.id}", m.name, params, performs(member.info)), m)
+              walked(Owner(s"member:${member.id}", m.name, params, performs(s, member.info)), m)
             }
           case m => loose(s"${d.typeName}.${m.name}", m)
         }
@@ -67,11 +67,11 @@ object ReadSites:
 
   /** Whether the top-level function `name` performs an effect. */
   private def rowOf(s: TyperState, name: String): Boolean =
-    s.symbols.scope.get(name).map(s.symbols(_)).exists(d => d.kind == fixed.core.SymKind.Fn && performs(d.info))
+    s.symbols.scope.get(name).map(s.symbols(_)).exists(d => d.kind == fixed.core.SymKind.Fn && performs(s, d.info))
 
   /** Whether a row performs an effect; a row variable counts as one. */
-  private def performs(info: fixed.core.Type): Boolean = info match
-    case fixed.core.Type.ArrowType(_, _, fx) => fx.effects.nonEmpty
+  private def performs(s: TyperState, info: fixed.core.Type): Boolean = info match
+    case fixed.core.Type.ArrowType(_, _, fx) => !s.symbols.silent(fx)
     case _                                   => false
 
   /** Whether `d` is a block of `Eq` or an order of the prelude, whose `eq`, `lt`, `le` and `compare` are what the

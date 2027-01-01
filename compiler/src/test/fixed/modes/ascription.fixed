@@ -23,7 +23,7 @@ fn half(x: u8) -> u8 = x / 2
 
 fn same(x: A) -> A = x
 
-fn main() -> () with Console =
+fn main() -> () with Console + Rounding =
     Console.printLine(len([] is List of u8).show())
     Console.printLine(len([1, 2, 3] is List of u8).show())
     Console.printLine((255 is u8).show())

@@ -149,7 +149,7 @@ private[backend] trait Callees:
             entry.hidden ++ params,
             entry.read(body),
             rt,
-            fx.effects.forall(emptyRowVariable),
+            silent(fx),
             codeName = Some(code),
             diag = Some(disp)
           )(k)

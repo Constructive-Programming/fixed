@@ -574,7 +574,7 @@ private[backend] trait Methods:
                     case CType.Int(64, true) => bind(Rhs.Move(n), s, sc)(k)
                     case _: CType.Int   => bind(Rhs.Prim(checked(PrimOp.Convert, s, List(n), sc), List(n)), s, sc)(k)
                     case _: CType.Float => bind(Rhs.Prim(PrimOp.Convert, List(n)), s, sc)(k)
-                    case _ => tableCall(TableCall(result, symbols.prelude("Numeric"), "fromI64", List(n)), s, sc)(k)
+                    case _ => tableCall(TableCall(result, symbols.prelude("FromInteger"), "fromI64", List(n)), s, sc)(k)
                 )
               case _ => noStatic(s, k))
 

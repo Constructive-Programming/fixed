@@ -23,12 +23,12 @@ fn small(s: String) -> String =
         Parsed.Ok(v) => v.show()
         Parsed.Err(e) => "error: ".concat(e.show())
 
-fn real(s: String) -> String =
+fn real(s: String) -> String with Rounding =
     match f64.parse(s):
         Parsed.Ok(v) => v.show()
         Parsed.Err(e) => "error: ".concat(e.show())
 
-fn single(s: String) -> String =
+fn single(s: String) -> String with Rounding =
     match f32.parse(s):
         Parsed.Ok(v) => v.show()
         Parsed.Err(e) => "error: ".concat(e.show())
@@ -60,7 +60,7 @@ fn quotient(b: u64) -> String =
         Failed.Fine(v) => v.show()
         Failed.Broke(e) => e.show()
 
-fn main() -> () with Console =
+fn main() -> () with Console + Rounding =
     Console.printLine(whole("42"))
     Console.printLine(whole("4x"))
     Console.printLine(small("-128"))

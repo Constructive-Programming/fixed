@@ -65,11 +65,16 @@ final private[backend] class Reaching(fns: List[Fn]):
   private def parts(c: Cell): Set[Cell] = slots.getOrElse(c, Set.empty).flatMap(i => at(Place.Part(c, i)))
 
   /** `cells`, and the words of those that are joined ones. */
-  private def loose(cells: Set[Cell]): Set[Cell] =
-    Core.fix(cells)(all => all ++ all.filter(_.code == words).flatMap(parts))
+  @annotation.tailrec
+  private def loose(cells: Set[Cell], found: Set[Cell] = Set.empty): Set[Cell] =
+    if cells.isEmpty then found
+    else
+      val all = found ++ cells
+      loose(cells.filter(_.code == words).flatMap(parts) -- all, all)
 
-  /** What code that knows the type of part `slot` of `c` finds there. */
-  private def part(c: Cell, slot: Int): Set[Cell] = at(Place.Part(c, slot)) ++ loose(at(Place.Part(c, anywhere)))
+  /** What code that knows the type of part `slot` of `cells` finds there. */
+  private def part(cells: Set[Cell], slot: Int): Set[Cell] =
+    cells.flatMap(c => at(Place.Part(c, slot))) ++ loose(cells.flatMap(c => at(Place.Part(c, anywhere))))
 
   /** What a call of `f` returns; `main` runs it. */
   private def result(f: Fn): Set[Cell] =
@@ -117,15 +122,17 @@ final private[backend] class Reaching(fns: List[Fn]):
       case Rhs.Reuse(_, _, as, _)                         => cell("", as)
       case Rhs.Closure(code, as, _)                       => cell(code, as)
       case Rhs.Field(o, slot, past)                       =>
-        of(f, o).flatMap(c => if x.ctype.slot || past.witnesses.nonEmpty then parts(c) else part(c, slot))
+        if x.ctype.slot || past.witnesses.nonEmpty then of(f, o).flatMap(parts) else part(of(f, o), slot)
       case Accessors.Read(o, _)                => loose(of(f, o) ++ of(f, o).flatMap(parts))
       case Rhs.Call(Accessors.build, as, true) => cell(words, as)
       case Rhs.Call(Accessors.fit, as, true)   => of(f, as.head) ++ cell(words, as.take(1))
       case Rhs.Call(g, as, false)              => call(f, g, as).getOrElse(outside(as))
       case Rhs.Catch(g, as)                    => call(f, g, as).getOrElse(outside(as))
       case FlatValues.Joined(as)               => cell(words, as)
-      case FlatValues.Word(o, i)               => of(f, o).flatMap(c => if c.code == words then part(c, i) else Set(c))
-      case Rhs.Call("fx_array_new", _, true)   => cell("", Nil)
+      case FlatValues.Word(o, i)               =>
+        val (joined, whole) = of(f, o).partition(_.code == words)
+        whole ++ part(joined, i)
+      case Rhs.Call("fx_array_new", _, true)                               => cell("", Nil)
       case Rhs.Call(Arrays.Own | Arrays.Alone | Arrays.Part, a :: _, true) => of(f, a)
       case Rhs.Call(g, a :: _ :: v :: _, true) if Arrays.writes(g)         =>
         of(f, a).foreach(c => put(Place.Part(c, anywhere), of(f, v)))

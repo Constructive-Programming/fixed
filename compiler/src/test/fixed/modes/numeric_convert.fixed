@@ -6,7 +6,7 @@
 // of 2^63, from where the sign bit of a `u64` is set, to each float type and back.
 use std.io.Console
 
-fn wide(n: N is ToFloat) -> f64 = n.toF64()
+fn wide(n: N is ToFloat) -> f64 with Rounding = n.toF64()
 
 fn index(x: F is Float) -> u64 with Overflow = x.floor().truncateToU64()
 
@@ -21,10 +21,10 @@ fn fitsByte(x: f64) -> bool = arithmeticOrNone(() -> x.truncateToU8()).isDefined
 fn whole(x: F is Float) -> String =
     arithmeticOrNone(() -> x.truncateToU64()).fold((n) -> n.show(), () -> "none")
 
-fn there(text: String) -> () with Console =
+fn there(text: String) -> () with Console + Rounding =
     u64.parse(text).fold((n) -> Console.printLine(whole(n.toF64()).concat(" ").concat(whole(n.toF32()))), (_) -> ())
 
-fn main() -> () with Console + Overflow =
+fn main() -> () with Console + Arithmetic =
     Console.printLine((255 is u8).toF64().show())
     Console.printLine((65535 is u16).toF64().show())
     Console.printLine((-7 is i32).toF64().show())

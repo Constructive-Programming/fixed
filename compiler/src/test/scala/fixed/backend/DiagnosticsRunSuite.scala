@@ -23,10 +23,10 @@ class DiagnosticsRunSuite extends munit.FunSuite, EmitHarness:
     val src =
       """data Pt:
         |    P(a: u64, b: String)
-        |fn half(x: X is Numeric) -> X with Overflow =
+        |fn half(x: X is Numeric) -> X with Arithmetic =
         |    let _s = inspect(Pt.P(1, "a"))
         |    x * 0.5
-        |fn main() -> () with Overflow =
+        |fn main() -> () with Arithmetic =
         |    let _h = half(3.0)
         |    ()
         |""".stripMargin
