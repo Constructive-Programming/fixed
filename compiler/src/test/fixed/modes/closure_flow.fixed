@@ -52,5 +52,5 @@ fn main() -> () with Console + Diverge + Overflow =
     Console.printLine(all([after((x) -> x / 2, (x) -> x % 13), after((x) -> x / 3, after((x) -> x % 17, (x) -> x / 2))], 100).show())
     Console.printLine((taken(kept((x) -> x % 51, true), (x) -> x % 52)(100) * 100 + taken(kept((x) -> x % 53, false), (x) -> x % 54)(100)).show())
     Console.printLine((drawn(Small.Small(61), 0, 100) * 100 + drawn(Large.Large(5), 1, 100)).show())
-    let (f, g) = if FoldingSequence.indices(3).size() == 3: ((x) -> x % 71, (x) -> x % 72) else: ((x) -> x % 73, (x) -> x % 74)
+    let (f, g) = if (FoldingSequence.indices(3) is List of u64).size() == 3: ((x) -> x % 71, (x) -> x % 72) else: ((x) -> x % 73, (x) -> x % 74)
     Console.printLine((f(100) * 100 + g(100)).show())
