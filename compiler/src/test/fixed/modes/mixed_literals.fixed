@@ -1,8 +1,8 @@
-// An integer literal that meets a float literal takes the float's type; a float literal in a
-// generic function runs at a float instance.
+// An integer literal that meets a float literal takes the float's type; a literal with a point in a generic function
+// is the `fromDecimal` of the type it runs at.
 use std.io.Console
 
-fn half(x: N is Numeric) -> N with Arithmetic = x * 0.5
+fn half(x: N is Numeric + FromDecimal) -> N with Arithmetic = x * 0.5
 
 fn main() -> () with Console + Arithmetic =
     let x = 3 + 2.5

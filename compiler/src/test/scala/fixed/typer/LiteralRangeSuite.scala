@@ -44,6 +44,57 @@ class LiteralRangeSuite extends munit.FunSuite, TyperTestSupport:
     val code = "fn a() -> String = 99999999999999999999\n"
     assertEquals(diags(code), List((DiagCode.T002, code.indexOf("9"))))
 
+  test("a literal with a point calls `fromDecimal`: T010 where its type has none; it has any number of digits"):
+    val none = "fn f(x: N is Numeric) -> N with Arithmetic = x * 0.5\n"
+    assertEquals(
+      typedUnit(none).diags.map(d => (d.code, d.span.start, d.message)),
+      List((DiagCode.T010, none.indexOf("0.5"), "N does not satisfy FromDecimal"))
+    )
+    val half = "fn half(x: N is Numeric + FromDecimal) -> N with Arithmetic = x * 0.5\n"
+    assertEquals(diags(half + "fn f(x: Decimal64) -> Decimal64 with Arithmetic = half(x)\n"), Nil)
+    val whole = half + "fn f(x: u64) -> u64 with Arithmetic = half(x)\n"
+    assertEquals(diags(whole), List((DiagCode.T010, whole.lastIndexOf("x)"))))
+    val most = "fn f() -> Decimal64 = -922337203685477580.700\nfn g() -> f64 = 1.23456789012345678901234567890\n"
+    assertEquals(diags(most), Nil)
+    val more = List(
+      "fn f() -> Decimal64 = 922337203685477580.8\n",
+      "fn f() -> Decimal64 = -1234567890123456789012\n"
+    )
+    more.foreach(code => assertEquals(diags(code), Nil, code))
+
+  test("a literal at a type that only `FromInteger` reaches has no operator, and is no pattern"):
+    val good = List(
+      "fn f() -> BigDecimal =\n    let x = -0.0\n    x\n",
+      "fn f(x: D is Decimal) -> D with Overflow + Rounding = if x.isInteger(): x else: -0\n",
+      "fn f(x: BigDecimal) -> bool = x < 3 || 0.5 == x\n",
+      "fn f() -> BigDecimal =\n    let x = 1e3\n    x\n",
+      "fn f(x: D is Decimal) -> D with Overflow + Rounding = if x.isInteger(): 2 else: -3\n"
+    )
+    good.foreach(code => assertEquals(diags(code), Nil, code))
+    val bad = List(
+      "fn f(x: BigDecimal) -> BigDecimal = x + 1\n" -> "x + 1",
+      "fn f(x: BigDecimal) -> BigDecimal = 1 + x\n" -> "1 + x",
+      "fn f() -> BigDecimal = 1 + 2\n" -> "1 + 2",
+      "fn f() -> BigDecimal = -(-5)\n" -> "-5",
+      "fn f() -> String = -0\n" -> "0",
+      "fn f() -> BigDecimal =\n    let x = 1 + 2\n    x\n" -> "x\n",
+      "fn f(x: BigDecimal) -> u64 = match x:\n    3 => 1\n    _ => 2\n" -> "3 =>",
+      "fn f() -> String = 1e3\n" -> "1e3",
+      "fn f() -> u64 = 1e3\n" -> "1e3"
+    )
+    bad.foreach((code, at) => assertEquals(diags(code).take(1), List((DiagCode.T002, code.lastIndexOf(at))), code))
+
+  test("a literal beyond the range of a float type is T023"):
+    val bad = List(
+      "fn f() -> f64 = 1e309\n" -> "1e",
+      "fn f() -> f32 = -3.5e38\n" -> "3.5",
+      "fn f() -> f32 =\n    let x = 1e39\n    x\n" -> "1e"
+    )
+    bad.foreach((code, at) => assertEquals(diags(code), List((DiagCode.T023, code.indexOf(at))), code))
+    val good =
+      List("f64 = 1.7976931348623157e308", "f64 = 1e-999999999", "f32 = 3.4028235e38", "BigDecimal = 1e999999999")
+    good.foreach(code => assertEquals(diags(s"fn f() -> $code\n"), Nil, code))
+
   test("a variant pattern holding a literal does not cover its variant: E091 at the match"):
     val src = "fn g(m: Maybe of u64) -> u64 =\n    match m:\n        Maybe.Just(0) => 0\n        Maybe.Nothing => 1\n"
     assertEquals(diags(src), List((DiagCode.E091, src.indexOf("match"))))

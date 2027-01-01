@@ -157,12 +157,12 @@ class BaselineSuite extends munit.FunSuite:
 
   test("a failed baseline attempt keeps none of what it built: the function is an instance, its callee a baseline"):
     val (lower, fns) = Program("failed_attempt", BaselineSuite.failedAttempt).lowered()
-    assertEquals(lower.instances.keySet.toSet, Set("half[f64]"))
-    assert(lower.instances("half[f64]").contains("float literal"), lower.instances)
+    assertEquals(lower.instances.keySet.toSet, Set("half[f64,Parsed of f64]"))
+    assert(lower.instances("half[f64,Parsed of f64]").contains("a variant pattern"), lower.instances)
     assertEquals(lower.baselines.toSet.filterNot(_.startsWith("$")), Set("ident"))
     assertEquals(
       fns.map(_.name).filter(n => n.startsWith("half") || n.startsWith("ident")).sorted,
-      List("half[f64]", "ident")
+      List("half[f64,Parsed of f64]", "ident")
     )
 
   test("join has one version: its parts a slot of an implicit type parameter, folded through its Folding table"):
@@ -226,20 +226,21 @@ class BaselineSuite extends munit.FunSuite:
     assertEquals(ds.map(d => (d.code, d.span.start)), List((DiagCode.B005, src.indexOf("inner\n"))))
 
   test("polymorphic recursion with no baseline version is B005, not an endless instance chain"):
+    val read = "match r:\n            Parsed.Ok(v) => v\n            Parsed.Err(_) => 0\n"
     val src = "data N of A:\n    Leaf(a: A)\n    Deep(n: N of List of A)\n\n" +
-      "rec fn half(n: N of A, x: X is Numeric) -> X with Arithmetic =\n    match n:\n        N.Leaf(_) => x * 0.5\n" +
-      "        N.Deep(m) => half(m, x)\n\nfn main() -> () with Arithmetic =\n    let h = half(N.Leaf(1), 3.0)\n    ()\n"
+      "rec fn half(n: N of A, r: R is Result of (ParseError, u64)) -> u64 =\n    match n:\n        N.Leaf(_) => " +
+      read.replace("\n    ", "\n        ") + "        N.Deep(m) => half(m, r)\n\n" +
+      "fn main() -> () =\n    let h = half(N.Leaf(1), u64.parse(\"3\"))\n    ()\n"
     val ds = Lower(Program("half", src).unit).program.fold(identity, fns => fail(s"lowered: ${fns.map(_.name)}"))
     assert(ds.exists(d => d.code == DiagCode.B005 && d.message.contains("polymorphic recursion of `half`")), ds)
     val finite = List(
-      src.replace(
-        "half(m, x)",
-        "half(N.Leaf([1]), x)"
-      ).replace("-> X with Arithmetic =", "-> X with Diverge + Arithmetic =")
-        .replace("fn main() -> () with Arithmetic =", "fn main() -> () with Diverge + Arithmetic ="),
-      "rec fn f(a: A, x: X is Numeric, n: u64) -> X with Diverge + Arithmetic =\n    if n == 0: x * 0.5 else: g(7, x, n - 1)\n\n" +
-        "rec fn g(b: B, x: X is Numeric, n: u64) -> X with Diverge + Arithmetic =\n    if n == 0: x else: f([b], x, n - 1)\n\n" +
-        "fn main() -> () with Diverge + Arithmetic =\n    let h = f(1, 1.5, 3)\n    ()\n"
+      src.replace("half(m, r)", "half(N.Leaf([1]), r)").replace("-> u64 =", "-> u64 with Diverge =")
+        .replace("-> () =", "-> () with Diverge ="),
+      "rec fn f(a: A, r: R is Result of (ParseError, u64), n: u64) -> u64 with Diverge + Overflow =\n" +
+        s"    if n == 0:\n        $read    else: g(7, r, n - 1)\n\n" +
+        "rec fn g(b: B, r: R is Result of (ParseError, u64), n: u64) -> u64 with Diverge + Overflow =\n" +
+        "    if n == 0: 1 else: f([b], r, n - 1)\n\n" +
+        "fn main() -> () with Diverge + Overflow =\n    let h = f(1, u64.parse(\"1\"), 3)\n    ()\n"
     )
     finite.foreach(p => assert(Lower(Program("finite", p).unit).program.isRight, s"a finite chain of instances:\n$p"))
 
@@ -327,10 +328,11 @@ object BaselineSuite:
     "    Console.printLine(same(\"x\", \"y\").show())\n" +
     "    Console.printLine(same(3, 4).show())\n"
 
-  /** `half`'s baseline attempt calls `ident`, then fails on the float literal: `half` is an instance. */
+  /** `half`'s baseline attempt calls `ident`, then fails on the pattern of a bounded value: `half` is an instance. */
   val failedAttempt = "use std.io.Console\n\nfn ident(x: A) -> A = x\n\n" +
-    "fn half(x: N is Numeric) -> N with Arithmetic =\n    let y = ident(x)\n    y * 0.5\n\n" +
-    "fn main() -> () with Console + Arithmetic =\n    Console.printLine(half(3.0).show())\n"
+    "fn half(x: N is Numeric, r: R is Result of (ParseError, N)) -> N with Arithmetic =\n    let y = ident(x)\n" +
+    "    match r:\n        Parsed.Ok(v) => y * v\n        Parsed.Err(_) => y\n\n" +
+    "fn main() -> () with Console + Arithmetic =\n    Console.printLine(half(3.0, f64.parse(\"0.5\")).show())\n"
 
   /** Functions over an anonymous `Folding` bound, at `List of String`, `List of u8` and `List of i64`. */
   val anonymous =

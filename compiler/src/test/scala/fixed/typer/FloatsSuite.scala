@@ -55,6 +55,8 @@ class FloatsSuite extends munit.FunSuite, TyperTestSupport:
       "fn j(o: Ordered of f64) -> u8 = match o:\n    Ordered { value: 2.5 } => 1\n" +
       "    Ordered.Ordered(1.5) | Ordered.Ordered(3.5) => 2\n    _ => 0\n"
     assertEquals(diags(code), List((DiagCode.E098, 2), (DiagCode.E098, 5), (DiagCode.E098, 11), (DiagCode.E098, 14)))
+    val decimal = "fn f(d: Decimal64) -> u64 = match d:\n    1.5 => 1\n    _ => 2\n"
+    assertEquals(diags(decimal), List((DiagCode.T002, 2)), "a data type: its variants, and nothing of a float")
 
   test("Rule S4.9.h: sqrt and abs are members of a float at its own type, pi a static; sqrt rounds; T001 elsewhere"):
     val members =
@@ -168,7 +170,7 @@ class FloatsSuite extends munit.FunSuite, TyperTestSupport:
     val orders =
       "fn d() -> f32 with Rounding =\n    let z = 2.0\n    let r = z.sqrt()\n    let _ = takesF32(z)\n    r\n" +
         "fn e() -> f32 with Rounding =\n    let z = 2.0\n    let _ = takesF32(z)\n    z.sqrt()\n" +
-        "fn g() -> f32 with Rounding =\n    let z = 2.0\n    let _ = z.show()\n    let _ = z.add(1.0)\n    takesF32(z)\n" +
+        "fn g() -> f32 with Rounding =\n    let z = 2.0\n    let _ = z.show()\n    let _ = z.add(0.1)\n    takesF32(z)\n" +
         "fn h() -> f64 with Rounding =\n    let n = 4\n    (n + 2.5).sqrt()\n"
     assertEquals(diags(takes + orders), Nil, "the call and the use fix f32 in either order")
     val twice = "cap Twice:\n    fn twice -> Self\ni64 satisfies Twice:\n    fn twice -> i64 = self\n"

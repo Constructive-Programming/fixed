@@ -1,6 +1,6 @@
 package fixed.typer
 
-import fixed.ast.{Tree, Trees}
+import fixed.ast.{IntLiteral, Tree, Trees}
 import fixed.source.Span
 
 /** The uses of constants, the top-level `let`s, before the names are indexed (`spec/type_system.md` Rule 5.13). A
@@ -31,8 +31,8 @@ private[fixed] object ConstantUses:
   def written(d: Trees.FnDecl, computed: Map[String, Tree]): Option[String] =
     def source(t: Tree): Option[String] =
       t match
-        case Whole(n)               => Some(n.toString)
-        case Trees.FloatLit(v, _)   => Some(if v.scale > 0 then v.bigDecimal.toPlainString else s"${v.toBigInt}.0")
+        case IntLiteral(n)          => Some(n.toString)
+        case Trees.FloatLit(v, _)   => Some(if v.toString.exists(".E".contains(_)) then v.toString else s"$v.0")
         case Trees.UnaryOp(_, a, _) => source(a).map("-" + _)
         case Trees.BoolLit(b, _)    => Some(b.toString)
         case _                      => None
@@ -52,7 +52,7 @@ private[fixed] object ConstantUses:
   /** The literal of the integer `n`, or of the truth value it is for a `bool`. */
   def literal(d: Trees.FnDecl, n: BigInt): Tree = d.returnType match
     case Some(Trees.PrimitiveType("bool", _)) => Trees.BoolLit(n == 1, d.span)
-    case _                                    => Whole(n, d.span)
+    case _                                    => whole(n, d.span)
 
   private def constants(items: List[Tree]): List[Trees.FnDecl] =
     items.collect { case d: Trees.FnDecl if d.isConstant => d }
@@ -78,20 +78,20 @@ private[fixed] object ConstantUses:
         case _: Trees.IntLit | _: Trees.FloatLit | _: Trees.StringLit | _: Trees.BoolLit => Some(e)
         case Trees.UnaryOp(Trees.UnaryOperator.Neg, a, at)                               =>
           value(a, seen).collect {
-            case Whole(n)               => Whole(-n, at)
+            case IntLiteral(n)          => whole(-n, at)
             case Trees.FloatLit(d, _)   => Trees.UnaryOp(Trees.UnaryOperator.Neg, Trees.FloatLit(d, at), at)
             case Trees.UnaryOp(_, d, _) => d
           }
         case Trees.Ident(n, _)         => constants.get(n).filterNot(_ => seen(n)).flatMap(literal(_, seen + n))
         case Trees.BinOp(op, a, b, at) =>
           (value(a, seen), value(b, seen)) match
-            case (Some(Whole(x)), Some(Whole(y))) =>
+            case (Some(IntLiteral(x)), Some(IntLiteral(y))) =>
               op match
-                case Trees.BinOperator.Add           => Some(Whole(x + y, at))
-                case Trees.BinOperator.Sub           => Some(Whole(x - y, at))
-                case Trees.BinOperator.Mul           => Some(Whole(x * y, at))
-                case Trees.BinOperator.Div if y != 0 => Some(Whole(x / y, at))
-                case Trees.BinOperator.Mod if y != 0 => Some(Whole(x % y, at))
+                case Trees.BinOperator.Add           => Some(whole(x + y, at))
+                case Trees.BinOperator.Sub           => Some(whole(x - y, at))
+                case Trees.BinOperator.Mul           => Some(whole(x * y, at))
+                case Trees.BinOperator.Div if y != 0 => Some(whole(x / y, at))
+                case Trees.BinOperator.Mod if y != 0 => Some(whole(x % y, at))
                 case _                               => None
             case _ => None
         case _ => None
@@ -131,21 +131,15 @@ private[fixed] object ConstantUses:
           )
         case _ => super.in(t, hidden)
 
-  /** An integer literal, negated or not, by its value. */
-  private object Whole:
-    def apply(n: BigInt, at: Span): Tree =
-      if n < 0 then Trees.UnaryOp(Trees.UnaryOperator.Neg, Trees.IntLit(-n, at), at) else Trees.IntLit(n, at)
-    def unapply(t: Tree): Option[BigInt] =
-      t match
-        case Trees.IntLit(n, _)                                            => Some(n)
-        case Trees.UnaryOp(Trees.UnaryOperator.Neg, Trees.IntLit(n, _), _) => Some(-n)
-        case _                                                             => None
+  /** The integer literal of value `n`, negated or not. */
+  private def whole(n: BigInt, at: Span): Tree =
+    if n < 0 then Trees.UnaryOp(Trees.UnaryOperator.Neg, Trees.IntLit(-n, at), at) else Trees.IntLit(n, at)
 
   /** Whether the primitive type `name` has the literal `l`; one it does not have is reported at the constant alone. */
   private def holds(name: String, l: Tree): Boolean =
     val bits = name.drop(1).toIntOption
     l match
-      case Whole(n) =>
+      case IntLiteral(n) =>
         name.headOption match
           case Some('u') => n >= 0 && bits.exists(n.bitLength <= _)
           case Some('i') => bits.exists(n.bitLength < _)

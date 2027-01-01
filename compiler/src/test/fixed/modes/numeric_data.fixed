@@ -1,7 +1,7 @@
 use std.io.Console
 
-// A program's data type that satisfies `Numeric` (spec/stdlib.md §4.9): its operators, its literals (through
-// `fromI64`) and its named and anonymous bounds run the members its block writes, called directly, through a clone
+// A program's data type that satisfies `Numeric` and `FromDecimal` (spec/stdlib.md §4.9): its operators, its literals
+// (through `fromI64` and `fromDecimal`) and its named and anonymous bounds run the members its block writes, called directly, through a clone
 // and through a table; its `checked…` members, which it does not write, are the prelude's default bodies.
 
 data M:
@@ -27,6 +27,10 @@ M satisfies Numeric:
     fn saturatingNegate -> M = M.M(self.v.saturatingNegate())
     fn saturatingDiv(other: M) -> M with DivideByZero = M.M(self.v.saturatingDiv(other.v))
 
+// A literal shows its digits and the exponent it came with.
+M satisfies FromDecimal:
+    Self.fn fromDecimal(digits: i64, exponent: i64) -> M with Overflow = M.M(digits * 10 + exponent)
+
 M satisfies Show:
     fn show = "M".concat(self.v.show())
 
@@ -36,6 +40,8 @@ fn anon(a: is Numeric + Show) -> String with Arithmetic = (a * a + 1).show()
 
 fn through(a: T is Numeric + Show, b: T) -> String with Rounding =
     a.checkedSub(b).fold((v) -> v.show(), () -> "none")
+
+fn half(x: N is Numeric + FromDecimal) -> N with Arithmetic = x * 0.5
 
 fn main() -> () with Console + Overflow + Arithmetic =
     let x = M.M(3)
@@ -55,3 +61,6 @@ fn main() -> () with Console + Overflow + Arithmetic =
     Console.printLine(x.checkedNegate().fold((v) -> v.show(), () -> "none"))
     Console.printLine(x.checkedMul(y).fold((v) -> v.show(), () -> "none"))
     Console.printLine(y.checkedRem(x).fold((v) -> v.show(), () -> "none"))
+    Console.printLine((2.5 is M).show())
+    Console.printLine((-1.5e3 is M).show())
+    Console.printLine(half(x).show())

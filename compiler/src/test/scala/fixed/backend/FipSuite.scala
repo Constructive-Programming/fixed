@@ -641,10 +641,10 @@ class FipSuite extends fixed.SlowTests:
       List(DiagCode.W114 -> s"`same` $noInstance", DiagCode.W114 -> s"`ident` $noInstance")
     )
     val unsupported =
-      "fn h(x: N is Numeric) -> N with Arithmetic = x + 2.5\nfip fn f(x: u64) -> u64 with Arithmetic = h(x)\n\n"
+      "fn h(v: u64) -> u64 =\n    fn inner(z: A) -> A = z\n    let g = inner\n    g(v)\nfip fn f(x: u64) -> u64 = h(x)\n\n"
     val ws = built(Native.listData + unsupported + forget)._1
     assertEquals(ws.map(_._1), List(DiagCode.E110, DiagCode.W114), "the other unreached fip fn is still checked")
-    assert(ws(1)._2.contains("a float literal at a type other than"), ws)
+    assert(ws(1)._2.contains("`inner` as a value"), ws)
     val alone = built(Native.listData + unsupported)
     assertEquals(alone._1.map(_._1), List(DiagCode.W114))
     assert(alone._2.nonEmpty)

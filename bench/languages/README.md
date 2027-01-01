@@ -26,12 +26,12 @@ It needs Linux, `clang` and `rustc` on `PATH`, and the three compilers below. Th
 
 | Language | Version measured | Build |
 |---|---|---|
-| Fixed | commit `6ea77f76` | `fixed ship` |
+| Fixed | commit `36dbe1d0` | `fixed ship` |
 | C | clang 23.1.6 | `-O2 -std=c11` |
 | Rust | 1.99.1 | `-O`, with overflow checks as in Fixed |
-| [Goose](https://github.com/aardappel/goose) | `55c1b44`, over GCC 16.2.1 | `goose build`; `GOOSE_STDLIB` names its `stdlib` |
-| [Blood](https://github.com/anomalyco/blood) | 0.0.25 | `blood build --release` |
-| [Bend 2](https://github.com/bendlang/bend) | 2.0.41, `6dda209` | `bend file -o out`; `BEND` is a script that runs `bend2/main.ts` with Bun |
+| [Goose](https://github.com/aardappel/goose) | `939062a`, over GCC 16.2.1 | `goose build`; `GOOSE_STDLIB` names its `stdlib` |
+| [Blood](https://github.com/anomalyco/blood) | 0.0.26 | `blood build --release` |
+| [Bend 2](https://github.com/bendlang/bend) | 2.0.41, `6dda209` (Bun 1.5.0) | `bend file -o out`; `BEND` is a script that runs `bend2/main.ts` with Bun |
 
 ## How the numbers are made
 
@@ -53,7 +53,5 @@ It needs Linux, `clang` and `rustc` on `PATH`, and the three compilers below. Th
   recursive function. The other languages write that function. Fixed does not run the same calls for Fibonacci and the
   tree shapes: the compiler inlines the recursion a few levels and makes identical pure calls once
   (`--no-recursive-inline` turns this off).
-- `samples.csv` was measured before 2026-12-30, when Fibonacci and the tree shapes in Fixed were a `rec fn` each. The
-  folds run about the same number of instructions.
 - Goose, Blood and Bend copy an array before they change it. Rust uses `Arc::make_mut` and Fixed `set`, which copy
   because the array is shared.
