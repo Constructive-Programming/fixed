@@ -80,7 +80,7 @@ abstract private[qtt] class WalkMoves(
     if concrete(b) then report(DiagCode.E072, at.span, msg) else { val _ = markDup(b.tree) }
 
   /** Mark `t` and the binders it came from as duplicated; whether one of them is a parameter of this function. */
-  protected def markDup(t: Tree): Boolean =
+  override protected def markDup(t: Tree): Boolean =
     dup += t
     val fromHere = decl.params.exists(_ eq t) || isMember && (t eq decl)
     val up = origins.getOrElse(t, Set.empty).toList.map(markDup)

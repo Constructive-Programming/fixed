@@ -77,7 +77,6 @@ service linker {
   at compiler/src/main/scala/fixed/linker/AppLock.scala | package fixed.linker
   on scala at build.sbt | ThisBuild / scalaVersion
   call ast at compiler/src/main/scala/fixed/linker/SourceExtractor.scala | import fixed.ast.
-  call backend at compiler/src/main/scala/fixed/linker/SourceExtractor.scala | import fixed.backend.
   call core at compiler/src/main/scala/fixed/linker/SourceExtractor.scala | import fixed.core.
   call diagnostics at compiler/src/main/scala/fixed/linker/Selector.scala | import fixed.diagnostics.
   call packages at compiler/src/main/scala/fixed/linker/PackageReader.scala | import fixed.packages.

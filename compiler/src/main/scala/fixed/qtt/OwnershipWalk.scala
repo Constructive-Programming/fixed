@@ -20,6 +20,7 @@ final private[qtt] class Walk(
     outer: Option[Walk],
     startDepth: Int
 ) extends WalkMoves(round, decl, owner, inPrelude, outer, startDepth), WalkMembers:
+  override def selfCap: Option[SymbolId] = super.selfCap.orElse(outer.flatMap(_.selfCap))
   import fixed.core.{EffectBound, SymKind, Type}
 
   /** The summary of a function body: walk, then read each parameter's mode off its final state. A disposing
@@ -923,4 +924,8 @@ final private[qtt] class Walk(
       }
     else
       val of = scope.get(s.qualifier).flatMap(symbols.dataType)
-      operands(args)((a, _) => expr(a, Pos.Move, env))(performed(signature(s), s, cleansFor(s, of)))
+      operands(args)((a, _) => expr(a, Pos.Move, env)) {
+        performed(signature(s), s, cleansFor(s, of))
+        bareProduct(s)
+        staticUse(s)
+      }

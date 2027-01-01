@@ -110,3 +110,47 @@ class InheritedOwnershipSuite extends munit.FunSuite:
     )
     for (params, result, body, value) <- taken; f <- List("rest", "hop") do
       assertEquals(run(f, params, result, body, value), Nil, s"$f: $body")
+
+  test("a default body that drops a value of type `Self` takes no resource"):
+    def run(body: String, call: String, consume: String = "consume ") = errors(
+      "cap Late:\n    Self.fn mk(n: u64) -> Self\n    fn val -> u64\n    Self.fn take(consume o: Self) -> u64 = 3\n" +
+        s"    fn eat(${consume}o: Self) -> u64 =\n${body.linesIterator.map("        " + _).mkString("\n")}\n" +
+        "H satisfies Late:\n    H as mk\n    fn val = self.n\n" +
+        "data P:\n    P(n: u64)\nP satisfies Late:\n    P as mk\n    fn val = self.n\n" +
+        s"fn run(h: H, p: P) -> u64 with Console = $call\n"
+    )
+    val dropped = List(
+      "3",
+      "let q = Maybe.Just(o)\n3",
+      "Self.take(o)",
+      "fn f(x: u64) -> u64 =\n    let q = o\n    x\nf(3)"
+    )
+    dropped.foreach { body =>
+      assertEquals(run(body, "h.eat(H.H(2))"), List(DiagCode.E072), body)
+      assertEquals(run(body, "p.eat(P.P(2))"), Nil, body)
+    }
+    val made = "let f = (x: u64) ->\n    let q = Self.mk(x)\n    x\nf(3)"
+    assertEquals(run(made, "h.eat(h)", ""), List(DiagCode.E072))
+    assertEquals(run("o.val", "h.eat(h)", ""), Nil)
+    assertEquals(run("3", "H.take(H.H(2))"), List(DiagCode.E072))
+    assertEquals(run("3", "P.take(P.P(2))"), Nil)
+
+  test("a value that only a bound names is an owner, as the data type that stands for it is"):
+    val some = "let a = Optional.some(H.H(1))"
+    def run(row: String, result: String, body: String) =
+      errors(s"cap Pt of A:\n    Self.fn mk(x: A) -> Self\nfn run() -> $result$row =\n    $some\n    $body\n")
+    assertEquals(run(" with Console", "()", "()"), Nil)
+    assertEquals(run("", "()", "()"), List(DiagCode.E080))
+    assertEquals(run(" with Console", "(is Optional of H, is Optional of H)", "(a, a)"), List(DiagCode.E072))
+    assertEquals(run(" with Console", "bool", "a.orElse(Optional.none).isDefined").distinct, List(DiagCode.E072))
+
+    /** No data type stands for `Pt`, so nothing releases what a value of it holds. */
+    val bare = "    let p = Pt.mk(x)\n    3\n"
+    assertEquals(run(" with Console", "()", "let p = Pt.mk(H.H(2))\n    ()"), List(DiagCode.E085))
+    assertEquals(run(" with Console", "()", "let p = Pt.mk(2)\n    ()"), Nil)
+    def generic(x: String) =
+      errors(
+        s"cap Pt of A:\n    Self.fn mk(x: A) -> Self\nfn go(x: A) -> u64 =\n${bare}fn run() -> u64 with Console = go($x)\n"
+      )
+    assertEquals(generic("H.H(2)"), List(DiagCode.E085))
+    assertEquals(generic("2"), Nil)

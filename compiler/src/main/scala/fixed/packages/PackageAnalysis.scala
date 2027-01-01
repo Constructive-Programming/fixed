@@ -1,11 +1,11 @@
 package fixed.packages
 
 import fixed.ast.{ResumptionKind, Tree, Trees}
-import fixed.backend.{Analysed, Need, ParamEscape, Relink, Representation}
+import fixed.backend.{Analysed, Need, ParamEscape, Relink}
 import fixed.core.{Cardinality, SymKind, SymbolId, SymbolTable, SymbolicTerm, Type, render}
 import fixed.json.ArtifactJson
 import fixed.prover.{PropStatus, PropVerdict}
-import fixed.qtt.Quantified
+import fixed.qtt.{Quantified, Representation}
 import fixed.typer.{ConstantUses, Members, Satisfaction}
 
 /** Extracts the interface tier (CM7.1/CM7.2), choice points (CM8.1), usage summaries (CM8.3),

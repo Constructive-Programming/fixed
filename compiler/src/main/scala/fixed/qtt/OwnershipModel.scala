@@ -170,11 +170,13 @@ object ImportedContract:
   def projected(symbols: SymbolTable, tparams: List[SymbolId], c: ImportedContract): List[SymbolId] =
     tparams.filter(t => c.projects.contains(symbols(t).name))
 
-/** Classification of types: which carry obligations, and how to clean them. Memoized per type. */
-final private[qtt] class Types(symbols: SymbolTable):
+/** Classification of types: which carry obligations, and how to clean them. Memoized per type. A field whose type is a
+  * bound is of the type that `represent` gives.
+  */
+final private[qtt] class Types(symbols: SymbolTable, represent: Type => Type = identity):
   private val resourceCap = symbols.prelude.get("Resource")
   private val plans = mutable.HashMap.empty[Type, TypeCleanup]
-  private val owed = Obligations(symbols)
+  private val owed = Obligations(symbols, represent)
 
   def concrete(t: Type): Boolean = owed.concrete(t)
 
@@ -193,7 +195,9 @@ final private[qtt] class Types(symbols: SymbolTable):
   /** The field types of each variant of `data` at `args`. */
   def variants(data: SymbolId, args: List[Type]): List[(SymbolId, List[Type])] =
     val by = symbols.argumentsOf(data, args)
-    symbols.variantsOf(data).toList.map(v => v.id -> symbols.fieldsOf(v.id).toList.map(_.info.substituted(by)))
+    symbols.variantsOf(data).toList.map(v =>
+      v.id -> symbols.fieldsOf(v.id).toList.map(f => represent(f.info).substituted(by))
+    )
 
   /** The effects in the `E` of `Resource of E`. */
   def rowOf(t: Type): List[EffectBound] = t match

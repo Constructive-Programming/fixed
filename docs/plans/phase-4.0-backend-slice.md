@@ -505,7 +505,7 @@ Not reached from `main`: `Maybe`'s `satisfies` bodies, `unwrap_or`, `map_optiona
 
 ### 4.0.M4 (and 4.0.M6 for `04`, `05`)
 
-- **`is C` rule and auto-flat-struct** (`backend/Representation.scala`): a capability-bound type is
+- **`is C` rule and auto-flat-struct** (`qtt/Representation.scala`): a capability-bound type is
   represented by the single data type in scope satisfying every bound; with none, a product
   capability is its own flat struct (`spec/type_system.md` §6.6), fields read by name.
 - **Bounded parameters are specialised per call:** a parameter typed `is C` takes the concrete

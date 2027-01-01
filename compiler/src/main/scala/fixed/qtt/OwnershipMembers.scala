@@ -1,10 +1,10 @@
 package fixed.qtt
 
 import fixed.ast.Tree
-import fixed.ast.Trees.MethodCall
+import fixed.ast.Trees.{MethodCall, StaticCall}
 import fixed.core.{SymKind, SymbolId, Type, render}
 import fixed.diagnostics.DiagCode
-import fixed.typer.Members
+import fixed.typer.{Members, Resolution}
 
 /** A call of `member` on a value of type parameter `on`, which does not show the body that runs (Rule Q7.6.c, item 1). In
   * a default body of a capability `on` is the capability, for `Self`. `hands`: what of its result may be a part of the
@@ -54,7 +54,7 @@ private[qtt] trait WalkMembers extends WalkMoves:
       report(
         DiagCode.E072,
         a.span,
-        s"`${m.method}` hands on a part of `${p.name}`, which it only borrows, so it cannot take a value that carries an obligation"
+        s"`${m.method}` hands on a part of `${p.name}`, which it only borrows, or drops it with no cleanup, so it cannot take a value that carries an obligation"
       )
     }
     kept.nonEmpty
@@ -80,8 +80,35 @@ private[qtt] trait WalkMembers extends WalkMoves:
         report(
           DiagCode.E072,
           at.span,
-          s"`$name` calls `${symbols(member).name}` of `${symbols.render(of)}`, which hands on a part of what it only borrows, so it cannot take a value that carries an obligation"
+          s"`$name` calls `${symbols(member).name}` of `${symbols.render(of)}`, which hands on a part of what it only borrows, or drops one with no cleanup, so it cannot take a value that carries an obligation"
         )
+
+  /** A static member called on a type: on `Self` in a default body, a type parameter or a data type. */
+  protected def staticUse(s: StaticCall): Unit =
+    for
+      of <-
+        if s.qualifier == "Self" then selfCap.map(c => Type.IsBound(List(Type.CapRef(c, Nil))))
+        else scope.get(s.qualifier).map(Type.TypeRef(_, Nil))
+      case Resolution.CapMember(_, member) <- unit.resolutionOf(s)
+    do used(s.method, of, member, Nil, s)
+
+  /** A value of a capability that no data type satisfies is a structure of its constructor's parameters (`spec/type_system.md`
+    * §6.6). It has no cleanup, so it holds no owner.
+    */
+  protected def bareProduct(s: StaticCall): Unit =
+    typeOf(s).foreach {
+      case Type.CapRef(cap, args, _) =>
+        analysis.represent.fields(cap, args).foreach { (field, of) =>
+          unowed(of)
+          if types.concrete(of) then
+            report(
+              DiagCode.E085,
+              s.span,
+              s"no data type satisfies `${symbols(cap).name}`, so a value of it does not release its `$field`, a `${symbols.render(of)}`, which carries an obligation; declare a data type that satisfies it"
+            )
+        }
+      case _ => ()
+    }
 
   /** What the calls of members in function `s` do at the instantiation `by`, for a call of it at `at`. */
   protected def usesOf(s: FnSummary, by: Map[SymbolId, Type], at: Tree): Unit =
@@ -111,7 +138,7 @@ private[qtt] trait WalkMembers extends WalkMoves:
         !seen(of -> member) && bodySummary(body).exists { s =>
           val kept = s.params.filter(_.mode == ParamMode.Duplicate).map(_.name)
           symbols.membersOf(body).exists(p => kept.contains(p.name) && !own.exists(zonk(p.info).contains(_))) ||
-          s.uses.exists { u =>
+          s.projects.exists(symbols(_).kind == SymKind.Cap) || s.uses.exists { u =>
             val by = if symbols(u.on).kind == SymKind.TypeParam then args else args.updated(u.on, of)
             val t = typeAt(u.on, by)
             types.tracked(t) && onUnknown(t).isEmpty && keeps(t, u.member, handedAt(u, by), seen + (of -> member))

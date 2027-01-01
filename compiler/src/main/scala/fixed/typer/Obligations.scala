@@ -11,8 +11,10 @@ import fixed.core.{SymKind, SymbolId, SymbolTable, Type}
 final private[fixed] case class Owes(affine: Boolean, release: Boolean, params: Set[SymbolId]):
   def union(other: Owes): Owes = Owes(affine || other.affine, release || other.release, params ++ other.params)
 
-/** Which types carry an ownership obligation (`spec/quantities.md` Rule Q7.6). Memoized per type. */
-final private[fixed] class Obligations(symbols: SymbolTable):
+/** Which types carry an ownership obligation (`spec/quantities.md` Rule Q7.6). Memoized per type. `represent` gives the
+  * type that stands for a bound, where it is known.
+  */
+final private[fixed] class Obligations(symbols: SymbolTable, represent: Type => Type = identity):
   private val concretes = mutable.HashMap.empty[Type, Boolean]
 
   private val nothing = Owes(false, false, Set.empty)
@@ -38,7 +40,7 @@ final private[fixed] class Obligations(symbols: SymbolTable):
   /** The data types, each with the types of its fields. */
   lazy val stored: List[(SymbolId, List[Type])] =
     symbols.entries.iterator.filter(_.kind == SymKind.Data).map(_.id).toList
-      .map(d => d -> symbols.variantsOf(d).flatMap(v => symbols.fieldsOf(v.id).map(_.info)).toList)
+      .map(d => d -> symbols.variantsOf(d).flatMap(v => symbols.fieldsOf(v.id).map(f => represent(f.info))).toList)
 
   private lazy val table: Map[SymbolId, Owes] =
     val definitions = stored.map { (d, fields) =>

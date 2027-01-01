@@ -187,6 +187,36 @@ end
 r2
 => E072
 
+## row resource in a value that only a bound names
+@code
+data H:
+    H(n: u64)
+
+H satisfies Resource of Console:
+    fn release = Console.printLine("r".concat(self.n.show()))
+
+data Box of A:
+    Box(it: is Optional of A)
+
+fn wrap(consume x: A) -> Box of A = Box.Box(Optional.some(x))
+
+fn go(n: u64) -> u64 with Console + Fail of u64 =
+    let a = Optional.some(H.H(1))
+    let b = wrap(H.H(2))
+    if n > 2: Fail.fail(n) else: n
+
+fn caught(n: u64) -> u64 with Console =
+    handle go(n):
+        Fail.fail(e) => e.wrappingMul(2)
+        return(v) => v
+
+fn main() -> () with Console = Console.printLine(caught(3).show())
+@out
+r2
+r1
+6
+=> yes
+
 ## row resource in a closure
 @code
 data H:

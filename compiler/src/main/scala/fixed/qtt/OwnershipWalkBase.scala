@@ -428,7 +428,10 @@ abstract private[qtt] class WalkBase(
   /** `t` may carry no obligation: record the type parameters of this function it mentions, unless it is known. */
   protected def unowed(t: Type): Unit =
     if types.tracked(t) && !types.concrete(t) then
-      projected ++= t.folded[List[SymbolId]] { case TypeF.TypeRefF(p, Nil) if tparams.contains(p) => List(p) }
+      projected ++= t.folded[List[SymbolId]] {
+        case TypeF.TypeRefF(p, Nil) if tparams.contains(p) => List(p)
+        case TypeF.CapRefF(c, _, _) if selfCap.contains(c) => List(c)
+      }
 
   /** A value of type `t`: an array copies what it reads and releases no element, so its elements own nothing. The backend
     * refuses a known owner (`B005`).
@@ -442,6 +445,7 @@ abstract private[qtt] class WalkBase(
     * is instantiated at a type with an obligation. At a type parameter of this function, the same holds of that.
     */
   protected def projectingCall(s: FnSummary, by: Map[SymbolId, Type], at: Tree): Unit =
+    projected ++= s.projects.filter(selfCap.contains)
     s.projects.flatMap(by.get).foreach { t =>
       unowed(t)
       if types.concrete(t) then
@@ -604,6 +608,7 @@ abstract private[qtt] class WalkBase(
       value: => Option[Type]
   ): Unit =
     val it = item(b)
+    if !lent(b.tree) then unreleased(b.tpe, b.tree)
     if it.plan != TypeCleanup.NoCleanup && !lent(b.tree) then
       round.add(table, key, it)
       cleaned += b.tree
@@ -633,14 +638,33 @@ abstract private[qtt] class WalkBase(
 
   protected def discard(at: Tree, binder: Tree, name: String, t: Type): Unit =
     val plan = types.cleanup(t)
+    unreleased(t, binder)
     if plan != TypeCleanup.NoCleanup then
       round.add(round.discards, at, CleanupItem(binder, name, t, plan))
       require(plan, at.span, if name.isEmpty then "a dropped value" else s"`$name`")
       abortPoint(planAborts(plan), at.span)
 
+  /** A value of type `t`, which `binder` has, is dropped. One of type `Self` in a default body has no `Cleanup` there, so
+    * it is no resource: the parameter that it came from takes none, and without one the member has no resource for `Self`.
+    */
+  private def unreleased(t: Type, binder: Tree): Unit =
+    val self = selfCap.exists(c => t.any { case TypeF.CapRefF(`c`, _, _) => true })
+    if types.anyRelease && self && !markDup(binder) then unowed(t)
+
+  protected def markDup(t: Tree): Boolean
+
   protected def typeOf(t: Tree): Option[Type] = unit.typeOf(t).map(zonk)
 
-  protected def zonk(t: Type): Type = unit.typing.map(_.unifier.zonk(t)).getOrElse(t)
+  /** The capability whose default body this is, or is in: a value of it is of type `Self`. */
+  def selfCap: Option[SymbolId] = analysis.defaultOf.get(owner)
+
+  /** `t` with its variables solved, and with the type that stands for each bound, but for `Self` in a default body. */
+  protected def zonk(t: Type): Type =
+    def known(t: Type): Type = t match
+      case Type.IsBound(List(Type.CapRef(c, _, _))) if selfCap.contains(c) => t
+      case _: (Type.IsBound | Type.CapRef)                                 => analysis.represent(t)
+      case other                                                           => other.mapChildren(known)
+    unit.typing.fold(t)(s => known(s.unifier.zonk(t)))
 
   /** The type parameters of function `sym`, if the callee is known, at the types that its use `ref` gives them. */
   protected def instantiationAt(sym: Option[SymbolId], ref: Tree): Map[SymbolId, Type] =

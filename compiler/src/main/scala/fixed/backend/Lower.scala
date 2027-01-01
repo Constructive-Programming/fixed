@@ -6,7 +6,7 @@ import fixed.ast.{Tree, Trees}
 import fixed.backend.Atom.Var
 import fixed.core.*
 import fixed.diagnostics.*
-import fixed.qtt.LinearEffects
+import fixed.qtt.{LinearEffects, Representation}
 import fixed.source.Span
 import fixed.typer.{Members, OperationCall, Stdlib, TyperPhase}
 
@@ -131,7 +131,7 @@ final class Lower(
 
   private[backend] val symbols: SymbolTable = unit.symbols
   private[backend] val fns = mutable.LinkedHashMap.empty[String, Fn]
-  private[backend] val represent = Representation(unit, selections)
+  private[backend] val represent = Representation(unit, unit.props, selections)
 
   /** Concrete typer type of each Core variable lowering could type (by variable name), and the
     * source span of each variable and function. Read by `Demands` (3.4.M2).

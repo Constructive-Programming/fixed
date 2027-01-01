@@ -122,7 +122,7 @@ object QuantityPhase:
     val walk = Quantities(unit, contracts)
     val diags = walk.run()
     val linear = LinearCheck.run(unit, unit.symbols, state)
-    val (ownership, owned) = Ownership.run(unit, Some(walk.handlersTable))
+    val (ownership, owned) = Ownership.run(unit, Some(walk.handlersTable), unit.props)
     val table = QuantityTable(
       walk.handlersTable,
       linear.declaredLinear,

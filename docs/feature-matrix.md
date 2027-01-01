@@ -218,6 +218,7 @@ The row behind a capability is tested by `PositivitySuite`.
 | resource, lent | yes | yes | yes, released once | `B005` | yes, released once |
 | resource, in a type given for a bound | · | yes; `E072` where a member that is called hands on a part | · | · | · |
 | resource, made there | `E113` | · | yes | `B005` | · |
+| resource, in a value that only a bound names | · | yes | yes, released once | · | · |
 | effect that resumes, handled outside | `E113` | · | · | · | · |
 | effect that resumes, handled inside | yes | · | · | · | · |
 | clause that works on after `resume` | yes | · | · | · | · |
@@ -403,6 +404,8 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 
 **A. Wrong results.** The compiler accepts the program, and it does the wrong thing. None is open since 2027-01-01, when the
 last one (gap 34, a resource inside a type given for a bound, which a member handed on and two owners released) became `E072`.
+The same work found one more on that day and closed it: a resource in a value that only a bound names (`let a = Optional.some(h)`) was
+never released, or twice where the value was used twice.
 
 **B. Facts the prover loses.** The fact is in the program, and a check or an effect stays.
 
