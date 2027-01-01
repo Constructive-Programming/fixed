@@ -126,6 +126,28 @@ object Reductions:
     case (x, Rhs.Prim(PrimOp.Exact(PrimOp.Add) | PrimOp.Add, List(`i`, Atom.IntC(one, _)))) if one == 1 => x
   }.toSet
 
+  /** Whether each path of `e`, the step, ends with the next round, and no other call of `f` is in it. */
+  private def rounds(f: Fn, e: Expr, i: Int, changing: Set[Int]): Boolean =
+    val nexts = upped(e, f.params(i))
+    def next(as: List[Atom]) = as.indices.forall(k =>
+      if k == i then nexts(as(k)) else changing(k) || as(k) == f.params(k)
+    )
+    def go(e: Expr): Boolean =
+      e match
+        case Let(x, Rhs.Call(f.name, as, false), Ret(y))              => x == y && next(as)
+        case _ if fails(e)                                            => true
+        case Let(x, r, Ret(y)) if x == y && Core.branches(r).nonEmpty => Core.branches(r).forall(go)
+        case Let(_, r, b)    => !(r +: Core.branches(r).flatMap(Core.lets).map(_._2)).exists(again(f.name)) && go(b)
+        case Expr.Drop(_, b) => go(b)
+        case Expr.Dup(_, b)  => go(b)
+        case Ret(_)          => false
+    go(e)
+
+  /** Whether `e` ends the program or the function here. */
+  private def fails(e: Expr): Boolean = e match
+    case Let(_, _: Rhs.Panic, _) => true
+    case _                       => Aborts.stops(e)
+
   private def selves(f: Fn): List[List[Atom]] =
     Core.lets(f.body).collect { case (_, Rhs.Call(f.name, as, false)) => as }
 
@@ -236,28 +258,6 @@ object Reductions:
       } match
         case List(_) => ops.find { case Op.Scalar(_, _, partial) => partial; case _ => false }.orElse(ops.headOption)
         case _       => None
-
-    /** Whether each path of `e`, the step, ends with the next round, and no other call of `f` is in it. */
-    private[Reductions] def rounds(f: Fn, e: Expr, i: Int, changing: Set[Int]): Boolean =
-      val nexts = upped(e, f.params(i))
-      def next(as: List[Atom]) = as.indices.forall(k =>
-        if k == i then nexts(as(k)) else changing(k) || as(k) == f.params(k)
-      )
-      def go(e: Expr): Boolean =
-        e match
-          case Let(x, Rhs.Call(f.name, as, false), Ret(y))              => x == y && next(as)
-          case _ if fails(e)                                            => true
-          case Let(x, r, Ret(y)) if x == y && Core.branches(r).nonEmpty => Core.branches(r).forall(go)
-          case Let(_, r, b)    => !(r +: Core.branches(r).flatMap(Core.lets).map(_._2)).exists(again(f.name)) && go(b)
-          case Expr.Drop(_, b) => go(b)
-          case Expr.Dup(_, b)  => go(b)
-          case Ret(_)          => false
-      go(e)
-
-    /** Whether `e` ends the program or the function here. */
-    private def fails(e: Expr): Boolean = e match
-      case Let(_, _: Rhs.Panic, _) => true
-      case _                       => Aborts.stops(e)
 
     private def start(f: Fn, acc: Int, words: Int): Value =
       val names = f.params.slice(acc, acc + words).map(p => Set(p.name))
@@ -466,15 +466,18 @@ object Reductions:
     case Rhs.Call(`f`, _, false) | Rhs.Catch(`f`, _) => true
     case _                                           => false
 
-  /** The calls of loops that carry a value from round to round, by caller, and why each stays in order, if it does. */
+  /** The calls of loops that carry a value from round to round, or that go through a stream, by caller, and why each stays
+    * in order, if it does.
+    */
   def calls(p: Lending.Prepared): Map[String, List[Lanes.Site]] =
     val verdicts = named(p)
-    val names = p.placed.fns.filter(counted(_).exists(_._2.nonEmpty)).map(_.name).toSet
+    val cycles = Cycles(p.placed.fns)
+    val loops = p.placed.fns.filter(f => counted(f).fold(cycles.stream(f))(_._2.nonEmpty)).map(f => f.name -> f).toMap
     (for
       f <- p.placed.fns
-      (x, g, as) <- Regions.calls(f.body) if g != f.name && names(g)
+      (x, g, as) <- Regions.calls(f.body) if g != f.name && loops.contains(g) && !cycles.joined(g, f.name)
     yield
-      val refused = verdicts.get(g).fold(Some(other)) { (l, n, why) =>
+      val refused = verdicts.get(g).fold(Some(kept(loops(g)))) { (l, n, why) =>
         why.orElse(Option.when(few(as, l, n))("it has too few rounds"))
       }
       Lanes.Site(f.name, x, g, refused)
@@ -485,20 +488,32 @@ object Reductions:
     * in order.
     */
   def refused(p: Lending.Prepared, lane: String): Option[String] =
-    val byName = p.placed.fns.map(f => f.name -> f).toMap
-    val next = (g: String) => byName.get(g).toList.flatMap(f => Regions.direct(f.body))
-    val loop = (g: String) => Core.closure(next(g).toSet, next)(g)
-    val onward = (g: String) => if loop(g) then Nil else byName.get(g).toList.flatMap(StreamLoops.follow)
-    val reached = Core.closure(Set(lane), onward).filter(loop).toList.sorted
+    val cycles = Cycles(p.placed.fns)
+    val onward = (g: String) => if cycles.loop(g) then Nil else cycles.byName.get(g).toList.flatMap(StreamLoops.follow)
     val verdicts = named(p)
-    val short = LoopHints.short(p.placed.fns)
-    reached.flatMap(byName.get).filterNot(f => short(f.name) || counts(f)).flatMap(f =>
-      verdicts.get(f.name).fold(
-        Some(counted(f).fold(unplaced)((c, changing) =>
-          if Find(Nil, Map.empty).rounds(f, c.step, c.index, changing) then other else stopped
-        ))
-      )(_._3)
-    ).headOption
+    Core.closure(Set(lane), onward).filter(cycles.loop).toList.sorted.flatMap(cycles.byName.get).filter(cycles.long)
+      .flatMap(f => verdicts.get(f.name).fold(Some(kept(f)))(_._3)).headOption
+
+  /** Which of `fns` come back to themselves. */
+  final private class Cycles(fns: List[Fn]):
+    val byName = fns.map(f => f.name -> f).toMap
+    private val short = LoopHints.short(fns)
+    private def next(g: String) = byName.get(g).toList.flatMap(f => Regions.direct(f.body))
+    def loop(g: String): Boolean = joined(g, g)
+
+    /** Whether `f` and `g` are of one loop, where `f` calls `g`. */
+    def joined(g: String, f: String): Boolean = Core.closure(next(g).toSet, next)(f)
+
+    /** Whether `f`, a loop, does more than count, and is not known to be short. */
+    def long(f: Fn): Boolean = !short(f.name) && !counts(f)
+
+    /** Whether `f` is a loop that fusion made of a stream. */
+    def stream(f: Fn): Boolean = CodataFusion.copied(f.name) && loop(f.name) && long(f)
+
+  /** Why loop `f`, which is none that [[Find]] gives, stays in order. */
+  private def kept(f: Fn): String = counted(f).fold(unplaced)((c, changing) =>
+    if rounds(f, c.step, c.index, changing) then other else stopped
+  )
 
   private val unplaced =
     "its elements have no positions that are known before they are read, so there is nothing to cut"

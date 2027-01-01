@@ -46,14 +46,16 @@ class ReductionsSuite extends munit.FunSuite, EmitHarness:
       "(if FoldingSequence.indices(n).fold(0, (a, i) -> a + (if slow(i) > 500: 1 else: 0 - 1)) > 0: 1 else: 0)"
     ).foreach(body => assert(!cut(body), body))
 
-  /** Whether the loops of a stream `s` of numbers, made of `n` and folded to their sum, are cut: each of the program's. */
-  private def streamed(s: String): Boolean =
+  /** A program that folds a stream `s` of numbers, made of `n`, to their sum. */
+  private def streams(s: String): String =
     val names = "range, iterate, repeatEval, map, filter, take, takeWhile, drop, scan, zipWith, append, flatMap, fold"
-    val src = prelude.replaceFirst("\n", s"\nuse std.stream.{$names}\n") +
+    prelude.replaceFirst("\n", s"\nuse std.stream.{$names}\n") +
       s"fn it(n: u64) -> u64 with Diverge = $s |> map((x) -> slow(x)) |> fold(0, (a, x) -> a.wrappingAdd(x))\n\n" +
       "fn main() -> () with Console + Decode + Diverge =\n" +
       "    Console.printLine(it(u64.parse(Console.readLine()).fold((v) -> v, (_) -> 0)).show())\n"
-    ir("streamed", src, Mode.Default).contains("#runs")
+
+  /** Whether its loops are cut: each of the program's. */
+  private def streamed(s: String): Boolean = ir("streamed", streams(s), Mode.Default).contains("#runs")
 
   test("Rule Q5.13.a: the loop of a stream is cut where its elements have positions"):
     val from = "iterate(n, (x) -> x.wrappingAdd(2))"
@@ -155,15 +157,18 @@ class ReductionsSuite extends munit.FunSuite, EmitHarness:
     assert(!cut("FoldingSequence.indices(n).foldMap((i) -> Sum.Sum(slow(i))).n", loose))
 
   test("Rule Q5.13.d: `--explain-memory` says which loops are cut, and why another is not"):
-    val said = (body: String) =>
-      val unit = Native.compiled("<unit>", program(body, ""))
+    val report = (src: String) =>
+      val unit = Native.compiled("<unit>", src)
       MemoryReport.json(unit, Backend.analyse(unit).fold(ds => fail(s"lowering failed: $ds"), identity))
+    val said = (body: String) => report(program(body, ""))
     assert(said("FoldingSequence.indices(n).fold(0, (a, i) -> a + slow(i))").contains("adds up what its steps give"))
     assert(
       said(
         "FoldingSequence.indices(n).fold(0, (a, i) -> if a > 500: a else: a + slow(i))"
       ).contains("does more with the value so far")
     )
+    List("filter((x) -> x % 3 == 1) |> take(n)" -> "nothing to cut", "takeWhile((x) -> slow(x) != 7)" -> "may end it")
+      .foreach((s, why) => assert(report(streams(s"range(0, n) |> $s")).contains(why), s))
 
   test("Rule Q5.13.c: a run that fails where the loop does not come to leaves the loop's own failure"):
     List(

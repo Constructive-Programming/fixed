@@ -54,8 +54,8 @@ order: that needs elements read ahead, which is a chunk by another name.
   every element; now the state says only whether it has begun. `flatMap` looked for its next element in one function with two
   cases, and is now two functions that call each other. A program's own stage has lanes under the same conditions.
 - No stage needs to say how it is cut, so `Step` and `Stream` stay as they are.
-- `--explain-memory` does not list a loop that is no counted loop, such as the one of a `take` after a `filter`. `parFoldMap`
-  tells the reason.
+- `--explain-memory` lists each loop of a stream, also one that is no counted loop, such as the one of a `take` after a
+  `filter`, with what keeps it in order. `parFoldMap` makes an error of the same reason.
 
 To decide: when streams get a capability ([D6](standard-library.md)), `parFoldMap` moves into it.
 

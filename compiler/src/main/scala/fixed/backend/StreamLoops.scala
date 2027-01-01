@@ -54,8 +54,6 @@ private[backend] object StreamLoops:
     case Dup(x, b)    => Dup(x, over(b)(to))
     case Drop(x, b)   => Drop(x, over(b)(to))
 
-  private def variable(name: String, t: CType): Var = Var(name, t)
-
   private def put(sub: Map[Atom, Atom])(a: Atom): Atom = a match
     case t: Atom.DynTable => t.copy(captures = t.captures.map(put(sub)))
     case _                => sub.getOrElse(a, a)
@@ -106,9 +104,7 @@ private[backend] object StreamLoops:
             all.updated(g, keys.map(keys.indexOf).toList)
         }
       val firsts = Core.fix(mine.map((n, f) =>
-        n ->
-          (if calls.exists(_._2 == n) then f.params.map(p => f.params.indexWhere(_.ctype == p.ctype))
-           else f.params.indices.toList)
+        n -> f.params.map(p => f.params.indexWhere(_.ctype == p.ctype))
       ))(refined)
       def kept(g: String) = firsts(g).distinct
       fns.map { f =>
@@ -145,7 +141,7 @@ private[backend] object StreamLoops:
 
     /** A variable named after `x` for a value like `of`. */
     private def fresh(x: Var, of: Var): Var =
-      val y = variable(s"${x.name}$$end${ids.next()}", of.ctype)
+      val y = new Var(s"${x.name}$$end${ids.next()}", of.ctype)
       typed(of, y)
       y
 
@@ -179,12 +175,9 @@ private[backend] object StreamLoops:
     private def onward(f: Fn): Option[Split] =
       val rounds = again(f)
       val out = ends(f.body).filter { case End.Goes(f.name, _) | End.Stops => false; case _ => true }
+      val calls = out.collect { case g: End.Goes => g }
       for
-        calls <- out.foldRight(Option(List.empty[End.Goes])) {
-          case (g: End.Goes, Some(all)) => Some(g :: all)
-          case _                        => None
-        }
-        case List(next) <- Some(calls.map(_.fn).distinct)
+        case List(next) <- Some(calls.map(_.fn).distinct) if calls.sizeIs == out.size
         g <- now.get(next)
         if rounds.isDefined || !Regions.direct(f.body).contains(f.name) && g.name != f.name && leads(next, f.name)
         same = standing(f, rounds.getOrElse(Nil))
@@ -192,7 +185,7 @@ private[backend] object StreamLoops:
         case List(at) <- Some(as.indices.toList.filterNot(i => same(as(i)) && calls.forall(_.args(i) == as(i))))
       yield
         val value = fresh(g.params(at), g.params(at))
-        val x = variable("rest$end", f.ret)
+        val x = new Var("rest$end", f.ret)
         val loop = giving(f, value) { case Last(_, Rhs.Call(`next`, as, false)) => as(at) }
         Split(f, loop, value, Let(x, Rhs.Call(next, as.updated(at, value), false), Ret(x)))
 
@@ -237,7 +230,7 @@ private[backend] object StreamLoops:
   private object Rounds:
 
     /** What `f` does between its tests, those in turn as the rounds each leaves, and the rest of a round. */
-    final private case class Head(before: List[(Var, Rhs)], tests: List[(PrimOp, Atom, Atom)], end: Atom, step: Expr)
+    final private case class Head(before: List[(Var, Rhs)], tests: List[(PrimOp, Atom, Atom)], step: Expr)
 
     /** `f`, or what it is as such a loop: `call` is the name of the variable for what the loop gives. */
     def apply(f: Fn, call: String, named: (String, String) => Unit): List[Fn] =
@@ -246,9 +239,9 @@ private[backend] object StreamLoops:
         named(f.name, run)
         named(f.name, call)
         val t = head.tests.head._2.tpe
-        val (k, n) = (variable("round", t), variable("rounds", t))
-        val starts = by.map((p, _) => p -> variable(s"${p.name}$$from", p.ctype)).toMap
-        val next = variable("round$next", t)
+        val (k, n) = (new Var("round", t), new Var("rounds", t))
+        val starts = by.map((p, _) => p -> new Var(s"${p.name}$$from", p.ctype)).toMap
+        val next = new Var("round$next", t)
         def turn(from: Atom, until: Atom, as: List[Atom]) =
           Rhs.Call(run, from :: until :: as, false)
         val step = Core.mapLets(head.step) {
@@ -257,7 +250,7 @@ private[backend] object StreamLoops:
           case (_, r) => r
         }
         val now = by.flatMap { (p, c) =>
-          val off = variable(s"${p.name}$$off", t)
+          val off = new Var(s"${p.name}$$off", t)
           if c.abs == 1 then
             List(p -> Rhs.Prim(if c == 1 then PrimOp.Add else PrimOp.Sub, List(starts(p), k)))
           else
@@ -267,43 +260,41 @@ private[backend] object StreamLoops:
             )
         }
         val more = (next -> Rhs.Prim(PrimOp.Exact(PrimOp.Add), List(k, Atom.IntC(1, t)))) :: now ++ head.before
-        val (ended, out) = (variable("round$ended", CType.Bool), variable("round$out", f.ret))
-        val round = more.foldRight(step) { case ((x, r), e) => Let(x, r, e) }
+        val (ended, out) = (new Var("round$ended", CType.Bool), new Var("round$out", f.ret))
         val loop = Let(
           ended,
           Rhs.Prim(PrimOp.Ge, List(k, n)),
-          Let(out, Rhs.If(ended, Ret(acc), round), Ret(out))
+          Let(out, Rhs.If(ended, Ret(acc), lets(more, step)), Ret(out))
         )
         val params = k :: n :: f.params.map(p => starts.getOrElse(p, p))
+        val (first, rounds) = least(head.tests, t)
+        val result = new Var(call, f.ret)
         List(
-          f.copy(body = entry(f, call, head.tests, t)(least => turn(Atom.IntC(0, t), least, f.params))),
+          f.copy(body = lets(first, Let(result, turn(Atom.IntC(0, t), rounds, f.params), Ret(result)))),
           Fn(run, params, f.ret, loop)
         )
       }
 
-    /** `go` of the least of the rounds that `tests` leave. */
-    private def entry(f: Fn, out: String, tests: List[(PrimOp, Atom, Atom)], t: CType)(go: Atom => Rhs): Expr =
-      val x = variable(out, f.ret)
-      def least(all: List[((PrimOp, Atom, Atom), Int)], so: Option[Atom]): Expr = all match
-        case Nil                         => Let(x, go(so.getOrElse(Atom.IntC(0, t))), Ret(x))
-        case ((op, to, from), i) :: more =>
-          val (has, left, rounds) =
-            (variable(s"has$$$i", CType.Bool), variable(s"left$$$i", t), variable(s"rounds$$$i", t))
-          val apart = Rhs.Prim(PrimOp.Sub, List(to, from))
-          def smaller(b: Expr) = so.fold(Let(rounds, Rhs.Move(left), b)) { a =>
-            val less = variable(s"less$$$i", CType.Bool)
-            Let(less, Rhs.Prim(PrimOp.Lt, List(a, left)), Let(rounds, Rhs.If(less, Ret(a), Ret(left)), b))
-          }
-          val rest = smaller(least(more, Some(rounds)))
-          if op == PrimOp.Eq then Let(left, apart, rest)
+    private def lets(all: List[(Var, Rhs)], e: Expr): Expr = all.foldRight(e) { case ((x, r), b) => Let(x, r, b) }
+
+    /** The least of the rounds that `tests` leave, and what computes it. */
+    private def least(tests: List[(PrimOp, Atom, Atom)], t: CType): (List[(Var, Rhs)], Var) =
+      tests.zipWithIndex.map { case ((op, to, from), i) =>
+        val (has, some, left) = (new Var(s"has$$$i", CType.Bool), new Var(s"some$$$i", t), new Var(s"left$$$i", t))
+        val apart = Rhs.Prim(PrimOp.Sub, List(to, from))
+        val rounds =
+          if op == PrimOp.Eq then List(left -> apart)
           else
-            val some = variable(s"some$$$i", t)
-            Let(
-              has,
-              Rhs.Prim(PrimOp.Lt, List(from, to)),
-              Let(left, Rhs.If(has, Let(some, apart, Ret(some)), Ret(Atom.IntC(0, t))), rest)
+            List(
+              has -> Rhs.Prim(PrimOp.Lt, List(from, to)),
+              left -> Rhs.If(has, Let(some, apart, Ret(some)), Ret(Atom.IntC(0, t)))
             )
-      least(tests.zipWithIndex, None)
+        (rounds, left)
+      }.reduceLeft { case ((before, a), (after, b)) =>
+        val (less, both) = (new Var(s"${b.name}$$less", CType.Bool), new Var(s"${b.name}$$least", t))
+        val pick = List(less -> Rhs.Prim(PrimOp.Lt, List(a, b)), both -> Rhs.If(less, Ret(a), Ret(b)))
+        (before ++ after ++ pick, both)
+      }
 
     /** The parameters of `f` that go up or down by a constant in each round, by how much, the one other that changes, and
       * how a round begins, if `f` ends by such counters alone and not as a loop that counts to a bound does already.
@@ -340,11 +331,8 @@ private[backend] object StreamLoops:
 
     /** The rounds until `i op n`, where each adds `c` to `i`. */
     private def ended(op: PrimOp, i: Var, c: BigInt, n: Atom): Option[(PrimOp, Atom, Atom)] =
-      val zero = n match
-        case Atom.IntC(z, _) => z == 0
-        case _               => false
       if c == 1 && (op == PrimOp.Ge || op == PrimOp.Eq) then Some((op, n, i))
-      else Option.when(c == -1 && (op == PrimOp.Eq || op == PrimOp.Le && zero))((PrimOp.Eq, i, n))
+      else Option.when(c == -1 && (op == PrimOp.Eq || op == PrimOp.Le && n == Atom.IntC(0, i.ctype)))((PrimOp.Eq, i, n))
 
     private def begins(e: Expr, by: Map[Var, BigInt], same: Set[Var], acc: Var): Option[Head] =
       def fixed(a: Atom) = a match
@@ -359,9 +347,9 @@ private[backend] object StreamLoops:
       def go(e: Expr, before: List[(Var, Rhs)]): (List[(Var, Rhs)], List[(PrimOp, Atom, Atom)], Expr) =
         @annotation.tailrec
         def plain(e: Expr, all: List[(Var, Rhs)]): Option[(List[(Var, Rhs)], Atom, Expr, Expr)] = e match
-          case Last(_, Rhs.If(c, yes, no))                       => Some((all, c, yes, no))
-          case Let(x, r @ Rhs.Prim(op, _), b) if Choice.quiet(r) => plain(b, all :+ (x -> r))
-          case _                                                 => None
+          case Last(_, Rhs.If(c, yes, no))               => Some((all, c, yes, no))
+          case Let(x, r: Rhs.Prim, b) if Choice.quiet(r) => plain(b, all :+ (x -> r))
+          case _                                         => None
         val found =
           for
             (all, c, yes, no) <- plain(e, before)
@@ -376,4 +364,4 @@ private[backend] object StreamLoops:
           (lets, test :: tests, rest)
         }
       val (before, tests, step) = go(e, Nil)
-      Option.when(tests.nonEmpty)(Head(before, tests, acc, step))
+      Option.when(tests.nonEmpty)(Head(before, tests, step))
