@@ -303,3 +303,28 @@ class SatisfiesSuite extends munit.FunSuite, TyperTestSupport:
     val whole = "cap Both extends Ca + Cb of u64\n\nOne satisfies Both:\n    fn a = 1\n    fn b = 2\n"
     assertEquals(found(whole), Nil, "the way that the hint names")
     assertEquals(found(whole.replace("= 2", "= true")).map(_._1), List(DiagCode.T002))
+
+  test("Rule 5.8: a value of an alias of capabilities gives a bound the arguments that the alias writes"):
+    def first(alias: String, result: String) =
+      codes(typedUnit(
+        s"type Names = $alias\nfn names() -> is Names = Updating.tabulate(3, (_) -> \"a\")\n" +
+          "fn first(a: C is Updating of (A, u64)) -> A with OutOfBounds = a.at(0)\n" +
+          s"fn f() -> $result with OutOfBounds = first(names())\n"
+      ))
+    List("Updating of (String, u64)", "RandomAccess of (String, u64) + Updating of (String, u64)").foreach { alias =>
+      assertEquals(first(alias, "String"), Nil)
+      assertEquals(first(alias, "u64"), List(DiagCode.T010))
+    }
+
+  test("Rule 5.4: a type parameter gives a bound the arguments of its own, through `extends` too"):
+    val first = "fn first(a: C is DenseIndexed of (A, u64)) -> A with OutOfBounds = a.at(0)\n"
+    def of(result: String) =
+      codes(typedUnit(first + s"fn f(d: D is RandomAccess of (String, u64)) -> $result with OutOfBounds = first(d)\n"))
+    assertEquals(of("String"), Nil)
+    assertEquals(of("u64"), List(DiagCode.T010))
+    val returned = "fn f(d: D is Updating of (String, u64)) -> is Updating of (u64, u64) = d\n"
+    assertEquals(codes(typedUnit(returned)), List(DiagCode.T010))
+    val member = "cap Coll of E:\n    fn add(xs: is RandomAccess of (E, u64)) -> Self with OutOfBounds\n" +
+      "data Bag of B:\n    Bag(x: B)\n" +
+      "Bag satisfies Coll:\n    fn add(xs: is RandomAccess of (B, u64)) = Bag.Bag(first(xs))\n"
+    assertEquals(codes(typedUnit(first + member)), Nil, "a member's bound is read at the satisfying type")

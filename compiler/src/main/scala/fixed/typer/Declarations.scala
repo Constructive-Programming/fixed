@@ -270,11 +270,8 @@ object Declarations:
   private def elementless(s: TyperState, d: Trees.SatisfiesDecl, cap: SymbolId): TyperState =
     lazy val clause = clauseOf(s.symbols, d, Nil)._2
     val bare = s.symbols.dataNamed(d.typeName).forall(s.symbols.typeParamsOf(_).isEmpty)
-    def ofless(c: SymbolId) =
-      !s.symbols.membersOf(c).exists(m => m.kind == SymKind.TypeParam || m.kind == SymKind.ValueParam)
     val parted = s.members.closure(cap).iterator.map(SymbolId(_)).filter(_ => bare).find(c =>
-      ofless(c) && s.symbols.membersOf(c).exists(m => m.info.contains(Type.PartType)) &&
-        Members.argumentsAt(s, clause, c, Nil)._2.isEmpty
+      Members.implicitPart(s.symbols, c) && Members.argumentsAt(s, clause, c, Nil)._2.isEmpty
     )
     parted.fold(s)(c =>
       s.error(

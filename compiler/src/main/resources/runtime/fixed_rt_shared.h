@@ -183,8 +183,8 @@ static inline void check_uncounted(fx_header *h, uint32_t refs) {
 
 /* The end of a cell taken apart: freed with its other children where it is uniquely held (a free,
    not a count operation); released where it is shared, and the moved references duplicated. A static or
-   frame cell needs neither: it refers only to static and frame cells (spec/memory_management.md Rule
-   MM4.2, as built), which have nothing to count. A plain build does not even read those. */
+   frame cell needs neither: what it refers to has nothing to count, as one that borrows a counted cell
+   (spec/memory_management.md Rule MM4.2) never ends here. A plain build does not even read those. */
 void fx_drop_moved(fx_header *h, uint32_t moved) {
     check_filled(h);
     check_live(h);

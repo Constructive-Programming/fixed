@@ -3,6 +3,7 @@ package fixed.typer
 import scala.collection.immutable.{BitSet, IntMap}
 
 import cats.Traverse
+import fixed.ast.Tree
 import fixed.core.{
   Denotation, EffectBound, EffectRow, SymKind, SymbolId, SymbolTable, SymbolicTerm, Type, TypeF, render
 }
@@ -143,6 +144,14 @@ object Members:
     val (s1, _, out) = go(s, t, sub, sub.mapping)
     (s1, out)
 
+  /** The type of function `f` at its use `ref`, with a fresh variable for each type parameter. The table records them: one
+    * that stands in a bound alone (`A` in `C is Folding of A`) is not in the type.
+    */
+  def reference(s: TyperState, f: SymbolId, ref: Tree): (TyperState, Type) =
+    val all = Type.TupleType(s.symbols(f).info :: s.symbols.typeParamsOf(f).map(Type.TypeRef(_, Nil)))
+    val (s1, Type.TupleType(t :: at)) = instantiate(s, all, Subst(IntMap.empty, Set(f))): @unchecked
+    (s1.copy(types = s1.types.instantiated(ref, at)), t)
+
   private def rebuildAll(s: TyperState, ts: List[Type], sub: Subst, m: IntMap[Type])
       : (TyperState, IntMap[Type], List[Type]) =
     val ((s1, m1), out) = Traverse[List].mapAccumulate((s, m), ts) { case ((si, mi), ti) =>
@@ -275,17 +284,30 @@ object Members:
     )
     caps.filterNot(c => caps.exists(d => d != c && s.members.closure(c).contains(d.toInt))).sortBy(_.toInt)
 
-  /** `bound` and the capabilities its `extends` chain reaches, each at the arguments `bound` gives it. */
+  /** `bound` and the capabilities its `extends` chain reaches, each at the arguments `bound` gives it: one without an
+    * `of` clause has the `Part` of the capability that extends it (`Optional of u64` is a `Folding of u64`).
+    */
   def ancestors(symbols: SymbolTable, bound: Type): List[Type] =
     def reach(b: Type, seen: Set[SymbolId]): List[Type] = b match
       case Type.CapRef(c, args, _) if !seen(c) =>
-        val at = symbols.argumentsOf(c, Satisfaction.typeArgs(args))
+        val types = Satisfaction.typeArgs(args)
+        val at = symbols.argumentsOf(c, types)
+        val part = partParam(symbols, c).fold(types.lastOption)(at.get)
+        def passed(p: Type) = p match
+          case Type.CapRef(sup, Nil, names) if implicitPart(symbols, sup) => Type.CapRef(sup, part.toList, names)
+          case _ => replaced(p.substituted(at), part.map(Type.PartType -> _).toMap)
         val supers = symbols(c).info match
           case Type.IsBound(bs) if at.size == symbols.typeParamsOf(c).size => expandAliases(symbols, bs)
           case _                                                           => Nil
-        b :: supers.flatMap(p => reach(p.substituted(at), seen + c))
+        b :: supers.flatMap(p => reach(passed(p), seen + c))
       case _ => Nil
     expandAliases(symbols, List(bound)).flatMap(reach(_, Set.empty))
+
+  /** Rule 5.3: whether capability `c` has no `of` clause and members that use `Part`. */
+  def implicitPart(symbols: SymbolTable, c: SymbolId): Boolean =
+    val members = symbols.membersOf(c).toList
+    !members.exists(m => m.kind == SymKind.TypeParam || m.kind == SymKind.ValueParam) &&
+    members.exists(_.info.contains(Type.PartType))
 
   /** The merge items a receiver of type `resolved` has through its bound (`spec/type_system.md` Rule 6.2.g). */
   def mergesOn(s: TyperState, resolved: Type): Merges.Items =

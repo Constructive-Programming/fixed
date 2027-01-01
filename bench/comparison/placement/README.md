@@ -34,8 +34,11 @@ the same counts. These counts describe the whole run, whereas
 
 Since then the compiler unfolds a derived fold of a list written out in the
 same function. `pint` makes 1 heap allocation and `pstr` 2, for the input
-and output, with no frame cell and no duplication. The recursive readers
-keep the counts above.
+and output, with no frame cell and no duplication. The
+recursive readers kept the counts above until a frame cell could borrow a
+heap reference ([Rule MM4.2](../../../spec/memory_management.md)): `rstr`
+now makes 2 heap allocations, for the input and output, 2,000,000 frame
+cells and no duplication. `rint` is as it was.
 
 See the [compiler performance record](../../../docs/plans/compiler-performance.md)
 for the scope of the optimization and the cases that still require general

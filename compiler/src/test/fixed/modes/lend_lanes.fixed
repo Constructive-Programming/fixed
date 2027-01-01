@@ -1,0 +1,45 @@
+// A cell on a frame that borrows (spec/memory_management.md Rule MM4.2, case 1), read before and after lanes run, its
+// owner used after both; then cells that lanes read, which own what they hold.
+use std.io.Console
+
+data Two:
+    End
+    More(v: String, k: u64, next: Two)
+
+rec fn sum(t: Two) -> u64 =
+    match t:
+        Two.End => 0
+        Two.More(v, k, n) => k.wrappingAdd(if v == "": 1 else: 2).wrappingAdd(sum(n))
+
+fn top(t: Two) -> String =
+    match t:
+        Two.End => ""
+        Two.More(v, _, _) => v
+
+rec fn work(n: u64, a: u64) -> u64 = if n == 0: a else: work(n - 1, (a % 1000003).wrappingMul(31).wrappingAdd(n))
+
+fn across(s: String, n: u64) -> u64 =
+    let t = Two.More(s, n, Two.More(s, 2, Two.End))
+    let before = sum(t)
+    let (a, b) = par (work(n, 1), work(n, 2))
+    let after = sum(t)
+    before.wrappingAdd(a).wrappingAdd(b).wrappingAdd(after).wrappingAdd(if s == "": 1 else: 2)
+
+fn into(s: String, n: u64) -> u64 =
+    let t = Two.More(s, n, Two.More(s, 2, Two.End))
+    let (a, b) = par (sum(t).wrappingAdd(work(n, 1)), work(sum(t), 2))
+    a.wrappingAdd(b).wrappingAdd(if s == "": 1 else: 2)
+
+fn outOf(s: String, n: u64) -> String =
+    let t = Two.More(s, n, Two.More(s, 2, Two.End))
+    let (a, b) = par (top(t), work(n, 2))
+    a.concat(b.show()).concat(s)
+
+rec fn rounds(k: u64, s: String, acc: u64) -> u64 =
+    if k == 0: acc
+    else: rounds(k - 1, s, acc.wrappingAdd(across(s, k.wrappingMul(1000))).wrappingAdd(into(s, k.wrappingMul(1000))))
+
+fn main() -> () with Console =
+    let s = "a".concat(7.show())
+    Console.printLine(rounds(50, s, 0).show())
+    Console.printLine(outOf(s, 1000))

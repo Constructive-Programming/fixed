@@ -1,0 +1,46 @@
+// Functions that build cells which borrow (spec/memory_management.md Rule MM4.2), called while their caller is in the middle
+// of a list whose last cell has its tail still open (Rule MM7.1), on the heap and on the caller's frame.
+use std.io.Console
+
+data Two:
+    End
+    More(v: String, k: u64, next: Two)
+
+rec fn sum(t: Two) -> u64 =
+    match t:
+        Two.End => 0
+        Two.More(v, k, n) => k.wrappingAdd(if v == "": 1 else: 2).wrappingAdd(sum(n))
+
+rec fn most(t: Two) -> u64 =
+    match t:
+        Two.End => 0
+        Two.More(v, k, n) =>
+            let m = most(n)
+            if k > m: k else: m
+
+fn once(s: String, i: u64) -> u64 =
+    let t = Two.More(s, i % 7, Two.More(s, i % 5, Two.End))
+    sum(t).wrappingMul(3).wrappingAdd(most(t))
+
+data L:
+    Nil
+    Cons(h: u64, v: String, t: L)
+
+rec fn table(n: u64, s: String) -> L = if n == 0: L.Nil else: L.Cons(once(s, n), s, table(n - 1, s))
+
+rec fn plain(n: u64, s: String) -> Two = if n == 0: Two.End else: Two.More("-", once(s, n), plain(n - 1, s))
+
+rec fn add(l: L, acc: u64) -> u64 =
+    match l:
+        L.Nil => acc
+        L.Cons(h, v, t) => add(t, acc.wrappingMul(31).wrappingAdd(h).wrappingAdd(if v == "": 1 else: 2))
+
+rec fn keep(n: u64, s: String, l: L) -> L = if n == 0: l else: keep(n - 1, s, table(n, s))
+
+fn main() -> () with Console =
+    let s = "a".concat(7.show())
+    Console.printLine(add(table(100, s), 0).show())
+    Console.printLine(add(keep(5, s, L.Nil), 0).show())
+    let p = plain(50, s)
+    Console.printLine(sum(p).wrappingAdd(most(p)).show())
+    Console.printLine(s)

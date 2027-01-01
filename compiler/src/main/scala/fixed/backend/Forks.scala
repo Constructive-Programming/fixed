@@ -437,7 +437,8 @@ private[backend] object Forks:
         areas = copied(p.placed.areas ++ forked.flatMap(_._2.built)),
         frame = copied(p.placed.frame),
         bare = copied(p.placed.bare) ++ made.flatMap((n, f) => p.placed.bare.get(f).map(n -> _)),
-        framed = copied(p.placed.framed.groupMap(_._1)(_._2)).toSet.flatMap((f, at) => at.map(f -> _))
+        framed = copied(p.placed.framed.groupMap(_._1)(_._2)).toSet.flatMap((f, at) => at.map(f -> _)),
+        borrowing = copied(p.placed.borrowing)
       )
       val whole = total ++ second.collect { case (f, n) if total(f) => n } ++ forked.flatMap(_._2.total)
       Built(

@@ -382,6 +382,14 @@ value such as a stream or a failure: that is `E085`. Nor may it be used
 after the handle was released or moved (`E072`). Return what the closure
 computes, or let the caller open the handle and lend it.
 
+To read a handle counts as an effect of the closure. So a field that
+holds such a closure needs a row variable, as for any other effect:
+`data Box of E: Box(f: () -> u64 with E)`, not `Box(f: () -> u64)`.
+
+A generic function may let out a closure that reads its argument, as in
+`fn later(x: T is Show) -> (() -> String) = () -> x.show()`. It then
+works for numbers and strings, and a call with a handle is `E072`.
+
 The body of a capability's member has the same obligations: a handle it
 opens is released where the body ends, and the member's row must name
 the effects. A caller does not see which body runs, so the capability

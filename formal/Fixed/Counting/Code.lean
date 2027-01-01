@@ -38,6 +38,9 @@ inductive Rhs where
   | cond (c : Atom) (t e : Expr)
   /-- A new cell; without fields it is static, whatever its place. -/
   | con (place : Place) (as : List Atom)
+  /-- A new cell on the function's own frame that borrows argument `i` where bit `i` of `lent` is set, and holds the
+      others as `con own` does (Rule MM4.2, case 1). -/
+  | lend (lent : Nat) (as : List Atom)
   /-- `codes`: its entries, the exclusive one after the shared one. -/
   | closure (codes : List String) (place : Place) (as : List Atom)
   | field (o : Atom) (slot : Nat)

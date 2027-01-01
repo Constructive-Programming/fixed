@@ -112,6 +112,18 @@ library, that proves properties of small models of Fixed.
   Lanes also free what a large array holds. A lane frees only what nothing else refers to, so
   no two lanes want the same cell (`once`), and the caller frees the rest (`ends_ok`).
 
+- **A frame cell that borrows.** A cell on a frame may hold a heap value that
+  it does not own, where the owner surely outlives the cell. The model shows
+  that no step of the runtime looks at such a loan (`step_shown`). The value
+  lives for as long as its owner keeps its reference (`loan_live`), even while
+  callers build lists on the heap, or on a frame if nothing fills a hole that
+  they can reach (`loan_live_spared`). It also lives across lanes that run in
+  between (`loan_join`), and a lane cannot take
+  it over (`lane_refuses`). The compiler makes such cells only in a program it
+  compiles whole: from source, or from packages that a release link compiles
+  again together. That it keeps to the conditions is checked
+  on the counted code of every test program, not proved.
+
 - **Reading a tree without owning it.** A function that only reads a tree may
   borrow it, even when a checked operation that can abort stands between its
   calls of itself: it returns the same value, or stops at the same error, reads

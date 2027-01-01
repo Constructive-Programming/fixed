@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.77
+**Status:** Draft v0.5.78
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.37.
 **Last revised:** 2027-01-01
+
+**Changes from v0.5.77.** Rule 5.8: a value known by a bound gives another bound the arguments that its own writes, through an alias and through `extends`. Before, as built, only a bound that names the same capability was compared, so `first(cells)` with `first(a: C is DenseIndexed of (A, u64)) -> A` and `cells: is RandomAccess of (Cell, u64)` typed as a `u64` where one was expected. A capability without an `of` clause has the `Part` of the one that extends it there; before, `total(Optional.some(9))` with `total(c: C is Folding of u64)` was `B005`.
 
 **Changes from v0.5.76.** Rule 6.5.5.a holds for every capability, a program's own included, and is read from the rows (owner's decision of 2026-12-31, on the effect `Rounding`, `spec/effects.md` Rule E3.6.k): candidates give different results where one of them rounds in a member that gives a `Self`. Before, the prelude's `Decimal` and `ExactDecimal` were named by the rule. So two candidates of `is Numeric`, one of them `Decimal64`, are `E064` too; before, a score decided. Rule 5.13, item 2: `Rounding` in a constant.
 
@@ -630,6 +632,8 @@ A direct alias such as `type Map = Indexed` preserves capability identity. A bou
 If a constituent `Ci` declares more type parameters than the alias receives, the unspecified parameters remain **abstract** (fresh type variables introduced at the use site, scoped to the same signature).
 
 `of`-distribution applies before `extends`-flattening: an alias's `of` arguments are propagated to its constituent caps before those caps' inherited members are inlined into the obligation set.
+
+A value whose type is known by a bound, an anonymous one or that of a type parameter, satisfies another bound at the arguments that its own gives, through aliases and through `extends`. With `type Cells = Updating of (Cell, u64)`, a value of `is Cells` is a `DenseIndexed of (Cell, u64)`; where `DenseIndexed of (u64, u64)` is wanted, it is `T010`. A capability without an `of` clause has the `Part` of the one that extends it (Rule 5.3): a value of `is Optional of u64` is a `Folding of u64`. A capability that several parts of the bound reach holds at the arguments of each.
 
 **Rule 5.8.a (An alias of capabilities written bare).** Where a type is written, the name of an alias of two or more capabilities, with or without `of` arguments, is its anonymous bound: `fn f(b: Bytes) -> Bytes` is `fn f(b: is Bytes) -> is Bytes` (owner's decision of 2026-12-21). Each occurrence is a bound of its own, as each `is` is (§5.1): in `fn f(b: Bytes, c: Bytes)`, `b` and `c` may have different types, and a function that compares them names one type, `fn f(b: B is Bytes, c: B)`. An alias of one capability (`type Map = Indexed`) is that capability, as above. A static call qualified by such an alias, `Bytes.cons(h, t)`, is the static member of that name of the first capability of the alias whose `extends` chain declares it (`Sequencing.cons`), and where nothing else is expected its result is a value of the alias's bound, so `Bytes.empty()` builds what `is Bytes` selects. *(As built: the alias must be declared with `type`; `T001` where none of its capabilities declares the member.)*
 

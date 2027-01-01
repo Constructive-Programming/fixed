@@ -125,6 +125,18 @@ class ConstantSuite extends munit.FunSuite:
       "let a: u64 = deep(1)\n" -> "`a` has no value: its calls are nested more than 100000 deep"
     ).foreach((constant, message) => assertEquals(why(constant), List((DiagCode.E114, message))))
 
+  test("a constant is computed beside a call that drops a value of a type that a bound alone names"):
+    val code =
+      """let table: Array of u64 = multiples(6)
+        |fn multiples(n: u64) -> Array of u64 with Overflow = Updating.tabulate(n, (i) -> i * n)
+        |fn swap(a: C is Updating of (A, u64), i: u64, j: u64) -> C with OutOfBounds =
+        |    let x = a.at(i)
+        |    let y = a.at(j)
+        |    a.set(i, y).set(j, x)
+        |fn main() -> u64 with OutOfBounds = swap(table, 0, 2).at(0)
+        |""".stripMargin
+    assertEquals(errors(code), Nil)
+
   test("a refinement needs the value of a constant that does not need the refinement"):
     val f = "fn f(x: u64 is low(a)) -> u64 = x\n"
     assertEquals(

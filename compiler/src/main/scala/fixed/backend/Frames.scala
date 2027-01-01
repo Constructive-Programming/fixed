@@ -20,7 +20,7 @@ import fixed.backend.Expr.{Let, Ret}
   * argument of a direct call whose parameter is not kept ([[kept]]), or is to the callee a cell of the area that the
   * call gives it; for `Dest`, the result. And:
   *   - A cell with an area holds only static cells and cells of that area, so a reset owes no `drop` (Rule MM4.2
-  *     without a drop list). The result of a call is one of these only where every value the callee returns is; a
+  *     without a drop list; [[Loans]] then adds cells that borrow what they hold). The result of a call is one of these only where every value the callee returns is; a
   *     parameter counts as one of `Dest` where every call passes such a cell, or the hole of one, for the area it gives.
   *   - A value in `Dest` is in the result on every path that returns ([[surely]]), so a call leaves nothing else in
   *     its caller's area, however many steps a loop took. A call that aborts leaves what it had built there; the caller
@@ -51,6 +51,8 @@ import fixed.backend.Expr.{Let, Ret}
   * @param bare per function, the variables that hold bare cells, laid out without the count word
   * @param framed the parameters, by function and index, that surely get a cell of a frame, or a static one, at every call,
   *   which a build with `internal` off tests ([[EmitLLVM]], `fx_framed`)
+  * @param borrowing per function, the constructors of its own area whose cells borrow the counted references they are
+  *   given ([[Loans]]); their variables, with what is read from them, are in `frame`
   */
 final case class Frames(
     fns: List[Fn],
@@ -58,7 +60,8 @@ final case class Frames(
     frame: Map[String, Set[String]],
     clones: Map[String, String],
     bare: Map[String, Set[String]],
-    framed: Set[(String, Int)]
+    framed: Set[(String, Int)],
+    borrowing: Map[String, Set[String]]
 ):
   /** The function whose code `f` is: the one a `#bare` clone is a clone of, else `f`. */
   def origin(f: String): String = clones.getOrElse(f, f)
@@ -176,7 +179,7 @@ object Frames:
     * function's result; `Rebuilt(x)`, the cell `x` is built in its memory with no test, and `Put(x)`, a field of such an `x`
     * ([[inPlace]]); `Out`, anything else.
     */
-  private enum Use:
+  private[backend] enum Use:
     case Into(x: String)
     case In(x: String)
     case Arg(f: String, i: Int, y: String)
@@ -185,7 +188,7 @@ object Frames:
     case Read, Shown, Result, Out
 
   /** A function's uses, the variables each variable flows into, and its `let`s. */
-  final private case class Facts(fn: Fn):
+  final private[backend] case class Facts(fn: Fn):
     val defs: Map[String, Rhs] = Core.lets(fn.body).map((x, r) => x.name -> r).toMap
 
     /** The parameters with a reference or a hole's address, and their positions. */
@@ -278,7 +281,7 @@ object Frames:
     def callee(x: String): Option[String] = defs.get(x).collect { case Rhs.Call(g, _, false) => g }
 
   /** Every cell on the heap (`--no-frames`). */
-  def none(fns: List[Fn]): Frames = Frames(fns, Map.empty, Map.empty, Map.empty, Map.empty, Set.empty)
+  def none(fns: List[Fn]): Frames = Frames(fns, Map.empty, Map.empty, Map.empty, Map.empty, Set.empty, Map.empty)
 
   /** `exported`: the functions other packages call; `fips`: the `fip fn`s. */
   def apply(
@@ -303,21 +306,15 @@ object Frames:
       frame ++ bareOf.map { case (c, (g, vs)) => c -> (frame(g) ++ vs) },
       bareOf.map { case (c, (g, _)) => c -> g },
       bare ++ bareOf.map { case (c, (_, vs)) => c -> vs },
-      framed ++ bareOf.toList.flatMap { case (c, (g, _)) => framed.collect { case (`g`, i) => c -> i } }
+      framed ++ bareOf.toList.flatMap { case (c, (g, _)) => framed.collect { case (`g`, i) => c -> i } },
+      Map.empty
     )
 
   /** `roots` and every variable `edges` reaches from them. */
   private def closure(roots: Set[String], edges: Map[String, List[String]]): Set[String] =
-    @annotation.tailrec
-    def go(todo: List[String], seen: Set[String]): Set[String] =
-      todo match
-        case Nil       => seen
-        case x :: rest =>
-          val next = edges.getOrElse(x, Nil).distinct.filterNot(seen)
-          go(next ++ rest, seen ++ next)
-    go(roots.toList, roots)
+    Core.closure(roots, edges.getOrElse(_, Nil))
 
-  private def vars(as: List[Atom]): List[String] = as.flatMap(Core.refsVar).map(_.name)
+  private[backend] def vars(as: List[Atom]): List[String] = as.flatMap(Core.refsVar).map(_.name)
 
   private def followed(as: List[Atom]): List[String] =
     as.collect { case v: Atom.Var if v.ctype.refs || v.ctype == CType.Hole => v.name }

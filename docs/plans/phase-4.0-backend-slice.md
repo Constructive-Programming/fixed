@@ -242,13 +242,9 @@ device address spaces, and `llvm-link` casts the references (`spec/compilation_m
     within 120 s: `timeout` kills the launcher and the message says the device did not answer and
     may still hold the kernel. Not in CI. Without a GPU it checks that the device runtime defines
     what the host runtime exports, the refusals and the time limit.
-    **The port has not run on a device since it was written** (the GPU stayed busy, and the
-    owner dropped device testing for now). Not run: the examples on amdgcn; parsing, `f64` show
-    and `trim`; parameterised immediates and guarded reuse (`--no-specialise`); holes that abort
-    part way and total ones; the table built at run time; the overflow and division panics; the
-    arena limit (status 102); the non-tail recursion 2,000 deep. Caution for whoever enables
-    them: a kernel that does not end cannot be stopped from the host and may hold the GPU until
-    it is reset, which is why each program runs on the host first. During the integration
+    With the device tests on, the suite passed on a `gfx1151` on 2026-12-26, and again on
+    2027-01-01 (130 tests, at `4ced71b1` of pull request #77). Caution for whoever enables them:
+    a kernel that does not end cannot be stopped from the host and may hold the GPU until it is reset, which is why each program runs on the host first. During the integration
     (2026-11-25) a test kernel with an endless loop (a bug since fixed) was killed on the host;
     the GPU then stayed busy with no owner process, which no test could undo.
   - **Leak check in native runs:** allocations equal frees at exit. This checks RC insertion on every run.

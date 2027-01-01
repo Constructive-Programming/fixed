@@ -34,8 +34,11 @@ final case class Need(root: Demand, parts: Map[Need.Part, Demand]):
 
 object Demands:
 
-  /** The analysis over hand-built Core, with no source types. */
-  def untyped(fns: List[Fn]): Demands = Demands(fns, _ => None, (_, _) => None, (_, _) => None)
+  /** The analysis over Core with no source types: hand-built, or shipped ([[Relink]]), of which `reused` says what an
+    * analysis with types found.
+    */
+  def untyped(fns: List[Fn], reused: Map[(String, String), String] = Map.empty): Demands =
+    Demands(fns, _ => None, (_, _) => None, (_, _) => None, reused)
 
   /** The analysis over `fns`, its result, and each type lowering recorded by its part key rendering. */
   def analyse(
@@ -79,12 +82,14 @@ final class DemandTable(val params: Map[String, List[Need]], val reuses: Map[Str
   * @param typeKey the type rendering of a variable lowering typed, if any
   * @param slotKey the type rendering of slot `slot` of a value of the given type key
   * @param cellSize the payload slot count of variant `tag` of a value of the given type key
+  * @param reused for a function and a constructor's result in it, the variable whose cell is known to be of its size
   */
 final class Demands(
     fns: List[Fn],
     private[backend] val typeKey: String => Option[String],
     slotKey: (String, Int) => Option[String],
-    cellSize: (String, Int) => Option[Int]
+    cellSize: (String, Int) => Option[Int],
+    reused: Map[(String, String), String] = Map.empty
 ):
   /** Where a variable's value lives: a root variable and the slot path below it. */
   final private[backend] case class Path(root: String, slots: List[Int]):
@@ -145,7 +150,7 @@ final class Demands(
       case Ret(a)            => uses(List(a), Need.own)
       case Let(x, rhs, body) =>
         val live = (names(body) - x.name) ++ ctx.after
-        val reused = reuse(x, rhs, live, ctx)
+        val reused = reuse(x, rhs, live, ctx, fn)
         reused.foreach(reuses(fn)(x.name) = _)
 
         /** Branches first (they do not depend on what the rest demands of `x`): a cell a branch's
@@ -238,7 +243,7 @@ final class Demands(
     * owner. Nor did one that died inside an earlier branch, which dropped it. The variant of a
     * candidate is known inside a `Switch` case, or always for single-variant types.
     */
-  private def reuse(x: Atom.Var, rhs: Rhs, live: Set[String], ctx: Ctx): Option[String] =
+  private def reuse(x: Atom.Var, rhs: Rhs, live: Set[String], ctx: Ctx, fn: String): Option[String] =
     rhs match
       /** Pointer or immediate: `x`'s Core type. An immediate is no cell, so it reuses none; nor is
         * an immediate variable a candidate (`cellSize` has none for its type).
@@ -246,10 +251,11 @@ final class Demands(
       case Rhs.Con(_, fields) if fields.nonEmpty && x.ctype.boxed =>
         val inFields = fields.flatMap(Core.refsVar).map(v => ctx.path(v.name))
         val products = ctx.keys.collect { case (v, k) if cellSize(k, 1).isEmpty && cellSize(k, 0).isDefined => v -> 0 }
-        (products ++ ctx.tags).toList.sortBy(_._1).collectFirst {
+        val known = reused.get(fn -> x.name)
+        (products ++ ctx.tags ++ known.map(_ -> 0)).toList.sortBy(_._1).collectFirst {
           case (v, tag)
               if !ctx.paired.exists(ctx.path(_) == ctx.path(v)) && !inFields.exists(_.covers(ctx.path(v))) &&
-                ctx.keys.get(v).flatMap(cellSize(_, tag)).contains(fields.size) &&
+                (known.contains(v) || ctx.keys.get(v).flatMap(cellSize(_, tag)).contains(fields.size)) &&
                 !live.exists(l => ctx.path(l).covers(ctx.path(v))) &&
                 !ctx.kept.exists(_.covers(ctx.path(v))) &&
                 !ctx.moved.exists(_.covers(ctx.path(v))) =>

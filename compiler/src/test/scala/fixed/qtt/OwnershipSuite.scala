@@ -80,8 +80,48 @@ class OwnershipSuite extends munit.FunSuite:
     val later = "fn later(x: T) -> (() -> bool) =\n    let f = () -> seen(x)\n    f\nfn seen(_x: T) -> bool = true\n"
     assertEquals(modes(compile(later), "later"), List(ParamMode.Duplicate))
 
+  test(
+    "a closure that reads a value of a type parameter: the function takes no resource where it lets the closure out"
+  ):
+    val types = "cap Num:\n    fn num -> u64\nHandle satisfies Num:\n    fn num = self.n\n" +
+      "effect Ask:\n    fn ask(f: () -> u64) -> ()\n" +
+      "data Kept:\n    Kept(run: () -> u64)\ndata Open of E:\n    Open(run: () -> u64 with E)\n" +
+      "fn apply(f: (A) -> B, a: A) -> B = f(a)\n"
+    def run(result: String, body: String) = errors(compile(
+      types + s"fn run(x: T is Num) -> $result =\n" + body.linesIterator.map("    " + _).mkString("", "\n", "\n") +
+        "fn caller() -> () with Console + Ask + Fail of (() -> u64) =\n    let h = Handle.Handle(3)\n" +
+        "    let _ = run(h)\n    Ask.ask(() -> 1)\n    Fail.fail(() -> 1)\n"
+    ))
+    val out = List(
+      "(() -> u64)" -> "let y = x\n() -> y.num",
+      "(() -> u64)" -> "fn f() -> u64 = x.num\nf",
+      "List of (() -> u64)" -> "[() -> 1, () -> x.num]",
+      "() with Ask" -> "Ask.ask(() -> x.num)",
+      "u64 with Fail of (() -> u64)" -> "Fail.fail(() -> x.num)",
+      "u64" -> "let k = Kept.Kept(() -> x.num)\n(k.run)()"
+    )
+    out.foreach((result, body) => assertEquals(run(result, body), List(DiagCode.E072), body))
+
+    /** The closure reads the parameter of a lambda: no parameter of `run` is to blame, so its type parameter is. */
+    assertEquals(run("(() -> u64)", "apply((n) -> () -> n.num, x)"), List(DiagCode.E085))
+    val stays = List(
+      "u64" -> "let f = () -> x.num\nlet g = () -> f()\ng()",
+      "u64" -> "let k = Open.Open(() -> x.num)\n(k.run)()",
+      "u64" -> "fn f(n: u64) -> u64 = n.wrappingAdd(x.num)\n[1, 2].fold(0, (a, b) -> a.wrappingAdd(f(b)))"
+    )
+    stays.foreach((result, body) => assertEquals(run(result, body), Nil, body))
+
+  test("a clause that resumes in a closure may own a resource that the closure does not read"):
+    val src = "effect Get:\n    multishot fn get() -> u64\n" +
+      "fn later() -> (() -> u64 with Console) with Console =\n    let f = handle (() ->\n" +
+      "            let a = Get.get()\n            () -> a)():\n        Get.get() =>\n" +
+      "            let n = match Handle.Handle(3):\n                h => h.n\n            () -> resume(n)()\n    f\n"
+    assertEquals(errors(compile(src)), Nil)
+
   test("a closure that reads an owner is not used after the owner moved, nor taken out of its scope by an abort"):
     val types = "data Kept:\n    Kept(run: () -> u64)\n" +
+      "data Open of E:\n    Open(run: () -> u64 with E)\n" +
+      "effect Ask:\n    fn ask(f: () -> u64) -> ()\n" +
       "effect Stop:\n    fn stop(f: () -> u64) -> !\n" +
       "fn eat(consume h: Handle) -> () with Console = h.release()\n" +
       "fn both(f: () -> u64, consume h: Handle) -> u64 with Console =\n    h.release()\n    f()\n" +
@@ -100,7 +140,8 @@ class OwnershipSuite extends munit.FunSuite:
       s"${read}let g = () -> f()\nh.release()\ng()",
       s"${read}both(f, h)",
       "fn f() -> u64 = h.n\nh.release()\nf()",
-      "let k = Kept.Kept(() -> h.n)\nh.release()\n(k.run)()",
+      "let k = Open.Open(() -> h.n)\nh.release()\n(k.run)()",
+      "let l = [() -> h.n]\nh.release()\nl.fold(0, (a, g) -> a.wrappingAdd(g()))",
       s"let f = $caught\nh.release()\nf()"
     )
     moved.foreach(body => assertEquals(run("")(body), List(DiagCode.E072), body))
@@ -108,13 +149,17 @@ class OwnershipSuite extends munit.FunSuite:
       " + Fail of (() -> u64)" -> "Fail.fail(() -> h.n)",
       " + Fail of (() -> u64)" -> s"${read}Fail.fail(f)",
       " + Fail of (() -> u64)" -> "raise(() -> h.n)",
-      " + Stop" -> "Stop.stop(() -> h.n)"
+      " + Stop" -> "Stop.stop(() -> h.n)",
+      " + Ask" -> "Ask.ask(() -> h.n)\n0",
+      "" -> "let k = Kept.Kept(() -> h.n)\n(k.run)()"
     )
     aborted.foreach((row, body) => assertEquals(run(row)(body), List(DiagCode.E085), body))
 
     /** The clause that catches the closure is inside the scope of the owner, or nothing reads a moved one. */
     val valid = List(
       "" -> s"${read}let n = f()\nh.release()\nn",
+      "" -> "let k = Open.Open(() -> h.n)\n(k.run)()",
+      "" -> "let l = [() -> h.n]\nl.fold(0, (a, g) -> a.wrappingAdd(g()))",
       "" -> s"${read}if f() == 3:\n    h.release()\n    0\nelse: f()",
       "" -> "let n = handle Fail.fail(() -> h.n):\n    Fail.fail(g) => g()\nh.release()\nn",
       "" -> s"${read}h.release()\nlet k = Handle.Handle(4)\nlet f = () -> k.n\nf()",
@@ -853,3 +898,14 @@ class OwnershipSuite extends munit.FunSuite:
         "    fn release =\n        let _ = self.x\n        ()\n" +
         "fn f() -> () with Console =\n    let _g = G.G(1)\n"
     assertEquals(errors(compile(src)), List(DiagCode.E080))
+
+  test("a cleanup of an element that no bound names is `E080`, in a nested function too"):
+    val count = "fn count(c: C is Folding of A) -> u64 = c.fold(0, (n, _) -> n.wrappingAdd(1))\n"
+    def found(bound: String) =
+      val via = s"fn via(d: D is $bound) -> u64 = count(d)\n"
+      List(via, s"fn f() -> u64 =\n    ${via}    1\n").map(code => compile(count + code).diagnostics.filter(_.isError))
+    found("Folding").foreach { ds =>
+      assertEquals(ds.map(_.code), List(DiagCode.E080))
+      assert(ds.head.message.startsWith("`via` cleans up values of type `A` of `count`"), ds)
+    }
+    found("Folding of B").foreach(ds => assertEquals(ds, Nil))

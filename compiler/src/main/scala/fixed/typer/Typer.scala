@@ -25,14 +25,14 @@ object Typer:
   /** Type an expression against prototype `pt`. */
   def typedExpr(s: TyperState, tree: Tree, pt: Proto)(using ctx: Context): (TyperState, Type) =
     val (s1, t) = tree match
-      case _: Trees.IntLit             => literal(s, i64)
-      case _: Trees.FloatLit           => literal(s, f64)
-      case _: Trees.StringLit          => (s, Type.TypeRef(s.symbols.prelude("String"), Nil))
-      case _: Trees.CharLit            => (s, Type.PrimType("char"))
-      case _: Trees.BoolLit            => (s, bool)
-      case _: Trees.UnitLit            => (s, Type.UnitType)
-      case t @ Trees.Ident(name, span) =>
-        val (s1, ty) = typedIdent(s, name, span)
+      case _: Trees.IntLit    => literal(s, i64)
+      case _: Trees.FloatLit  => literal(s, f64)
+      case _: Trees.StringLit => (s, Type.TypeRef(s.symbols.prelude("String"), Nil))
+      case _: Trees.CharLit   => (s, Type.PrimType("char"))
+      case _: Trees.BoolLit   => (s, bool)
+      case _: Trees.UnitLit   => (s, Type.UnitType)
+      case t: Trees.Ident     =>
+        val (s1, ty) = typedIdent(s, t)
         (Ranges.ident(s1, t), ty)
       case Trees.TupleExpr(elems, _) =>
         val (s2, ts) = typedAll(s, elems)
@@ -99,12 +99,9 @@ object Typer:
     }
 
   private[typer] def unify(s: TyperState, span: Span, expected: Type, actual: Type): TyperState =
-    solve(
-      s,
-      span,
-      s.unifying.unify(expected, actual, Members.isNumeric(s, _)),
-      Rows.hint(s, List(expected, actual))
-    )(mismatch(s, expected, actual))
+    val result = s.unifying.unify(expected, actual, Members.isNumeric(s, _))
+    val escaped = if result.isLeft then OwnerReads.escaped(s, List(expected, actual), span) else None
+    escaped.getOrElse(solve(s, span, result, Rows.hint(s, List(expected, actual)))(mismatch(s, expected, actual)))
 
   /** `expected X, got Y`. Where both print the same (two anonymous bounds `is Show`), each
     * anonymous bound is named by the value parameter of its signature that has it: "the type of
@@ -161,24 +158,24 @@ object Typer:
           u.obligations.foldLeft(pending) { case (si, (value, bound)) => Satisfaction.adoptRows(si, value, bound) }
     )
 
-  private[typer] def show(s: TyperState, t: Type): String = s.symbols.render(s.unifier.zonk(t))
+  private[typer] def show(s: TyperState, t: Type): String =
+    s.symbols.render(OwnerReads.erased(s.symbols)(s.unifier.zonk(t)))
 
   /** Numeric literals are polymorphic (`spec/type_system.md`): a fresh `Numeric` variable defaulting to `default`. */
   private def literal(s: TyperState, default: Type): (TyperState, Type) =
     val (u, v) = s.unifier.fresh(numeric = true, default = Some(default))
     (s.copy(unifier = u), v)
 
-  private def typedIdent(s: TyperState, name: String, span: Span)(using ctx: Context): (TyperState, Type) =
-    ctx.lookup(name) match
-      case None     => (s.error(DiagCode.T001, span, s"not found: $name"), Type.NeverType)
+  private def typedIdent(s: TyperState, t: Trees.Ident)(using ctx: Context): (TyperState, Type) =
+    ctx.lookup(t.name) match
+      case None     => (s.error(DiagCode.T001, t.span, s"not found: ${t.name}"), Type.NeverType)
       case Some(id) =>
         val d = s.symbols(id)
-        val used = Ranges.reference(s, id, span)
+        val used = Ranges.reference(s, id, t.span)
         d.kind match
-          case SymKind.ValueParam | SymKind.Local => (used, d.info)
-          case SymKind.Fn                         =>
-            Members.instantiate(used, d.info, Members.Subst(IntMap.empty, Set(id)))
-          case _ => (s.error(DiagCode.T008, span, s"$name is not a value"), Type.NeverType)
+          case SymKind.ValueParam | SymKind.Local => (OwnerReads.performed(used, d, t.span), d.info)
+          case SymKind.Fn                         => Members.reference(used, id, t)
+          case _ => (s.error(DiagCode.T008, t.span, s"${t.name} is not a value"), Type.NeverType)
 
   private[typer] def typedAll(s: TyperState, trees: List[Tree])(using Context): (TyperState, List[Type]) =
     Traverse[List].mapAccumulate(s, trees)(typedExpr(_, _, Proto.Wildcard))
@@ -863,7 +860,7 @@ object Typer:
     val (s1, subject, raw) = Effects.isolated(s)(typedExpr(_, h.subject, Proto.Wildcard))
 
     /** ponytail: row variables solved after the subject (by a later callback) bypass this handler. */
-    val performed = raw.flatMap((e, span) => Effects.expand(s1, List(e)).map(_ -> span))
+    val performed = OwnerReads.outer(s1, raw, s.symbols.nextId)
     val (s2, result) = (h.returnClause, pt) match
       case (None, _) if subject != Type.NeverType => (s1, subject)
       case (_, Proto.ExpectedType(e))             => (s1, e)
@@ -882,12 +879,13 @@ object Typer:
         Traverse[List].mapAccumulate(_, h.operationClauses)(typedClause(_, _, result, performed, more))
       )
       val passed = performed.filterNot((e, _) => handled.flatten.exists(Effects.handles(typed, _, e)))
-      val row = (passed ++ own ++ returns).distinct
+      val row = (passed ++ OwnerReads.outer(typed, own ++ returns, s.symbols.nextId)).distinct
       val missing = if moves then Effects.known(typed, row).filterNot((e, _) => more.exists(_._1 == e)) else Nil
       if missing.isEmpty then (typed, handled, row) else clauses(more ++ missing)
     lazy val moves = h.operationClauses.exists(c => Effects.resumesElsewhere(c.body)(_ => true))
     val named = h.operationClauses.flatMap(c => ctx.lookup(c.effect))
-    val outside = performed.filterNot((e, _) => named.contains(e.sym)) ++ returns
+    val outside = performed.filterNot((e, _) => named.contains(e.sym)) ++
+      OwnerReads.outer(s3, returns, s.symbols.nextId)
     val (typed, handled, row) = clauses(if moves then Effects.known(s3, outside) else Nil)
     val names = handled.flatten
     val s4 = Effects.unreachableClauses(typed, h.operationClauses.zip(handled))

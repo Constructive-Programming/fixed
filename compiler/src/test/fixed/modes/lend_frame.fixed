@@ -1,0 +1,143 @@
+// Cells on a frame that borrow the texts and lists they hold (spec/memory_management.md Rule MM4.2, case 1), and cells
+// beside them that may not: their owner ends first, or the cell or what it holds leaves the function.
+use std.io.Console
+
+data Two:
+    End
+    More(v: String, k: u64, next: Two)
+
+rec fn sum(t: Two) -> u64 =
+    match t:
+        Two.End => 0
+        Two.More(v, k, n) => k.wrappingAdd(if v == "": 1 else: 2).wrappingAdd(sum(n))
+
+rec fn most(t: Two) -> u64 =
+    match t:
+        Two.End => 0
+        Two.More(v, k, n) =>
+            let m = most(n)
+            if k > m: k else: m
+
+rec fn text(t: Two) -> String =
+    match t:
+        Two.End => ""
+        Two.More(v, k, n) => v.concat(k.show()).concat(text(n))
+
+rec fn last(t: Two, s: String) -> String =
+    match t:
+        Two.End => s
+        Two.More(v, k, n) => last(n, v)
+
+// Every caller uses the text again.
+fn once(s: String, i: u64) -> u64 =
+    let t = Two.More(s, i % 3, Two.More(s, 1, Two.End))
+    sum(t).wrappingAdd(most(t))
+
+rec fn go(n: u64, s: String, acc: u64) -> u64 =
+    if n == 0: acc else: go(n - 1, s, acc.wrappingAdd(once(s, n)) % 1000003)
+
+// A text that could grow in place is not its cell's alone.
+fn grown(s: String) -> String =
+    let a = s.concat("-")
+    let t = Two.More(a, 1, Two.More(a, 2, Two.End))
+    let x = sum(t)
+    let b = a.concat("mid")
+    let y = sum(t)
+    a.concat("end").concat(b).concat(x.show()).concat(y.show())
+
+data L:
+    Nil
+    Cons(h: u64, t: L)
+
+data Q:
+    None
+    Some(l: L, k: u64, next: Q)
+
+rec fn upTo(n: u64, acc: L) -> L = if n == 0: acc else: upTo(n - 1, L.Cons(n, acc))
+
+rec fn add(l: L, acc: u64) -> u64 =
+    match l:
+        L.Nil => acc
+        L.Cons(h, t) => add(t, acc.wrappingAdd(h))
+
+rec fn double(l: L) -> L =
+    match l:
+        L.Nil => L.Nil
+        L.Cons(h, t) => L.Cons(h.wrappingMul(2), double(t))
+
+rec fn all(q: Q) -> u64 =
+    match q:
+        Q.None => 0
+        Q.Some(l, k, r) => add(l, k).wrappingAdd(all(r))
+
+// `double` would reuse the cells of a list that no one else has.
+fn inPlace(n: u64) -> String =
+    let a = upTo(n, L.Nil)
+    let q = Q.Some(a, 1, Q.Some(a, 2, Q.None))
+    let x = all(q)
+    let d = double(a)
+    let y = all(q)
+    let e = double(a)
+    x.show().concat(" ").concat(add(d, y).show()).concat(" ").concat(add(e, 0).show())
+
+rec fn checked(q: Q, lim: u64) -> u64 with Fail of String =
+    match q:
+        Q.None => 0
+        Q.Some(l, k, r) =>
+            let x = add(l, k)
+            if x > lim: Fail.fail("over") else: x.wrappingAdd(checked(r, lim))
+
+// An abort leaves the function while the cell borrows.
+fn aborted(lim: u64) -> String =
+    let a = upTo(5, L.Nil)
+    let q = Q.Some(a, 1, Q.Some(a, 20, Q.None))
+    let r = handle checked(q, lim).show():
+        Fail.fail(e) => e
+    r.concat(" ").concat(add(a, all(q)).show()).concat(" ").concat(add(a, 0).show())
+
+// The text ends with the cell, before it, and on one path only: these cells own it.
+fn early(n: u64) -> u64 =
+    let s = n.show().concat("!")
+    let t = Two.More(s, 1, Two.End)
+    let a = text(Two.More(s, 2, Two.End))
+    sum(t).wrappingAdd(if a == "7!2": 100 else: 200)
+
+fn partly(n: u64) -> u64 =
+    let s = n.show().concat("?")
+    let t = Two.More(s, 1, Two.More(s, 2, Two.End))
+    let a = sum(t)
+    if n == 3: (if s == "3?": a else: 0) else: a
+
+// The text read from the cell leaves, and the cell itself does.
+fn leaves(s: String) -> String = last(Two.More(s, 1, Two.More(s.concat("+"), 2, Two.End)), "")
+
+rec fn made(s: String, n: u64) -> Two = if n == 0: Two.End else: Two.More(s, n, made(s, n - 1))
+
+multishot effect Choice:
+    fn choose() -> bool
+
+// What follows `choose` runs twice.
+fn chosen(a: L) -> u64 with Choice =
+    let q = Q.Some(a, 1, Q.Some(a, 2, Q.None))
+    let x = all(q)
+    let y = if Choice.choose(): 1 else: 2
+    add(a, x.wrappingAdd(all(q).wrappingMul(y)))
+
+fn resumed(n: u64) -> String =
+    let a = upTo(n, L.Nil)
+    let r = handle chosen(a).show():
+        Choice.choose() => resume(true).concat(" ").concat(resume(false))
+    r.concat(" ").concat(add(a, 0).show())
+
+fn main() -> () with Console =
+    let s = "a".concat(7.show())
+    Console.printLine(go(1000, s, 0).show())
+    Console.printLine(grown(s))
+    Console.printLine(inPlace(5))
+    Console.printLine(aborted(20))
+    Console.printLine(aborted(100))
+    Console.printLine(early(7).show())
+    Console.printLine(partly(3).wrappingAdd(partly(4)).show())
+    Console.printLine(leaves(s))
+    Console.printLine(text(made(s, 3)))
+    Console.printLine(resumed(4))

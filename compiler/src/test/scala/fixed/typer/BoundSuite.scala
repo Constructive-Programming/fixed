@@ -398,7 +398,13 @@ class BoundSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(typedUnit(q + same).diags, Nil)
     val mixed =
       "fn g(m: is Quantity of Meters, s: is Quantity of Seconds) -> is Quantity of Meters with Rounding = add(m, s)\n"
-    assertEquals(codes(typedUnit(q + mixed)), List(DiagCode.T010))
+    assertEquals(
+      typedUnit(q + mixed).diags.map(d => (d.code, d.message)),
+      List(
+        DiagCode.T010 -> "is Quantity of Seconds does not satisfy Quantity of Meters",
+        DiagCode.T010 -> "Seconds does not satisfy Meters"
+      )
+    )
 
   test("3.1.M2: values flowing into `is` bounds must satisfy them (T010)"):
     val sum = "fn total(xs: is Folding of (N is Numeric)) -> N with Arithmetic = xs.fold(0, (a, x) -> a + x)\n"

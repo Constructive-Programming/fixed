@@ -36,6 +36,7 @@ import Fixed.Memory.Runtime.Borrow
 import Fixed.Memory.Runtime.Framed
 import Fixed.Memory.Runtime.Spare
 import Fixed.Memory.Runtime.Results
+import Fixed.Memory.Runtime.Lent
 import Fixed.Layout
 import Fixed.LocalClause
 import Fixed.Spines
