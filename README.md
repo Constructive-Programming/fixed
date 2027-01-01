@@ -492,6 +492,11 @@ benchmarks guide and of the landing page; `--check` tests that the pages agree w
 Packages ([`bench/packages/`](bench/packages/README.md)): seven programs divided into packages. `run.py` compares the
 code that compilers make of them, and `times.py` the time of compiles and links after edits.
 
+The performance gate (`.github/workflows/performance.yml`) blocks a change that costs more than 1% in instructions or
+cells, 5% in compiler memory, or 20% in run time or build time. A commit message can accept a loss with
+`Bench-accept: <program> <reason>`. The limits, the baseline and how to run it are in
+[`bench/comparison/README.md`](bench/comparison/README.md#the-performance-gate).
+
 Continuous benchmarks (`.github/workflows/benchmarks.yml`): every Monday and on demand
 (`gh workflow run benchmarks.yml`), a GitHub-hosted runner measures Fixed against C, Rust, Bend, Goose
 and Blood, and the front end, and checks every answer of the native programs. It publishes a summary and a
