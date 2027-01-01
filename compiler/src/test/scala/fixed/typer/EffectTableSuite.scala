@@ -38,6 +38,8 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(diags(guarded + "fn big() -> u64 = triple(u64.max)\n"), List(undeclared("Overflow", "big")))
     val always = "fn fail(n: u64) -> u64 with Overflow = Overflow.overflow()\nfn f() -> u64 = fail(1)\n"
     assertEquals(diags(always), List(undeclared("Overflow", "f")), "no condition: never removable")
+    val behind = "fn g(n: u64) -> u64 with Overflow = if n > 9: fail(n) else: n\nfn h() -> u64 = g(9)\n"
+    assertEquals(diags(always.linesIterator.next() + "\n" + behind), Nil, "a call that the conditions do not reach")
 
   test("a callee's table composes into its caller's, its parameters equal to the arguments"):
     val thrice = "fn thrice(n: u64) -> u64 with Overflow = triple(n + 1)\n"
@@ -379,9 +381,13 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
 
   test("the table of a fn: an entry per site, None where one site has none"):
     val two = "fn two(n: u64, m: u64) -> u64 with Overflow = n * 3 + m * 5\n"
-    val s = typedUnit(two + "fn mixed(n: u64, f: (u64) -> u64 with Overflow) -> u64 with Overflow = f(n) + n\n")
+    val refined = "fn within(n: u64) -> cap of u64 =\n    prop small: Self < n\n\n" +
+      "fn held(n: u64 is within(9)) -> u64 with Overflow = Overflow.overflow()\n"
+    val mixed = "fn mixed(n: u64, f: (u64) -> u64 with Overflow) -> u64 with Overflow = f(n) + n\n"
+    val s = typedUnit(two + mixed + refined)
     def table(name: String) = s.tables.collectFirst { case (id, t) if s.symbols(id).name == name => t }
     val overflow = s.symbols.prelude("Overflow")
     val sites = List("n * 3", "m * 5", "n * 3 + m * 5").map(two.indexOf)
     assertEquals(table("two").flatMap(_.entries(overflow)).map(_.map(_.at.start).sorted), Some(sites.sorted))
     assertEquals(table("mixed").map(_.entries(overflow)), Some(None))
+    assertEquals(table("held").map(_.entries(overflow)), Some(None), "a refinement is no condition that a call fails")

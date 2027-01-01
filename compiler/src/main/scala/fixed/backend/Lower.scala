@@ -8,7 +8,7 @@ import fixed.core.*
 import fixed.diagnostics.*
 import fixed.qtt.{LinearEffects, Representation}
 import fixed.source.Span
-import fixed.typer.{Members, OperationCall, Stdlib, TyperPhase}
+import fixed.typer.{MemberBodies, Members, OperationCall, Stdlib, TyperPhase}
 
 /** Metadata for a capturing handler site, passed from lowering to yield splitting. */
 final case class YieldSite(
@@ -50,9 +50,10 @@ final class Lower(
     private[backend] val checking: Boolean = false,
     selections: Map[List[SymbolId], SymbolId] = Map.empty,
     private[backend] val flat: Boolean = false,
-    shapes: Map[String, Shape] = Map.empty
-) extends Cases, RowByRow, Nested, Places, Immediates, Accessors, Methods, Handlers, HandlerBorders, Fusion, Arith,
-      Operators,
+    shapes: Map[String, Shape] = Map.empty,
+    firstId: Int = 1
+) extends Cases, RowByRow, Nested, Places, Immediates, Accessors, Methods, Handlers, HandlerBorders, Fusion, LinkFusion,
+      Arith, Operators,
       ScalarReplace, Diagnostics, LowerEvidence, Cleanups, CleanupPlacement, Callees, Arrays, ReadVersions,
       Derivations:
   private[backend] type Env = Map[String, Var]
@@ -105,7 +106,7 @@ final class Lower(
   /** Pattern `pat` met by the field of type `tpe` `at` a place of a value ([[Layout.fieldsOf]]). */
   final private[backend] case class FieldPat(pat: Tree, tpe: Type, at: Layout.Place)
 
-  private[backend] val ids = Iterator.from(1)
+  private[backend] val ids = Iterator.from(firstId)
   private[backend] val problems = mutable.ArrayBuffer.empty[Diagnostic]
 
   /** Hidden evidence parameters created for functions and closures: known handler specialisation
@@ -496,16 +497,12 @@ final class Lower(
 
   private def written(t: Tree, sc: Scope)(k: K): Expr =
     t match
-      case l: Trees.IntLit   => intLit(l.value, l, sc)(k)
-      case l: Trees.FloatLit =>
-        ctype(typeOf(l, sc), l.span) match
-          case c: CType.Float => k(Atom.FloatC(l.value, c))
-          case _ => unsupported(l.span, "a float literal at a type other than `f32` or `f64` (no `fromF64`)", k)
-      case Trees.BoolLit(v, _)     => k(Atom.BoolC(v))
-      case Trees.CharLit(c, _)     => k(Atom.IntC(BigInt(c.toInt), CType.Int(32, signed = false)))
-      case Trees.StringLit(s, _)   => k(Atom.StrC(s))
-      case Trees.UnitLit(_)        => k(Atom.UnitC)
-      case Trees.Ident(name, span) =>
+      case MemberBodies.Number(v, l) => numberLit(v, l, sc)(k)
+      case Trees.BoolLit(v, _)       => k(Atom.BoolC(v))
+      case Trees.CharLit(c, _)       => k(Atom.IntC(BigInt(c.toInt), CType.Int(32, signed = false)))
+      case Trees.StringLit(s, _)     => k(Atom.StrC(s))
+      case Trees.UnitLit(_)          => k(Atom.UnitC)
+      case Trees.Ident(name, span)   =>
         sc.env.get(name).filterNot(sc.generic.contains) match
           case Some(v) => k(v)
           case None    =>
@@ -518,10 +515,9 @@ final class Lower(
       case Trees.Ascribed(e, _, _)             =>
         declared(t).foreach(fits(typeOf(e, sc), _, sc, t.span))
         expr(e, sc)(k)
-      case Trees.UnaryOp(Trees.UnaryOperator.Neg, l: Trees.IntLit, _) if l.value != 0 => intLit(-l.value, l, sc)(k)
-      case u: Trees.UnaryOp                                                           => unaryOp(u, sc)(k)
-      case i: Trees.IfExpr if taken(i)                                                => expr(i.thenBranch, sc)(k)
-      case i: Trees.IfExpr                                                            =>
+      case u: Trees.UnaryOp            => unaryOp(u, sc)(k)
+      case i: Trees.IfExpr if taken(i) => expr(i.thenBranch, sc)(k)
+      case i: Trees.IfExpr             =>
         expr(i.cond, sc)(c =>
           val rt = ctype(typeOf(i, sc), i.span)
           bind(

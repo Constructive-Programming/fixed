@@ -11,9 +11,9 @@ private[fixed] object OpenTypes:
     val unit = CompilationUnit(SourceFile("link", ""), typing = Some(TyperPhase.prelude))
     val made = Early.linked(
       parts,
-      shapes =>
+      (shapes, first) =>
         see(shapes)
-        Lower(unit, flat = true, shapes = shapes)
+        Lower(unit, flat = true, shapes = shapes, firstId = first)
     )
     made.fold(sys.error, identity)
 

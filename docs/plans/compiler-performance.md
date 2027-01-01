@@ -403,9 +403,35 @@ Four programs without codata, each with its data and functions in a package and 
 | `rstr` | 115.2 M, by lending alone | 115.2 M | 115.2 M |
 | `median_filter` | 739.3 M | 728.0 M | 617.9 M |
 
-Two things keep the third column above the fourth. In `rbset` the list of keys crosses the edge between the packages and
-is built there: lists fuse before a package ships its Core. In `median_filter` the filter has to check positions that
+Two things kept the third column above the fourth. In `rbset` the list of keys crossed the edge between the packages and
+was built there: lists fused only before a package shipped its Core. In `median_filter` the filter has to check positions that
 `main` proves in range when it is in the same source.
+
+**Lists.** A release link now fuses these too ([`backend/LinkFusion.scala`](../../compiler/src/main/scala/fixed/backend/LinkFusion.scala),
+item 62 of the [implementation plan](implementation-plan.md)). It does not need the Core from before lists fuse: a call of
+`unfold`, `map` or `fold` that found no partner in its package is still in the Core that the package ships. What the link
+lacked is which functions those are and the shape of their data, and a package now ships that.
+
+Peak memory of a fold over 5,000,000 numbers that crosses two packages, the same output each time:
+
+| Program | Before | Now |
+|---|---:|---:|
+| `sum(upto(n))`, both of the library | 154 MB | 10 MB |
+| `upto(n)` of the library, folded in the application | 154 MB | 9 MB |
+| `sum(indices(n))`, `sum` of the library | 154 MB | 9 MB |
+
+Time to compile and link `numbers` (`bench/packages/times.py`, 10 rounds, median of each step, mean over the steps, on a
+busy machine), as a ratio to the compiler before. The control is a second copy of the compiler before:
+
+| Step | Now | Control |
+|---|---:|---:|
+| Compile of a package | 1.04 | 0.97 |
+| Compile of the application | 0.99 | 0.89 |
+| Link | 1.02 | 0.93 |
+
+The control is up to 11% from 1, more than any difference of the new compiler, so these times show no cost and exclude
+only a large one. The instructions in the table of four programs are not measured again: the machine has no `perf`.
+`FusedListsSuite` has a program for each form that fuses, and for each that is still built.
 
 A program that this does not take is linked as before: one that reaches a handler which captures, a lane, a `fip fn`, or a
 value that has to be released. `FusedLinkSuite` compares each supported form with the same sources in one package, by

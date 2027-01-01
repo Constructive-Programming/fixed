@@ -72,7 +72,8 @@ and `/` do. A float becomes an integer by
 `b.truncateToI64()`, `b.truncateToU64()` or `b.truncateToU8()`, which perform `Overflow` on
 NaN and out of range, and a number becomes a float by `n.toF64()` or
 `n.toF32()` (Rule S4.9.j), with `Rounding` where the float type does not have
-every value of `n`'s. An integer becomes one of another type by
+every value of `n`'s and the prover does not show that it has this one, as it
+does in `(n % 256).toF64()`. An integer becomes one of another type by
 `n.toU8()`, `n.toI64()` and their kin: with no effect where the type has
 every value of `n`'s or the prover shows that `n` fits, as in
 `(n % 256).toU8()`, and with `Overflow` elsewhere (Rule S4.9.l). A float literal has them too: `let z = 2.0` then `z.sqrt()`
@@ -122,15 +123,38 @@ use std.io.Console
 // The caller of `share` needs no mark: a percentage for a report is rounded by design.
 fn share(part: f64, whole: f64) -> f64 = nearest(() -> part / whole * 100.0)
 
-// Cents are exact; this function is not, and its type says so.
-fn half(cents: u64) -> u64 with Rounding = rounded(cents / 2)
+// An odd count of cents has no half; the type says that the result may be rounded.
+fn half(cents: u64) -> u64 with Rounding =
+    if cents % 2 == 0: cents / 2 else: rounded(cents / 2)
 
 fn main() -> () with Console + Rounding =
     Console.printLine(share(1.0, 8.0).show())
     Console.printLine(half(101).show())
 ```
 
-It prints `12.5` and `50`.
+It prints `12.5` and `50`. A call performs `Rounding` only where the prover does
+not show that the result is exact: `half(100)` performs nothing, and nor does
+`half(c)` under `if c % 2 == 0`. Arithmetic on floats and decimals has the same
+proofs. Where the operands are literals and integers that became floats, their
+types usually say enough:
+
+```fixed
+fn middle(a: u32, b: u32) -> f64 = (a.toF64() + b.toF64()) / 2.0
+
+fn doubled(x: f64) -> f64 with Rounding =
+    if (-1000.0).ieeeLt(x) && x.ieeeLt(1000.0): x * 2.0 else: rounded(1000.0)
+```
+
+`x * 2.0` performs nothing there, as the condition bounds `x`. Without one it
+performs `Rounding`, because twice a very large `f64` is an infinity. A division
+by 3 is exact where the code says that 3 divides the number:
+
+```fixed
+fn third(n: u32) -> f64 = if n % 3 == 0: n.toF64() / 3.0 else: 0.0
+```
+
+What is exact cannot overflow, so `Decimal64` arithmetic on such values performs
+no `Overflow` either.
 
 ## Handlers that resume
 

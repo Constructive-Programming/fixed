@@ -3,6 +3,7 @@ package fixed.typer
 import fixed.ast.Trees
 import fixed.core.Type
 import fixed.diagnostics.DiagCode
+import fixed.numericOf
 
 /** The arithmetic effects in the typer (`spec/effects.md` §3.6): which operations perform
   * `Overflow` and `DivideByZero` (Rule E3.6.b), the rows of generic bodies, lambdas and callbacks
@@ -71,24 +72,23 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
   test("Rule E3.6.c: a call on a prelude data type performs what the prelude's body performs"):
     assertEquals(diags("fn f(x: Decimal64) -> Decimal64 = x.negate()\n"), Nil, "its negate never overflows")
     assertEquals(diags("fn f() -> BigDecimal = BigDecimal.fromI64(7)\n"), Nil)
-    assertEquals(diags("fn f() -> Decimal64 = Decimal64.fromI64(7)\n"), List(undeclared("Rounding", "f")))
+    assertEquals(diags("fn f(n: i64) -> Decimal64 = Decimal64.fromI64(n)\n"), List(undeclared("Rounding", "f")))
     assertEquals(diags("fn f(x: Decimal64) -> Decimal64 = -x\n"), Nil, "an operator runs the member")
     val both = List(undeclared("Rounding", "f"), undeclared("Overflow", "f"))
     assertEquals(diags("fn f(x: Decimal64) -> Decimal64 = x.add(x)\n"), both)
     assertEquals(diags("fn f(x: Decimal64) -> Decimal64 = x + x\n"), both)
+    assertEquals(diags("fn f() -> Decimal64 = 7\nfn g() -> Decimal64 = -1.25\n"), Nil, "the program wrote the value")
+    val generic = "fn f(x: N is Numeric + FromDecimal) -> N = if true: x else: 1.5\n"
+    assertEquals(diags(generic), both)
 
   test("Rule E3.6.c, item 1: an operator or a literal at a program's type has the row of the member it runs"):
-    val binary = "add sub mul div rem wrappingAdd wrappingSub wrappingMul wrappingDiv wrappingRem " +
-      "saturatingAdd saturatingSub saturatingMul saturatingDiv"
-    val block = "data M:\n    M(v: u8)\n\nM satisfies Numeric:\n    Self.fn fromI64(n: i64) -> M = M.M(0)\n" +
-      binary.split(" ").map(m => s"    fn $m(other: M) -> M = self\n").mkString +
-      List("negate", "wrappingNegate", "saturatingNegate").map(m => s"    fn $m() -> M = self\n").mkString
+    val block = "data M:\n    M(v: u8)\n\n" + numericOf("M") { case "fromI64" => "= M.M(0)" }
     assertEquals(diags(block + "fn f(x: M, y: M) -> M = -(x + y * x) / y % x - 5\n"), Nil)
     val late = "fn f(x: M) -> M =\n    let g = (a) -> a + a\n    let five = 5\n    g(x) + five\n" +
       "fn h(xs: List of M) -> M = xs.fold(0, (acc, x) -> acc + x)\n"
     assertEquals(diags(block + late), Nil)
     val adding =
-      block.replace("fn add(other: M) -> M = self", "fn add(other: M) -> M with Overflow = M.M(self.v + other.v)")
+      block.replace("add(other: Self) -> Self = self", "add(other: Self) -> Self with Overflow = M.M(self.v + other.v)")
     assertEquals(diags(adding + "fn f(x: M) -> M = x + x\n"), List(undeclared("Overflow", "f")))
 
   test("Rule E3.6.c: a generic Numeric body performs the requirements' rows, whatever the type supplied"):
@@ -157,7 +157,8 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
       "a let without annotation, and a member"
     )
     assertEquals(diags(let("i64")).toSet, Set(undeclared("Overflow", "g"), undeclared("DivideByZero", "g")))
-    val defaulted = (k: String) => s"fn g(b: bool) -> String =\n    let a = if b: 1 else: 2\n    (a * a + $k).show()\n"
+    val defaulted =
+      (k: String) => s"fn g(b: bool) -> String =\n    let a = if b: 1 else: 4000000000\n    (a * a + $k).show()\n"
     assertEquals(
       diags(defaulted("0.5")).distinct,
       List(undeclared("Rounding", "g")),
@@ -349,9 +350,9 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(diags(g + f), Nil)
 
   test("Rule P7.3: a range goal over a small finite domain is enumerated within the budget, one step per case"):
-    val code = "fn sq(x: u8) -> u8 = if x < 16: x * x else: 0\nfn main() -> () = ()\n"
+    val code = "fn sq(x: u8) -> u8 = if x < 6: x * x * x else: 0\nfn main() -> () = ()\n"
     val unit = fixed.compileCode(code)
-    assertEquals(unit.diagnostics, Nil, "x * x stays in u8 for every x below 16")
+    assertEquals(unit.diagnostics, Nil, "x * x * x stays in u8 for every x below 6")
     assert(unit.goals.exists(_._2 == fixed.prover.Result.Proved(256)), unit.goals)
     val small = fixed.compileCode(code, proverSteps = 100)
     assertEquals(small.diagnostics.map(_.code), List(DiagCode.E080), "256 cases exceed a budget of 100 steps")

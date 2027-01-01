@@ -279,7 +279,7 @@ private[backend] trait Fusion:
     */
   private def foldOf(g: String, as: List[Atom]): Option[(Kind, SymbolId, List[Atom])] =
     derivedKinds.get(g).collect { case (k @ (Kind.Fold | Kind.FoldLeft), d) =>
-      (k, d, as.drop(as.size - (if k == Kind.FoldLeft then 3 else 1 + symbols.variantsOf(d).size)))
+      (k, d, as.drop(as.size - (if k == Kind.FoldLeft then 3 else 1 + declaredFields(d).size)))
     }
 
   /** A function body's lets by variable, and its variables' counts. */
@@ -299,7 +299,7 @@ private[backend] trait Fusion:
     * With `lone`, the sites are lone unfolds ([[alone]]), fused once no fold is left to fuse.
     */
   @annotation.tailrec
-  final private def fuseAll(found: Boolean, lone: Boolean): Boolean =
+  final private[backend] def fuseAll(found: Boolean, lone: Boolean): Boolean =
     fns.values.toList.iterator.map(f => f.name -> fused(f, lone)).collectFirst { case (n, Some(g)) => n -> g } match
       case Some((n, g)) =>
         fns(n) = g
@@ -410,7 +410,7 @@ private[backend] trait Fusion:
     rhs match
       case Rhs.Call(g, as, false) =>
         foldOf(g, as).flatMap {
-          case (kind, data, (xs: Var) :: rest) if view.once(xs) =>
+          case (kind, data, (xs: Var) :: rest) if view.once(xs) && quiet(g, as) =>
             producer(xs, data, view).flatMap(p => assemble(FoldCall(r, kind, data, rest), p, view))
           case _ => None
         }
@@ -420,7 +420,7 @@ private[backend] trait Fusion:
     val FoldCall(r, kind, data, rest) = fold
     val all = view.defs ++ p.prefix.map((x, rhs) => x.name -> rhs)
     val step = bind(p.step, all, CType.Boxed)
-    val outs = p.maps.map((_, out) => types.get(out.name).flatMap(element))
+    val outs = p.maps.map((g, out) => if linked(data) then returned(g, all) else types.get(out.name).flatMap(element))
     val stages = p.maps.zip(outs).map { case ((g, _), out) => bind(g, all, out.getOrElse(CType.Unit)) }
     val (init, fs) = if kind == Kind.FoldLeft then (rest.head, rest.tail) else (Atom.UnitC, rest)
     val consumer = fs.map(bind(_, all, r.ctype))
@@ -453,10 +453,12 @@ private[backend] trait Fusion:
         stages.forall(pure) && outs.forall(_.isDefined) &&
         shaped(kind, data, stages.nonEmpty) &&
         p.seed.tpe == seedC &&
-        (kind != Kind.FoldLeft || init.tpe == r.ctype)
+        (kind != Kind.FoldLeft || init.tpe == r.ctype) &&
+        (!linked(data) || (p.bound.isEmpty || endLeaf.isDefined) && ends(step)(_ => true))
     val endLeafVar = if endLeaf.isDefined then p.bound.map(_._2).collect { case v: Var => v.name }.toList else Nil
     val dead = inlined ++ endLeafVar
-    types.get(p.unfolded.name).flatMap(dataOf).filter(_ => ok).collect { case (`data`, args) =>
+    val made = if linked(data) then Some(data -> Nil) else types.get(p.unfolded.name).flatMap(dataOf)
+    made.filter(_ => ok).collect { case (`data`, args) =>
       Site(
         r,
         kind,
@@ -499,14 +501,16 @@ private[backend] trait Fusion:
   /** Whether every tail of the inlined step is dead or returns a non-recursive leaf or `$skip(seed)`, so the
     * producer never interleaves a constructed child with the fold's callbacks. */
   private def tailOnly(step: Bound, data: SymbolId): Boolean =
+    val skip = skipTag(data)
+    ends(step)(tag => tag == skip || Fusion.leafVariant(declaredFields(data), declaredSelf(data), data, tag))
+
+  /** Whether every tail of the inlined step is dead or a constructor whose tag is one of `tags`. */
+  private def ends(step: Bound)(tags: Int => Boolean): Boolean =
     step.code.exists { (_, _, body) =>
-      val skip = skipTag(data)
-      def leaf(tag: Int): Boolean = tag == skip ||
-        Fusion.leafVariant(declaredFields(data), declaredSelf(data), data, tag)
       def go(e: Expr): Boolean =
         e match
           case Expr.Ret(Atom.UnitC)                                => true
-          case Expr.Let(x, Rhs.Con(tag, _), Expr.Ret(y)) if x == y => leaf(tag)
+          case Expr.Let(x, Rhs.Con(tag, _), Expr.Ret(y)) if x == y => tags(tag)
           case Expr.Let(x, Rhs.If(_, t, f), b)                     =>
             if b == Expr.Ret(x) then go(t) && go(f) else go(b)
           case Expr.Let(x, Rhs.Switch(_, cases), b) =>
@@ -530,7 +534,7 @@ private[backend] trait Fusion:
       case _                 => fields.flatten.forall(t => t == self || !t.refersTo(data))
 
   private def producer(xs: Var, data: SymbolId, view: View): Option[Producer] =
-    view.defs.get(xs.name).collect { case Rhs.Call(g, as, false) => (g, as) }.flatMap { (g, as) =>
+    view.defs.get(xs.name).collect { case Rhs.Call(g, as, false) if quiet(g, as) => (g, as) }.flatMap { (g, as) =>
       derivedKinds.get(g) match
         case Some((Kind.Unfold, `data`)) =>
           as.takeRight(2) match
@@ -810,7 +814,7 @@ private[backend] trait Fusion:
         (name, ps, body) :: endParts
       case _ if linear(s.data) =>
         val (n, m, up) = (fresh("n", u64), fresh("n", u64), s"$name.up")
-        val rec = symbols.variantsOf(s.data).toList.indices.find(recursiveField(s.data, _) >= 0).getOrElse(0)
+        val rec = declaredFields(s.data).indices.find(recursiveField(s.data, _) >= 0).getOrElse(0)
         val (downs, ups) =
           (boundParams ++ ((seed -> s.seed) :: (n -> Atom.IntC(0, u64)) :: caps), (m -> m) :: (acc -> acc) :: caps)
 
@@ -974,6 +978,7 @@ private[backend] trait Fusion:
     spans.get(x.name).foreach(spans(y.name) = _)
     if yieldClosures(x.name) then yieldClosures += y.name
     if yieldTables(x.name) then yieldTables += y.name
+    if idle(x.name) then idle += y.name
     y
 
 object Fusion:

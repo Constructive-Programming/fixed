@@ -1,4 +1,5 @@
-/* Landing-page progressive enhancement: code showcase tabs, Fixed highlighting, and curl copy button. */
+/* Landing-page progressive enhancement: Fixed code highlighting + curl copy button.
+   (Showcase tab switching uses pure CSS :checked radio inputs and works even without JS.) */
 (function () {
   "use strict";
 
@@ -45,43 +46,51 @@
     return out;
   }
 
-  document.querySelectorAll("[data-fx-code]").forEach(function (el) {
-    el.innerHTML = highlightFixed(el.textContent || "");
-  });
-
-  document.querySelectorAll("[data-fx-tabs]").forEach(function (container) {
-    var tabs = container.querySelectorAll("[data-tab]");
-    var panels = container.querySelectorAll("[data-panel]");
-
-    function activate(name) {
-      tabs.forEach(function (tab) {
-        var active = tab.getAttribute("data-tab") === name;
-        tab.classList.toggle("is-active", active);
-        tab.setAttribute("aria-selected", active ? "true" : "false");
-      });
-      panels.forEach(function (panel) {
-        panel.classList.toggle("is-active", panel.getAttribute("data-panel") === name);
-      });
+  function copyText(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      return navigator.clipboard.writeText(text);
     }
+    return new Promise(function (resolve, reject) {
+      try {
+        var ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+        resolve();
+      } catch (e) {
+        reject(e);
+      }
+    });
+  }
 
-    tabs.forEach(function (tab) {
-      tab.addEventListener("click", function () {
-        activate(tab.getAttribute("data-tab"));
+  function init() {
+    document.querySelectorAll("[data-fx-code]").forEach(function (el) {
+      el.innerHTML = highlightFixed(el.textContent || "");
+    });
+
+    document.querySelectorAll("[data-copy-target]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var target = document.getElementById(btn.getAttribute("data-copy-target"));
+        if (!target) return;
+        copyText(target.textContent.trim()).then(function () {
+          var prev = btn.textContent;
+          btn.textContent = "Copied!";
+          setTimeout(function () {
+            btn.textContent = prev;
+          }, 1600);
+        });
       });
     });
-  });
+  }
 
-  document.querySelectorAll("[data-copy-target]").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      var target = document.getElementById(btn.getAttribute("data-copy-target"));
-      if (!target || !navigator.clipboard) return;
-      navigator.clipboard.writeText(target.textContent.trim()).then(function () {
-        var prev = btn.textContent;
-        btn.textContent = "Copied!";
-        setTimeout(function () {
-          btn.textContent = prev;
-        }, 1600);
-      });
-    });
-  });
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
 })();

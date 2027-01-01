@@ -22,6 +22,9 @@ final case class Products(integral: List[Law], lemmas: List[Law]):
       Distributes(a, b, c, right)
   }
 
+  /** The lemmas that compare the products of two numbers by a third. */
+  private lazy val ordering: List[Law] = lemmas.filter(_.patterns.sizeIs == 2)
+
   /** The laws that speak of a quotient or a remainder, each with the names of the dividend and of the divisor. */
   private lazy val quotientLaws: List[(Law, String, String)] = integral.flatMap { law =>
     Products.terms(law.body).flatMap(parts).collectFirst {
@@ -106,24 +109,41 @@ final case class Products(integral: List[Law], lemmas: List[Law]):
     ob.copy(
       vars = ob.vars ++ found.map(product(_) -> Sort.Opaque("integer")),
       hypotheses = hyps ++ values.map((m, p) => Formula.Cmp(CmpOp.Eq, Term.Var(product(m)), sum(p))) ++
-        instances(lemmas, found, unsigned(ob)),
+        instances(ob, found, names),
       goal = goal
     )
 
-  /** The instances of `lemmas` for the products `found`, over the unknowns that stand for them: first those of products of
-    * two variables. One that speaks of a product the obligation does not have says nothing the search can use.
+  /** The instances of `lemmas` for the products `found`, first those of products of two variables, and for these what
+    * [[ordering]] says by each constant that a premise compares one of the two with, or that bounds its type of at most 32
+    * bits: the product is not above, or not below, that constant times the other variable, or times its opposite where it
+    * may be negative. A constant compared with one of `names` is for the variables of its sum.
     */
-  private def instances(lemmas: List[Law], found: List[Monomial], nonNegative: Set[String]): List[Formula] =
-    val (pairs, more) = found.partition(_.size == 2)
-    val had = found.toSet
-    def of(targets: List[Monomial]) =
-      Laws.matching(lemmas, targets.map(_.map(Term.Var(_)).reduce(Term.Mul(_, _)))).map(_._2)
-        .filter(f => terms(f).flatMap(poly(_, Map.empty)).flatMap(_.keys).forall(m => m.size < 2 || had(m)))
-        .flatMap(f => Laws.settled(replaced(f, t => poly(t, Map.empty).fold(t)(sum)), nonNegative)).distinctBy(
-          Laws.alike
-        )
-    val two = of(pairs.take(maxProducts)).take(maxLemmas)
-    two ++ (if more.isEmpty then Nil else of(more ++ pairs.take(maxProducts)).filterNot(two.contains).take(maxLemmas))
+  private def instances(ob: Obligation, found: List[Monomial], names: Map[String, Poly]): List[Formula] =
+    val (two, more) = found.partition(_.size == 2)
+    val (pairs, nonNegative) = (two.take(maxProducts), unsigned(ob))
+
+    /** Over the unknowns that stand for products; one that speaks of another product says nothing the search can use. */
+    def of(laws: List[Law], targets: List[Term]) = Laws.matching(laws, targets).map(_._2)
+      .filter(f => terms(f).flatMap(poly(_, Map.empty)).flatMap(_.keys).forall(m => m.size < 2 || found.contains(m)))
+      .flatMap(f => Laws.settled(replaced(f, t => poly(t, Map.empty).fold(t)(sum)), nonNegative))
+      .distinctBy(Laws.alike).take(maxLemmas)
+    def written(m: Monomial) = m.map(Term.Var(_)).reduce(Term.Mul(_, _))
+    val typed =
+      ob.vars.collect { case (n, t: VarType) if t.hi - t.lo <= VarType.U32.hi => List(n -> t.lo, n -> t.hi) }.flatten
+    val limits = (typed ++ ob.hypotheses.flatMap(compared)).flatMap((n, k) =>
+      names.get(n).fold(List(n))(_.keys.flatten.toList).map(_ -> k)
+    ).distinct.groupMap(_._1)(_._2)
+    val first = of(lemmas, pairs.map(written))
+    val bounds =
+      for
+        case List(a, b) <- pairs
+        (x, y) <- List(a -> b, b -> a).find((x, _) => limits.contains(x)).toList
+        factor <- Term.Var(y) :: List(Term.Sub(Term.Const(0), Term.Var(y))).filterNot(_ => nonNegative(y))
+        limit <- limits(x).takeRight(maxLimits)
+        f <- of(ordering, List(Term.Mul(Term.Var(x), factor), Term.Mul(Term.Const(limit), factor)))
+      yield f
+    val others = if more.isEmpty then Nil else of(lemmas, (more ++ pairs).map(written)).filterNot(first.contains)
+    first ++ bounds ++ others
 
   /** The variables that a premise equates with a sum without products (`n~1 == n`, `m == y + 1`), each with that sum over
     * the others: a product of one is read as a product of the sum, so that equal products have one name. Without
@@ -177,7 +197,7 @@ final case class Products(integral: List[Law], lemmas: List[Law]):
 
 object Products:
   /** ponytail: products past these have no lemma, which leaves a goal open; raise them where a program needs it. */
-  private val (maxProducts, maxLemmas) = (8, 24)
+  private val (maxProducts, maxLemmas, maxLimits) = (8, 24, 4)
 
   /** The most summands of a product read as a sum. */
   private val maxTerms = 64
@@ -219,6 +239,13 @@ object Products:
   def unsigned(ob: Obligation): Set[String] = ob.vars.collect { case (n, t: VarType) if t.lo >= 0 => n }.toSet
 
   private def product(m: Monomial): String = m.mkString("*")
+
+  /** The variables that `f` compares with a constant, each with that constant. */
+  private def compared(f: Formula): List[(String, BigInt)] = f match
+    case Formula.Cmp(_, l, r) =>
+      for case (Term.Var(x), t) <- List(l -> r, r -> l); k <- Obligation.constant(t) yield x -> k
+    case Formula.Not(g) => compared(g)
+    case other          => Obligation.operands(other).fold(Nil)((l, r) => compared(l) ++ compared(r))
 
   private def plus(a: Poly, b: Poly): Poly = (a.keySet ++ b.keySet).map(m =>
     m -> (a.getOrElse(m, BigInt(0)) + b.getOrElse(m, BigInt(0)))

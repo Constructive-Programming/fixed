@@ -1,7 +1,7 @@
 package fixed.typer
 
-import fixed.compileCode
 import fixed.diagnostics.{DiagCode, Diagnostic}
+import fixed.{compileCode, numericOver}
 
 /** Rule 7.4.h: a named function that can reach itself in the static call graph of named functions
   * is accepted when its recursion is structural (every call passes, in one position, a strict
@@ -285,24 +285,8 @@ class TotalitySuite extends munit.FunSuite:
     * names; a default body the type runs calls its members through `Self` without making that parameter unknown.
     */
   test("Rule 7.4.h: a generic Numeric type's fromI64 and a result-only type parameter do not form a cycle"):
-    val binary = List("add", "sub", "mul").map(m => s"fn $m(other: M) -> M with Overflow = M.M(self.n.$m(other.n))") ++
-      List("div", "rem").map(m => s"fn $m(other: M) -> M with Arithmetic = M.M(self.n.$m(other.n))") ++
-      List("Add", "Sub", "Mul").flatMap(m =>
-        List("wrapping", "saturating").map(k => s"fn $k$m(other: M) -> M = M.M(self.n.$k$m(other.n))")
-      ) ++ List("wrappingDiv", "wrappingRem", "saturatingDiv")
-        .map(m => s"fn $m(other: M) -> M with DivideByZero = M.M(self.n.$m(other.n))")
-    val unary = List("negate -> M with Overflow", "wrappingNegate -> M", "saturatingNegate -> M")
-      .map(m => s"fn $m = M.M(self.n.${m.takeWhile(_ != ' ')}())")
-    val numeric =
-      "M satisfies Numeric:\n    Self.fn fromI64(n: i64) -> M with Overflow = M.M(n)\n" +
-        (binary ++ unary).map("    " + _ + "\n").mkString + "\n"
-    val generic = numeric.replace("M satisfies", "W satisfies").replace("other: M", "other: Self")
-      .replace("-> M", "-> Self").replace(
-        "M.M(n)",
-        "W.W(lift(n))"
-      ).replace("M.M(", "W.W(").replace("self.n.", "self.a.").replace("other.n)", "other.a)")
     val use = "fn twice(a: T is Numeric) -> T with Arithmetic = a + a * 2\n\n"
-    val w = "data W of (A is Numeric):\n    W(a: A)\n\n" + generic + use +
+    val w = "data W of (A is Numeric):\n    W(a: A)\n\n" + numericOver("W", "a", "lift(n)") + "\n" + use +
       "fn lift(n: i64) -> T is Numeric with Arithmetic = T.fromI64(n)\n\n" +
       "fn main() -> () with Overflow + Arithmetic =\n    let x = W.W(5 is i32)\n" +
       "    let _ = twice(x)\n    let _ = -x / W.W(3) % x\n    let u = (7 is W of u8) + 1\n" +

@@ -7,12 +7,12 @@ laika.excludeFromNavigation = false
 <div class="fx-hero">
   <p class="fx-hero-kicker">Purely functional &middot; Native LLVM &middot; No garbage collector</p>
   <p class="fx-hero-lead">
-    Write pure functional code that <strong>proves its own invariants</strong>,
-    frees memory without a garbage collector, and runs at <strong>C speed</strong>
-    across CPUs, WebAssembly, and AMD GPUs.
+    Write simple, pure functional code that frees memory without a garbage
+    collector, runs automatically on all cores, <strong>proves its own invariants</strong>,
+    and runs <strong>faster than C</strong> across CPUs, WebAssembly, and GPUs.
   </p>
   <p class="fx-hero-sub">
-    You say what a value can do. The compiler chooses how to store it, proves away
+    You say what the code can do. The compiler chooses how to store it, proves away
     impossible checks, updates unique values in place, and splits independent work
     across cores.
   </p>
@@ -30,15 +30,18 @@ laika.excludeFromNavigation = false
 
 ## See Fixed in 30 seconds
 
-<div class="fx-showcase" data-fx-tabs>
+<div class="fx-showcase">
+  <input class="fx-tab-radio" type="radio" name="fx-showcase" id="fx-tab-capabilities" checked />
+  <input class="fx-tab-radio" type="radio" name="fx-showcase" id="fx-tab-proofs" />
+  <input class="fx-tab-radio" type="radio" name="fx-showcase" id="fx-tab-effects" />
+  <input class="fx-tab-radio" type="radio" name="fx-showcase" id="fx-tab-checks" />
   <div class="fx-tab-bar" role="tablist" aria-label="Fixed language highlights">
-    <button type="button" class="fx-tab is-active" role="tab" aria-selected="true" data-tab="capabilities">Capabilities</button>
-    <button type="button" class="fx-tab" role="tab" aria-selected="false" data-tab="proofs">Proved Laws</button>
-    <button type="button" class="fx-tab" role="tab" aria-selected="false" data-tab="effects">Algebraic Effects</button>
-    <button type="button" class="fx-tab" role="tab" aria-selected="false" data-tab="checks">Zero-Cost Checks</button>
+    <label class="fx-tab" for="fx-tab-capabilities" role="tab">Capabilities</label>
+    <label class="fx-tab" for="fx-tab-proofs" role="tab">Proved Laws</label>
+    <label class="fx-tab" for="fx-tab-effects" role="tab">Algebraic Effects</label>
+    <label class="fx-tab" for="fx-tab-checks" role="tab">Zero-Cost Checks</label>
   </div>
-
-  <div class="fx-tab-panel is-active" role="tabpanel" data-panel="capabilities">
+  <div class="fx-tab-panel" role="tabpanel" data-panel="capabilities">
     <p class="fx-panel-caption">
       Ask for what a value can <em>do</em>, never which container holds it.
       <code>total</code> folds any collection of any number type &mdash; specialized at compile time with zero boxing.
@@ -56,7 +59,6 @@ fn main() -&gt; () with Console + Arithmetic =
       <a class="fx-panel-try" href="playground.html#example=capabilities">Run in Playground &rarr;</a>
     </div>
   </div>
-
   <div class="fx-tab-panel" role="tabpanel" data-panel="proofs">
     <p class="fx-panel-caption">
       State invariants right beside your code. The compiler proves them by induction &mdash; or hands you a concrete counterexample at compile time.
@@ -78,7 +80,6 @@ prop swap: forall (front: Train, back: Train) -&gt; couple(front, back) == coupl
       <a class="fx-panel-try" href="playground.html#example=proofs">Run in Playground &rarr;</a>
     </div>
   </div>
-
   <div class="fx-tab-panel" role="tabpanel" data-panel="effects">
     <p class="fx-panel-caption">
       I/O, failure, and custom control flow live in the type &mdash; no monad stacks, no separate <code>tryMap</code>. Linear effects compile to direct calls.
@@ -100,7 +101,6 @@ fn main() -&gt; () with Console =
       <a class="fx-panel-try" href="playground.html#example=effects">Run in Playground &rarr;</a>
     </div>
   </div>
-
   <div class="fx-tab-panel" role="tabpanel" data-panel="checks">
     <p class="fx-panel-caption">
       Division by zero, overflow, and bounds are tracked effects. When the prover sees a check can never fail, both the effect and the runtime check vanish.
@@ -122,7 +122,7 @@ fn main() -&gt; () with Console =
 
 <div class="fx-feature-grid">
   <div class="fx-feature-card">
-    <h3><a href="tour.html#update-in-place-without-mutation">Zero-GC memory at C speed</a></h3>
+    <h3><a href="tour.html#update-in-place-without-mutation">Pure FP, no loops, no gc, faster than C</a></h3>
     <p>Compiler-placed reference counts eliminate most allocations and update uniquely owned values in place. Files and handles close deterministically where their owner ends.</p>
   </div>
   <div class="fx-feature-card">
@@ -130,11 +130,11 @@ fn main() -&gt; () with Console =
     <p>Write <code>prop</code> invariants next to the functions they govern. Fixed proves them by induction, drops impossible runtime checks, or prints a failing counterexample.</p>
   </div>
   <div class="fx-feature-card">
-    <h3><a href="tour.html#ask-for-what-you-need">Capabilities, not containers</a></h3>
+    <h3><a href="tour.html#ask-for-what-you-need">Capabilities, not Category Theory</a></h3>
     <p>Functions request <code>is Folding</code>, <code>Numeric</code>, or <code>Ord</code> instead of concrete data structures, freeing the compiler to pick optimal memory layouts.</p>
   </div>
   <div class="fx-feature-card">
-    <h3><a href="tour.html#explicit-algebraic-effects">Algebraic effects without monads</a></h3>
+    <h3><a href="tour.html#explicit-algebraic-effects">Effects, not Monads</a></h3>
     <p>I/O, errors, and state are declared, inferred, and handled uniformly. Single-shot linear effects compile to direct code; <code>multishot</code> effects support backtracking search.</p>
   </div>
   <div class="fx-feature-card">
@@ -149,52 +149,58 @@ fn main() -&gt; () with Console =
 
 ## How fast is it?
 
-Purely functional does not mean slow. CPU time on one core for four of the
-[nine language benchmarks](benchmarks.md#compared-with-other-languages)
-(shorter is better):
-
-<!-- languages:short-bars -->
+Purely functional does not mean slow. One highlight from each of the four
+[benchmark categories](benchmarks.md) (shorter is better):
 
 <div class="bench-grid">
-<div class="bench"><p class="bench-title">Generator</p>
-<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:77.4%"></span></span><span>132 ms</span></div>
-<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:71.5%"></span></span><span>122 ms</span></div>
-<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:71.4%"></span></span><span>122 ms</span></div>
-<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:71.7%"></span></span><span>122 ms</span></div>
-<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:71.2%"></span></span><span>121 ms</span></div>
-<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>170 ms</span></div>
+<!-- languages:hero-trees -->
+
+<div class="bench bench-card">
+<p class="bench-cat"><a href="benchmarks.html#compared-with-other-languages">Compared with other languages</a></p>
+<p class="bench-title">Binary trees</p>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:34.5%"></span></span><span>111 ms</span></div>
+<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:84.7%"></span></span><span>272 ms</span></div>
+<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>321 ms</span></div>
+<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:11.5%"></span></span><span>37 ms</span></div>
+<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:42.4%"></span></span><span>136 ms</span></div>
+<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:34.2%"></span></span><span>110 ms</span></div>
+<p class="bench-note">2.5&times; faster than C, 2.9&times; faster than Rust (CPU time, 1 core).</p>
 </div>
-<div class="bench"><p class="bench-title">Array snapshots</p>
-<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:91.6%"></span></span><span>76 ms</span></div>
-<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:92.8%"></span></span><span>77 ms</span></div>
-<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:92.0%"></span></span><span>76 ms</span></div>
-<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>83 ms</span></div>
-<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:91.3%"></span></span><span>76 ms</span></div>
-<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:91.8%"></span></span><span>76 ms</span></div>
+
+<!-- /languages:hero-trees -->
+<!-- languages:hero-threads -->
+
+<div class="bench bench-card">
+<p class="bench-cat"><a href="benchmarks.html#on-several-threads">On several threads</a></p>
+<p class="bench-title">13 queens (bitops, auto-parallel)</p>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:57.7%"></span></span><span>22.5 ms</span></div>
+<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:66.0%"></span></span><span>25.7 ms</span></div>
+<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:64.4%"></span></span><span>25.1 ms</span></div>
+<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:66.8%"></span></span><span>26.0 ms</span></div>
+<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:69.7%"></span></span><span>27.1 ms</span></div>
+<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>38.9 ms</span></div>
+<p class="bench-note">Fastest of all 6 on 1 thread; scales automatically to 5.1 ms on 16 threads (4.4&times; speedup).</p>
 </div>
-<div class="bench"><p class="bench-title">Binary trees</p>
-<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:36.6%"></span></span><span>98 ms</span></div>
-<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:95.1%"></span></span><span>255 ms</span></div>
-<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>268 ms</span></div>
-<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:12.3%"></span></span><span>33 ms</span></div>
-<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:40.4%"></span></span><span>108 ms</span></div>
-<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:34.3%"></span></span><span>92 ms</span></div>
+
+<!-- /languages:hero-threads -->
+<div class="bench bench-card">
+<p class="bench-cat"><a href="benchmarks.html#runtime-baseline">Runtime baseline</a></p>
+<p class="bench-title"><code>points</code> (CPU cycles vs C)</p>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:17.0%"></span></span><span>0.17&times; C</span></div>
+<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>1.00&times; C</span></div>
+<p class="bench-note">5.9&times; faster than C (0.12&times; instructions) via list fusion; 14 of 19 runtime programs match or beat C.</p>
 </div>
-<div class="bench"><p class="bench-title">13 queens</p>
-<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:88.8%"></span></span><span>71 ms</span></div>
-<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:64.3%"></span></span><span>51 ms</span></div>
-<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:76.8%"></span></span><span>61 ms</span></div>
-<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:64.4%"></span></span><span>52 ms</span></div>
-<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:66.2%"></span></span><span>53 ms</span></div>
-<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>80 ms</span></div>
+<div class="bench bench-card">
+<p class="bench-cat"><a href="benchmarks.html#imaging-kernels">Imaging kernels</a></p>
+<p class="bench-title"><code>filter_grid</code> (CPU cycles vs C)</p>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:88.0%"></span></span><span>0.88&times; C</span></div>
+<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>1.00&times; C</span></div>
+<p class="bench-note">12% faster than C with proved bounds; <code>phantom_fbp</code> reaches 11.9&times; automatic speedup on 16 threads.</p>
 </div>
 </div>
 
-<!-- /languages:short-bars -->
-
-Loops and arrays match C, and **binary trees run 2.6&times; faster than C's `malloc` and Rust** thanks to compiler-directed reuse. On ten of eleven
-[imaging kernels](benchmarks.md#imaging-kernels) (including CT reconstruction),
-Fixed runs within 0.9&ndash;1.1&times; the cycles of C.
+See [all four benchmark suites](benchmarks.md) for every workload, memory
+profile, multi-core scaling table, and how to reproduce them.
 
 ## Project status
 

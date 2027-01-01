@@ -45,6 +45,16 @@ class ProductsSuite extends fixed.SlowTests:
     assert(proved(of(VarType.U64)(fits, lt(a, n))(Cmp(CmpOp.Le, Term.Add(a, n), most))))
     assert(!proved(of(VarType.U64)(fits, lt(a, n))(lt(Term.Add(a, Term.Mul(Term.Const(3), n)), square))))
 
+  test("a product is bounded by the constants that its factors are compared with"):
+    def within(t: Term, by: BigInt) = And(lt(Term.Const(-by), t), lt(t, Term.Const(by)))
+    val (ab, limit) = (Term.Mul(a, b), BigInt(999 * 999 + 1))
+    assert(proved(of(VarType.U64)(lt(a, Term.Const(1000)), lt(b, Term.Const(1000)))(lt(ab, Term.Const(limit)))))
+    assert(proved(of(VarType.I64)(within(a, 1000), within(b, 1000))(within(ab, limit))))
+    assert(proved(of(VarType.I64)(within(a, 1000))(within(Term.Mul(a, a), limit))))
+    assert(proved(of(VarType.I32)()(within(ab, (BigInt(1) << 62) + 1))), "by their types")
+    assert(!proved(of(VarType.I64)(within(a, 1000), within(b, 1000))(within(ab, limit - 1))))
+    assert(!proved(of(VarType.I64)(within(a, 1000), lt(b, Term.Const(1000)))(within(ab, limit))), "one side")
+
   test("near misses stay open"):
     assert(!proved(of(VarType.U64)(lt(a, n), Cmp(CmpOp.Le, b, n))(lt(at, square))))
     assert(!proved(of(VarType.U64)(Cmp(CmpOp.Le, a, n), lt(b, n))(lt(at, square))))

@@ -98,16 +98,19 @@ object EffectTables:
   /** A call at `at` of a `fn` whose table is `table` and whose parameters equal `args`. */
   final case class Call(at: Span, table: EffectTable, args: List[(SymbolId, Tree, Map[String, SymbolId])])
 
-  /** `call`: an effect whose entries the caller proves leaves the call's row; the entries left are the call's. */
-  def call(s: TyperState, call: Option[Call])(using Context): TyperState =
-    call.fold(s) { c =>
-      val at = c.at
-      val performed = s.row.collect { case (e, `at`) => e.sym }.distinct
-      performed.flatMap(e => c.table.entries.get(e).flatten.map(e -> _)).foldLeft(s) { case (si, (e, entries)) =>
-        val left = entries.flatMap(en => Ranges.instance(si, c, en.ob, si.symbols(e).name))
-        if left.isEmpty then si.copy(row = si.row.filterNot((b, sp) => sp == at && b.sym == e))
-        else enter(si, at, e, left)
-      }
+  /** The call at `at`, outside a cycle: an effect whose entries the caller proves leaves the call's row; the entries left
+    * are the call's. An effect without entries in the callee's table, or of a `fn` without a body, which has no table, is
+    * performed wherever the call is reached.
+    */
+  def call(s: TyperState, at: Span, call: Option[Call])(using Context): TyperState =
+    val performed = s.row.collect { case (e, `at`) => e.sym }.distinct
+    performed.filter(arithmetic.flatMap(s.symbols.prelude.get).contains).foldLeft(s) { (si, e) =>
+      call.flatMap(c => c.table.entries.get(e).flatten.map(c -> _)) match
+        case None               => enter(si, at, e, Ranges.unreached(si, at))
+        case Some((c, entries)) =>
+          val left = entries.flatMap(en => Ranges.instance(si, c, en.ob, si.symbols(e).name))
+          if left.isEmpty then si.copy(row = si.row.filterNot((b, sp) => sp == at && b.sym == e))
+          else enter(si, at, e, left)
     }
 
   /** `s` with the table of `fn`, whose body `body` performs `row` (row variables expanded), and its result; none
