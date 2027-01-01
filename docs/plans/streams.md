@@ -29,12 +29,12 @@ loop that counts, and a loop that counts and only combines by an associative ope
 (`spec/quantities.md` Rule Q5.13.a, site 3). Nothing is read ahead and no buffer is made.
 
 What fusion gave did not have the form in which the pass for lanes finds such a loop. A pass after fusion,
-`backend/StreamLoops.scala`, gives it that form. It works on the copies that fusion makes, in every build:
+`backend/CodataLoops.scala`, gives it that form. It works on the copies that fusion makes, in every build:
 
 | Step | What | For |
 |---|---|---|
 | a | Two parameters that every call gives the same value are one. Beside it, the pass for lanes takes `wrappingAdd` for the step of an index, and a function with `Diverge` in its row that the code shows to end | `range`, `map`, `filter` |
-| b | `parFoldMap` in `std.stream` (Rule Q5.13.e.3, `spec/stdlib.md` Rule S4.19.d): lanes, or `E113` with the reason | a program that needs the lanes |
+| b | `par` before a `fold`, of any type or library (Rule Q5.13.e.3): lanes, or `E113` with the reason. `parFoldMap` in `std.stream` is written with it (`spec/stdlib.md` Rule S4.19.d) | a program that needs the lanes |
 | c | A loop that ends by the first of several counters counts its rounds by one index. Each counter is its start and a multiple of the index | `take`, `drop`, `zipWith`, `iterate` by a constant step, `repeatEval` before a `take` |
 | d | A loop that always goes on with one other function gives its result back instead, so that loops which called each other in turn stand one in the other, or one after the other | `flatMap`, also in a `flatMap`, and `append` |
 
@@ -53,6 +53,8 @@ order: that needs elements read ahead, which is a chunk by another name.
 - The source of a stage decides whether it can be cut. `drop` kept the number that it has still to pass over in its state for
   every element; now the state says only whether it has begun. `flatMap` looked for its next element in one function with two
   cases, and is now two functions that call each other. A program's own stage has lanes under the same conditions.
+- The compiler knows no name of `std.stream`. What it does holds of any `codata`, and a library of streams that a program
+  writes has the same loops and the same promise.
 - No stage needs to say how it is cut, so `Step` and `Stream` stay as they are.
 - `--explain-memory` lists each loop of a stream, also one that is no counted loop, such as the one of a `take` after a
   `filter`, with what keeps it in order. `parFoldMap` makes an error of the same reason.

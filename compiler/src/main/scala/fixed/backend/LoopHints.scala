@@ -44,7 +44,7 @@ private[backend] object LoopHints:
     val byName = fns.map(f => f.name -> f).toMap
     fns.filter { f =>
       CodataFusion.copied(f.name) && {
-        val (loops, others) = StreamLoops.goes(f.body).partition(_.contains(f.name))
+        val (loops, others) = CodataLoops.goes(f.body).partition(_.contains(f.name))
         loops.nonEmpty && others.sizeIs > 1 && others.flatten.exists(g => Core.reach(Set(g), byName)(f.name))
       }
     }.map(_.name)
@@ -54,7 +54,7 @@ private[backend] object LoopHints:
     * the inner one, which runs for an element or two.
     */
   private def meets(f: Fn): Boolean = CodataFusion.copied(f.name) &&
-    StreamLoops.goes(f.body).count(_.contains(f.name)) > 1
+    CodataLoops.goes(f.body).count(_.contains(f.name)) > 1
 
   /** A jump back to the start of `f`, which has the hint `loop`. */
   def back(f: Option[Fn], loop: Option[(Hint, Int)]): String =

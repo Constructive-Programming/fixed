@@ -135,7 +135,7 @@ object CodataFusion:
       }
       val named = mutable.LinkedHashMap.from((all ++ made.values).map(f => f.name -> f))
       DirectEvidence.promote(named, lower.yieldClosures)
-      val fused = StreamLoops(shortened(named.values.toList), CodataFusion.copied, alike, typed)
+      val fused = CodataLoops(shortened(named.values.toList), CodataFusion.copied, alike, typed)
       val runs = Core.running(fused)
       kept.groupBy(_._1).filter((f, _) => runs(f)).foreach((f, ks) =>
         lower.unfused(f) = lower.unfused.getOrElse(f, Nil) ++ ks.map((_, x, why) => x -> why).distinct
@@ -183,19 +183,21 @@ object CodataFusion:
       finally
         val _ = stack.pop()
 
-    /** Code that stays as it is: with a contract, a lane, or for values of types it does not know. */
+    /** Code that stays as it is: with a contract, or for values of types it does not know. */
     private def closed(f: Fn): Boolean =
       def unknown(x: Var) = x.ctype.slot || x.ctype == CType.Witness
-      lower.fips.contains(f.name) || Forks.lane(f.name) || f.params.exists(unknown) || f.ret.slot ||
+      lower.fips.contains(f.name) || f.params.exists(unknown) || f.ret.slot ||
       Core.lets(f.body).exists((x, _) => unknown(x))
 
-    /** Whether the code of `g` may take the place of a call: a handler's prompt belongs to one place. */
+    /** Whether the code of `g` may take the place of a call: a handler's prompt belongs to one place, and a
+      * lane is a call.
+       */
     private val inline = mutable.HashMap.empty[String, Boolean]
     private def inlines(g: String): Boolean =
       inline.getOrElseUpdate(
         g,
         base.get(g).exists(f =>
-          !closed(f) && !Core.lets(f.body).exists { case (_, _: Rhs.Catch) => true; case _ => false }
+          !closed(f) && !Forks.lane(g) && !Core.lets(f.body).exists { case (_, _: Rhs.Catch) => true; case _ => false }
         )
       ) && room
 
@@ -215,7 +217,7 @@ object CodataFusion:
         }
       else inlines(g)
 
-    /** Whether `g` folds a stream in lanes, or is the function of the library that asks for it: each keeps its own copy, by
+    /** Whether `g` is a `fold` in lanes, or a function that asks for one: each keeps its own copy, by
       * which an error finds the call in the program ([[Forks.refusals]]).
       */
     private def promises(g: String): Boolean =

@@ -1803,7 +1803,7 @@ codata Stream of (E, A):
 
 **Rule S4.19.c (Consumers).** The last five rows of the table are functions with `E + Diverge`. All but `head` read `s` to its end. They are functions and no satisfaction of `Folding` or `Functor`, whose members have no row for what a read performs. They are called as `s |> fold(z, f)`.
 
-**Rule S4.19.d (`parFoldMap`).** `s |> parFoldMap(f)` gives what `s |> fold(M.zero, (acc, a) -> acc.combine(f(a)))` gives, aborts included, for a type `M` that is a `Monoid`. It runs in lanes, or it is `E113` at the call with the reason (`spec/quantities.md` Rule Q5.13.e.3): the elements need positions that are known before one is read, as those of `range(0, n) |> map(g) |> take(k)`. A plain `fold` of such a stream with an operation that is known to be associative may run in lanes too, without the promise. It is a function for now, and becomes a member when streams get a capability of their own (`docs/plans/streams.md`).
+**Rule S4.19.d (`parFoldMap`).** `s |> parFoldMap(f)` gives what `s |> fold(M.zero, (acc, a) -> acc.combine(f(a)))` gives, aborts included, for a type `M` that is a `Monoid`. It runs in lanes, or it is `E113` at the call with the reason (`spec/quantities.md` Rule Q5.13.e.3), as it is written with `par fold(…)`, which a program may write too: the elements need positions that are known before one is read, as those of `range(0, n) |> map(g) |> take(k)`. A plain `fold` of such a stream with an operation that is known to be associative may run in lanes too, without the promise. It is a function for now, and becomes a member when streams get a capability of their own (`docs/plans/streams.md`).
 
 ### 4.20 `data Decimal64`
 

@@ -132,11 +132,10 @@ rec fn fold(s: Stream of (E, A), z: B, f: (B, A) -> B with E) -> B with E + Dive
     match s.step:
         Step.Done => z
         Step.Emit(a, r) => fold(r, f(z, a), f)
-fn $folded(s: Stream of (E, A), z: B, f: (B, A) -> B with E) -> B with E + Diverge = fold(s, z, f)
 // The same result as `fold` from `M.zero` with `combine`, computed in lanes; a call whose lanes cannot run in parallel is
 // an error (spec/quantities.md Rule Q5.13.e.3).
 fn parFoldMap(s: Stream of (E, A), f: A -> (M is Monoid) with E) -> M with E + Diverge =
-    par $folded(s, M.zero, (acc, a) -> acc.combine(f(a)))
+    par fold(s, M.zero, (acc, a) -> acc.combine(f(a)))
 rec fn foreach(s: Stream of (E, A), f: A -> () with E) -> () with E + Diverge =
     match s.step:
         Step.Done => ()

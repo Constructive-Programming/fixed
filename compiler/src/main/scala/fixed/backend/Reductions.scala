@@ -483,16 +483,28 @@ object Reductions:
       Lanes.Site(f.name, x, g, refused)
     ).groupBy(_.caller)
 
-  /** Why the fold of a stream that lane `lane` is ([[Forks.folds]]) cannot run in parallel: the first reason of the loops
-    * that it runs, but for those that only count, such as what a `drop` passes over. One that is known to be short may stay
-    * in order.
+  /** Why the `fold` that lane `lane` is ([[Forks.folds]]) cannot run in parallel: the first reason of the loops that go on
+    * with the value so far, or of all that it runs where none does. One that only counts, such as what a `drop` passes
+    * over, or that is known to be short may stay in order. A function with calls of itself that are sides, such as the
+    * `fold` of a tree, is judged by `sides`.
     */
-  def refused(p: Lending.Prepared, lane: String): Option[String] =
+  def refused(p: Lending.Prepared, lane: String, sides: Map[String, Lanes.Verdict]): Option[String] =
     val cycles = Cycles(p.placed.fns)
-    val onward = (g: String) => if cycles.loop(g) then Nil else cycles.byName.get(g).toList.flatMap(StreamLoops.follow)
+    import cycles.{byName, loop}
+    def reached(next: Fn => List[String]) =
+      Core.closure(Set(lane), g => if loop(g) then Nil else byName.get(g).toList.flatMap(next)).toList.sorted
+    val all = reached(f => Regions.direct(f.body))
     val verdicts = named(p)
-    Core.closure(Set(lane), onward).filter(cycles.loop).toList.sorted.flatMap(cycles.byName.get).filter(cycles.long)
-      .flatMap(f => verdicts.get(f.name).fold(Some(kept(f)))(_._3)).headOption
+    List(reached(CodataLoops.follow), all).map(_.filter(loop)).find(_.nonEmpty) match
+      case None =>
+        Option.when(all.flatMap(byName.get).flatMap(f => Core.lets(f.body)).exists {
+          case (_, _: (Rhs.CallTable | Rhs.CallClosure)) => true
+          case _                                         => false
+        })("what it calls is not known here")
+      case Some(loops) =>
+        loops.flatMap(byName.get).filter(cycles.long).flatMap(f =>
+          sides.get(f.name).fold(verdicts.get(f.name).fold(Some(kept(f)))(_._3))(_.refused)
+        ).headOption
 
   /** Which of `fns` come back to themselves. */
   final private class Cycles(fns: List[Fn]):

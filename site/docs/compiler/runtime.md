@@ -119,6 +119,14 @@ data Tree of A:
 Tree satisfies Parallel
 ```
 
+`par` before a `fold` asks the same of its rounds, and does not compile where
+they have to run in order, as for a list or a sum of floats:
+
+```fixed
+let total = par readings.fold(0, (acc, r) -> acc.wrappingAdd(score(r)))
+let sum = range(0, n) |> map(f) |> par fold(0, (acc, x) -> acc.wrappingAdd(x))
+```
+
 A stream has `parFoldMap` too, as a function of `std.stream`:
 `range(0, n) |> map(f) |> parFoldMap(g)`. The
 [cookbook](../cookbook/recursion-schemes.md) says which streams it takes.

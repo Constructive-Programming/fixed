@@ -32,14 +32,14 @@ private[backend] object Forks:
     */
   val retried = "fx_runs"
 
-  /** The name of the `n`th function lowered, for a lane of the `par` at offset `at`, or for the `tabulate` or the fold of a
-    * stream after it, whose steps are the lanes: then `kind` is [[steps]] or [[folds]], else empty.
+  /** The name of the `n`th function lowered, for a lane of the `par` at offset `at`, or for the `tabulate` or the `fold`
+    * after it, whose steps are the lanes: then `kind` is [[steps]] or [[folds]], else empty.
     */
   def laneName(at: Int, n: Int, kind: String): String = s"par.$at.$kind$n"
   val steps = "steps"
   val folds = "folds"
 
-  /** Whether the steps of what lane `f` is are the lanes: of a `tabulate`, or of the fold of a stream. */
+  /** Whether the steps of what lane `f` is are the lanes: of a `tabulate`, or of a `fold`. */
   def steps(f: String): Boolean = is(f, steps) || folds(f)
   def folds(f: String): Boolean = is(f, folds)
   private def is(f: String, kind: String) = lane(f) && f.startsWith(kind, par(f).length + 1)
@@ -130,6 +130,7 @@ private[backend] object Forks:
   /** The lanes of the `par`s in each function, with why one cannot run in parallel. */
   def lanes(p: Lending.Prepared): Map[String, List[Lanes.Site]] =
     val check = Lanes.Check(p)
+    val selves = verdicts(p)
     import check.byName
 
     /** The lanes that the body of `g` calls. */
@@ -145,7 +146,7 @@ private[backend] object Forks:
       val alone = (asked ++ behind(f)).groupBy((_, g) => par(g)).filter(_._2.sizeIs < 2).keySet
       val found = pars(f, check).flatMap(_.map(s => s.x.name -> s)).toMap
       f.name -> asked.filter((_, g) => steps(g) || !alone(par(g))).map((x, g) =>
-        if folds(g) then Lanes.Site(f.name, x, g, Reductions.refused(p, g))
+        if folds(g) then Lanes.Site(f.name, x, g, Reductions.refused(p, g, selves))
         else if steps(g) then Lanes.Site(f.name, x, g, filling(g, check))
         else
           found.get(x).fold(

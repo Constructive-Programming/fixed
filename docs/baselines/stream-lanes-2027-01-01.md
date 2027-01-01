@@ -3,7 +3,7 @@
 What cutting the loop of a fused stream into runs gives (`spec/quantities.md` Rule Q5.13.a, site 3, and Rule Q5.13.e.3),
 and what the new pass costs on one thread. The plan is [streams](../plans/streams.md).
 
-- Before: commit `580ad190`. After: the same with `backend/StreamLoops.scala`.
+- Before: commit `580ad190`. After: the same with `backend/CodataLoops.scala`.
 - Machine: AMD Ryzen AI 9 PRO 465, 20 threads, Linux 7.2.15, clang 23.1.6.
 - Wall time of the whole process in ms. Every program prints the same number with 1 and with 16 lanes.
 

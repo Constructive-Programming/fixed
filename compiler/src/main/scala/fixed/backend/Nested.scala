@@ -99,7 +99,7 @@ private[backend] trait Nested:
     val code = Forks.laneName(
       l.of.start,
       ids.next(),
-      if Trees.tabulates(e) then Forks.steps else if Trees.folds(e) then Forks.folds else ""
+      if !l.whole then "" else if Trees.folds(e) then Forks.folds else Forks.steps
     )
     val body = owner.withValue(code)(tail(e, sc))
     val shared = captures(body, Nil)

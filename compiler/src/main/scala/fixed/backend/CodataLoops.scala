@@ -17,7 +17,7 @@ import fixed.backend.Expr.{Drop, Dup, Let, Ret}
   *   1. a loop that ends where the first of several counters does, or where one has come down to zero, counts its rounds
   *      instead: `take`, `zipWith` ([[Rounds]]).
   */
-private[backend] object StreamLoops:
+private[backend] object CodataLoops:
 
   /** `fns` with the loops among them for which `may` holds rewritten. `named` is told of each function that is made, and of
     * each variable, with the one it stands for.

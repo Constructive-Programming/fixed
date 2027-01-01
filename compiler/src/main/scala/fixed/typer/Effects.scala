@@ -152,7 +152,7 @@ object Effects:
       case other                                    => EffectBound(rowVar, List(other))
 
   /** A lane of a `par`: `typed` as without the `par`, its row noted to be checked at the end ([[lanes]]). `folds`: it is
-    * the fold of a stream, of which the backend sees whether it ends.
+    * a `fold`, of which the backend sees whether it ends.
     */
   def lane(s: TyperState, folds: Boolean)(typed: TyperState => (TyperState, Type)): (TyperState, Type) =
     val (s1, t, row) = isolated(s)(typed)

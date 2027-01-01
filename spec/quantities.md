@@ -6,7 +6,7 @@
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
 **Last revised:** 2027-01-01
 
-**Changes from v0.6.55.** The loops of streams are fork sites (owner's decisions of 2027-01-01, `docs/plans/streams.md`). Rule Q5.13.a, site 3: a fused stream is cut where its elements have positions. Rule Q5.13.a.1: a function with `Diverge` in its row may run in a lane where its code shows that it ends. New Rule Q5.13.e.3: `parFoldMap` of a stream.
+**Changes from v0.6.55.** The loops of streams are fork sites (owner's decisions of 2027-01-01, `docs/plans/streams.md`). Rule Q5.13.a, site 3: a fused stream is cut where its elements have positions. Rule Q5.13.a.1: a function with `Diverge` in its row may run in a lane where its code shows that it ends. New Rule Q5.13.e.3: `par` before a `fold` asks for lanes for its rounds. It was `P020`, or made lanes of the arguments.
 
 **Changes from v0.6.54.** New Rule Q7.6.e: a value that only a bound names is an owner where the data type that stands for it is. Before, `let a = Optional.some(h)` and a field `it: is Optional of A` never released `h`, and two uses of `a` released it twice. Rule Q7.6.c, item 1: a default body that drops a value of type `Self`, one that it takes (`consume`) or makes, takes no resource (`E072`). Before, the value was not released. The same holds of a static member, called on a type.
 
@@ -543,13 +543,19 @@ let image = par Grid.tabulate(w, h, (x, y) -> shade(x, y)) is Raster of f32
 2. The arguments are computed in order, by the parent. They and `f` have a lane row, since the call as a whole stands in the place of a lane: an effect that does not abort in an argument is `E113` too, so a program computes such an argument before.
 3. A `tabulate` that fills no array in one loop, as that of a type of the program's own that builds a list, is `E113`.
 
-**Rule Q5.13.e.3 (`parFoldMap` of a stream).** `s |> parFoldMap(f)` of `std.stream` (`spec/stdlib.md` Rule S4.19.d) is the `fold` of `s` with `combine` from `zero`, with a promise: the loops that go on with the result so far are cut as at site 3, or it is `E113` at the program's call, with the reason.
+**Rule Q5.13.e.3 (`par` before a `fold`).** In `par xs.fold(init, f)` the rounds of the fold are what runs in lanes, not the arguments. It is the call as it is without the `par`, with a promise: the loops that go on with the value so far are cut as at site 3 (Rule Q5.13.a), and a function that folds a tree forks as at site 1, or it is `E113` at the `fold` with the reason.
 
-1. The loops are those of the code after fusion. What is judged is so the whole pipeline, with the functions given to its stages, and not the call alone: `range(0, n) |> filter(p) |> take(k) |> parFoldMap(f)` is `E113`, as its elements have no positions.
-2. The row of `s` and of `f` is a lane row (Rule Q5.13.a.1), but for the `Diverge` that every read of a stream has. Whether the loops end is seen in the code.
-3. A loop that only counts, such as the one that passes over what a `drop` leaves out, and a loop that is known to be short may stay in order.
-4. A stream that a function gets as a parameter and that no clone knows has no loop, and is `E113`.
-5. What is judged is the default build. One with `--no-fusion` or `--no-parallel` gives the same result in order.
+```text
+let total = par readings.fold(0, (acc, r) -> acc + r.size)
+let sum = range(0, n) |> map(f) |> par fold(0, (acc, x) -> acc.wrappingAdd(x))
+```
+
+1. It applies to a call of the name `fold`, of whatever type or library: a function, a member, or a qualified member. After `|>`, as in the second example, the pipe as a whole is the lane. Rule Q5.13.e.1(3) does not apply.
+2. What is judged is the code after fusion, so the whole pipeline with the functions given to its stages: `range(0, n) |> filter(p) |> take(k) |> par fold(z, f)` is `E113`, as its elements have no positions. So is the fold of a list.
+3. What the lane computes before the fold runs in order in it. It and the functions have a lane row (Rule Q5.13.a.1), but for `Diverge`, which every read of a stream has: whether the loops end is seen in the code.
+4. A loop that only counts, such as the one that passes over what a `drop` leaves out, and a loop that is known to be short may stay in order. A `fold` without a loop, such as that of a `Maybe` or of a stream known to be empty, has nothing to share out and is accepted.
+5. In a library, as `parFoldMap` of `std.stream` is (`spec/stdlib.md` Rule S4.19.d), the error stands at the program's call (Rule Q5.13.e). The `fold` of a value that no clone knows is `E113`.
+6. What is judged is the default build. One with `--no-fusion` or `--no-parallel` gives the same result in order.
 
 Proved for the model: `par_same` in `formal/Fixed/Parallel.lean`, for arguments of any types, and `quiet_unique` in `formal/Fixed/Concurrent.lean`. The arguments may be for different places, one for the result of the caller and one for its own frame: `join_on` and `join_reset` in `formal/Fixed/Memory/Runtime/Splice.lean`.
 
