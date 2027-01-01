@@ -1,6 +1,6 @@
-# Streams: chunks, resources and concurrency
+# Streams: lanes, resources and concurrency
 
-**Notes for later · owner's request of 2026-12-31 · nothing here is built or decided**
+**Notes for later · owner's request of 2026-12-31 · nothing here is built · decided: no chunks (2027-01-01)**
 
 `std.stream` (`spec/stdlib.md` §4.19, [P14](../decisions/P14-codata.md)) gives one element at a time. These notes say what
 three additions need, what the compiler does with them today, and what to decide first. The proposals are the author's.
@@ -9,33 +9,73 @@ three additions need, what the compiler does with them today, and what to decide
 
 | Step | What | Waits for |
 |---|---|---|
-| 1 | Chunks, as stages over `Stream of (E, Array of A)` | the decisions below |
-| 2 | Work on a chunk in lanes | step 1 |
+| 1 | ~~Chunks, as stages over `Stream of (E, Array of A)`~~ | decided against |
+| 2 | A known pipeline in lanes, without chunks | the owner's agreement to the proposal below |
 | 3 | A resource held around a whole stream | nothing: it works today |
 | 4 | A resource opened and released by a stage | step 3, owning closures ([item 52](resource-ownership.md)) |
 | 5 | `merge`, `race`, queues, time | async I/O, `Concurrent`, cancelled lanes ([lanes](parallel-lanes.md)) |
 
 ## Chunks
 
-**What they are for.** A known pipeline is already the loop that C has, so chunks do not make it faster. They pay where an
-element at a time costs something: reads and writes of files, a stage chosen at run time (3.1 times C,
-[baseline](../baselines/streams-2026-12-31.md)), a stage of another package, and work in lanes.
+**Decided against** (owner, 2027-01-01). `std.stream` gets no `chunks`, `unchunk` or `mapChunks`, and `Step` keeps one element.
+A program can still have arrays as elements: `range(0, n) |> map((i) -> chunk(i)) |> fold(…)`, where `chunk` is an
+`Updating.tabulate`, compiles and runs. A stage chosen at run time stays at 3.1 times C
+([baseline](../baselines/streams-2026-12-31.md)).
 
-**Today.** A program can write them by hand: `range(0, n) |> map((i) -> chunk(i)) |> fold(…)`, where `chunk` is an
-`Updating.tabulate`, compiles and runs.
+## Lanes without chunks
 
-**Proposal.** Leave `Step` as it is. A chunk is an element that is an `Array of A`, and the library gets the stages between
-the two forms: `chunks(s, n)`, `unchunk(s)`, `mapChunks(s, f)`. The other way, that of fs2, is a `Step` whose `Emit` holds a
-chunk. Every stage then has a loop inside its step, and a stream of single elements pays for it too.
+**Proposal, not agreed yet (2027-01-01).** Do not cut the stream: cut the loop that it becomes. A known pipeline over `range`
+fuses to a loop that counts, and a loop that counts and only combines by an associative operation is a fork site already
+(`spec/quantities.md` Rule Q5.13.a, site 3). Nothing is read ahead and no buffer is made.
+
+**Today no stream gets lanes**, although the fused loop has the right form. Three things stand in the way:
+
+1. Fusion gives the bound of `range` twice, as two parameters, one of which changes in the first round. So the bound does not
+   look fixed.
+2. The index goes on with `wrappingAdd`, and the pass looks for the addition that is known not to wrap. Below the bound they
+   are the same. A loop written by hand with `wrappingAdd` gets no lanes for this reason either.
+3. `fold` has `Diverge` in its row, which a lane refuses. But a loop that counts to a bound ends, and a function that does not
+   come back to itself ends if those it calls do, each of which is looked at anyway.
+
+**Measured** with a prototype of about 20 lines, not committed: 1,000,000 elements of 400 rounds of work each (half of them
+behind the `filter` that comes first, 3 times 130 for the stream in a stream), least of 3 runs, 20 cores under other load,
+equal results.
+
+| Pipeline over `range(0, n)` | 1 thread | 16 threads |
+|---|---|---|
+| `map`, sum | 377 ms | 48 ms |
+| `filter`, `map`, sum | 190 ms | 89 ms |
+| `map`, `filter`, sum | 436 ms | 52 ms |
+| `map`, sum with a checked `+` | 430 ms | 71 ms |
+| `map`, the highest | 499 ms | 51 ms |
+| `filter`, count | 400 ms | 152 ms |
+| `map` to the `fold` of a stream of its own, sum | 280 ms | 32 ms |
+| with `take(n)`, `zipWith`, `flatMap`, or `iterate` as the source | | no lanes |
+
+A `map` that prints, one that calls a function which may not end, and a `fold` whose operation is not associative stayed in
+order, each with its reason in `--explain-memory`. Two tests of `CodataSuite` failed with the prototype: the code of the first
+obstacle made one more copy of a loop where the bound is a constant.
+
+**Order of work.**
+
+| Step | What |
+|---|---|
+| a | The three obstacles. For the first, a pass after fusion that makes one of two parameters which every call gives the same value, in place of the prototype's way |
+| b | `parFoldMap` on a stream: the contract of Rule Q5.13.e, `E113` with the reason where the pipeline cannot fork |
+| c | More than one counter: `take`, `drop`, `zipWith`, `iterate` by a constant step. Each counter is computed from one index, and the number of rounds is the least of their bounds |
+| d | `flatMap`: until then, `map` to the `fold` of the inner stream, as in the table |
+
+**What cannot have lanes this way.** `repeatEval` and a general `iterate` have no positions; `takeWhile` ends where an element
+says, which waits for cancelled lanes as the first match does ([lanes](parallel-lanes.md)); `scan` needs the state before; a
+stage chosen at run time, or one of another package before the link, is no loop that the compiler sees. Nor does a `map` in
+lanes with an effect after it in order: that needs elements read ahead, which is a chunk by another name.
 
 To decide:
 
-- the names, and whether the last chunk may be shorter (it has to be, unless `chunks` drops elements);
-- whether `chunks` reads ahead: it performs the effects of `n` elements before it gives the first, which changes what
-  Rule S4.19.b says of a `take` after it;
-- what a chunk of resources is. An array holds none (Rule S4.16.c), so `chunks` would refuse them.
+- whether b is a function of `std.stream` now, or waits for the capability of streams ([D6](standard-library.md));
+- whether c is worth it before a program asks for it.
 
-To measure: that `chunks` then `unchunk` fuses, and the size of a chunk at which a stage chosen at run time comes near C.
+Not measured: a stream over the elements of an array, `range(0, size)` and a read at each position.
 
 ## Resources
 
@@ -69,9 +109,8 @@ the same trace with and without `--no-fusion`.
 
 Two things with different rules (`spec/effects.md` Rule E4.7):
 
-- **Same result, more cores.** A chunk is an array, so a stage can map it in lanes. The elements keep their order, and the
-  row gets no new effect. The rules of lanes apply (`spec/quantities.md` Rule Q5.13), so the function may perform no
-  effect that a lane refuses. This needs chunks and nothing else.
+- **Same result, more cores.** [Lanes without chunks](#lanes-without-chunks): the row gets no new effect, and the function may
+  perform no effect that a lane refuses (`spec/quantities.md` Rule Q5.13).
 - **A result that depends on timing.** `merge`, `race`, a queue between two streams, `debounce`. These perform
   `Concurrent`, which is specified in outline and comes with async I/O. What is open there is open here: at which points a
   cancelled side looks, and who releases what it had open.

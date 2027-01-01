@@ -53,8 +53,8 @@ and returns codata takes what follows its call along.
 
 ## 5. Not done
 
-- **More of the stream library.** `std.stream` (`spec/stdlib.md` §4.19) has the stages of one element at a time. Chunks,
-  resources and concurrency need decisions of their own: [notes](../plans/streams.md).
+- **More of the stream library.** `std.stream` (`spec/stdlib.md` §4.19) has the stages of one element at a time. Chunks
+  are decided against (2027-01-01); lanes, resources and concurrency need decisions of their own: [notes](../plans/streams.md).
 - ~~**Fusion across packages.**~~ **Built (2027-01-01)** as a pass at the link, for release builds
   (`spec/compilation_model.md` Rule CM8.7, [measurements](../plans/compiler-performance.md#fusion-across-packages)). A
   library of stages compiled once gives its clients the loops that they have with its source. It does not apply to a
