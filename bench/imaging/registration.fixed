@@ -18,14 +18,6 @@ type Values = RandomAccess of (u64, u64)
 // The size: the first line of standard input (0 if it is not a number).
 fn readSize() -> u64 with Console + Decode = u64.parse(Console.readLine()).fold((n) -> n, (_) -> 0)
 
-fn upto(n: u64) -> List of u64 =
-    List.unfold(0, (i, build) ->
-        if i >= n:
-            List.Nil
-        else:
-            List.Cons(i, build(i + 1))
-    )
-
 // An ellipse of the phantom: its value, half axes, centre, and the cosine and sine of its angle.
 data Ellipse:
     Ellipse(v: f64, a: f64, b: f64, x: f64, y: f64, c: f64, s: f64)
@@ -113,9 +105,9 @@ fn pairs(n: u64, a: is Image + ofSides(n, n), b: is Image + ofSides(n, n), t: Po
     -> is Counts + ofSize(1024) with Arithmetic =
     let (c, s) = (t.angle.cos(), t.angle.sin())
     let half = n.toF64() / 2.0
-    upto(n).fold(zeros(1024), (rows, y) ->
+    FoldingSequence.indices(n).fold(zeros(1024), (rows, y) ->
         let py = centre(y, n) - t.y
-        upto(n).fold(rows, (counts, x) ->
+        FoldingSequence.indices(n).fold(rows, (counts, x) ->
             let px = centre(x, n) - t.x
             let v = bilinear(b, (px * c + py * s + 1.0) * half - 0.5, (py * c - px * s + 1.0) * half - 0.5)
             let i = level(a.at(x, y)) * 32 + level(v)
@@ -128,10 +120,10 @@ fn sums(f: (u64 is indexBelow(32)) -> u64 with Arithmetic) -> is Counts + ofSize
 
 // The mutual information of the two levels of a pair, in nats.
 fn information(counts: is Values + ofSize(1024)) -> f64 with Arithmetic =
-    let rows = sums((r) -> upto(32).fold(0, (s, c) -> s + counts.at(r * 32 + c)))
-    let columns = sums((c) -> upto(32).fold(0, (s, r) -> s + counts.at(r * 32 + c)))
-    let all = upto(32).fold(0, (s, r) -> s + rows.at(r)).toF64()
-    upto(1024).fold(0.0, (acc, i) ->
+    let rows = sums((r) -> FoldingSequence.indices(32).fold(0, (s, c) -> s + counts.at(r * 32 + c)))
+    let columns = sums((c) -> FoldingSequence.indices(32).fold(0, (s, r) -> s + counts.at(r * 32 + c)))
+    let all = FoldingSequence.indices(32).fold(0, (s, r) -> s + rows.at(r)).toF64()
+    FoldingSequence.indices(1024).fold(0.0, (acc, i) ->
         let k = counts.at(i)
         if k == 0: acc
         else:
@@ -152,7 +144,7 @@ fn tried(cost: Pose -> f64 with Arithmetic, p: Pose) -> Found with Arithmetic = 
 
 // `rounds` rounds of the search from `best`, with steps of `step`.
 fn search(cost: Pose -> f64 with Arithmetic, start: Found, first: f64, rounds: u64) -> Found with Arithmetic =
-    let (found, _) = upto(rounds).fold((start, first), (at, _) ->
+    let (found, _) = FoldingSequence.indices(rounds).fold((start, first), (at, _) ->
         let (best, step) = at
         let (x, y) = (best.pose.x, best.pose.y)
         let angle = best.pose.angle

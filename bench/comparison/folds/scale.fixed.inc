@@ -16,9 +16,9 @@ fn main() -> () with Console + Decode + Overflow =
     let n = (input / 10).toU64()
     let mode = input % 10
     if mode == 1:
-        Console.printLine(indices(n).fold(17 is u32, (x, _) -> step(x)).show())
+        Console.printLine(FoldingSequence.indices(n).fold(17 is u32, (x, _) -> step(x)).show())
     else:
-        let (_, answer) = indices(n).fold((17 is u32, 0 is u32), (state, _) ->
+        let (_, answer) = FoldingSequence.indices(n).fold((17 is u32, 0 is u32), (state, _) ->
             let (x, total) = state
             let y = step(x)
             let v = if mode == 2: gcd(x, y) else: u32.parse("1".concat(y.show())).fold((a) -> a, (_) -> 0)

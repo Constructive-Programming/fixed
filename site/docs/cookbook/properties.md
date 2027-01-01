@@ -889,7 +889,7 @@ fn sameSizeAs(a: Line) -> cap of Line =
     prop long: Self.size() == a.size()
 
 fn dot(a: Line, b: is Line + sameSizeAs(a)) -> f64 =
-    upto(a.size()).fold(0.0, (s, i) -> s + a.at(i) * b.at(i))
+    FoldingSequence.indices(a.size()).fold(0.0, (s, i) -> s + a.at(i) * b.at(i))
 ```
 
 `dot` reads both arrays at each position of `a` and performs no
@@ -931,7 +931,7 @@ tests it, and performs the effect if the test fails:
 
 ```fixed
 fn dot(a: Line, b: is Line + sameSizeAs(a) else OutOfBounds) -> f64 =
-    upto(a.size()).fold(0.0, (s, i) -> s + a.at(i) * b.at(i))
+    FoldingSequence.indices(a.size()).fold(0.0, (s, i) -> s + a.at(i) * b.at(i))
 
 fn norm(a: Line) -> f64 = dot(a, a)
 
@@ -975,7 +975,7 @@ passes from step to step keeps its size where each step keeps it:
 
 ```fixed
 fn ones(a: is Updating of (u64, u64)) -> is Updating of (u64, u64) =
-    upto(a.size()).fold(a, (b, i) -> b.set(i, 1))
+    FoldingSequence.indices(a.size()).fold(a, (b, i) -> b.set(i, 1))
 ```
 
 A type of your own that satisfies `Updating` keeps the laws too. The

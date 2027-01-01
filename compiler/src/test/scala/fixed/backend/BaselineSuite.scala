@@ -85,7 +85,7 @@ class BaselineSuite extends munit.FunSuite:
     val folds = (fns: List[Fn]) => fns.map(f => Steps.origin(f.name)).filter(_.contains(".foldLeft[")).distinct
 
     /** Unfused, since [[Fusion]] inlines `total` and fuses it: the baseline and the clones at
-      * `List of Order` (`total`) and at `List of u64` (`main`'s fold of `upto(100)`), each called
+      * `List of Order` (`total`) and at `List of u64` (`main`'s fold of `indices(100)`), each called
       * through its copy for its step (`@`, [[Steps]]).
       */
     assertEquals(

@@ -7,11 +7,6 @@ fn mix(x: N is Bits) -> N =
     let b = a.xor(a.shiftRightLogical(17))
     b.xor(b.shiftLeft(5))
 
-fn indices(n: u64) -> List of u64 =
-    List.unfold(0, (i, build) ->
-        if i >= n: List.Nil else: List.Cons(i, build(i + 1))
-    )
-
 fn key(i: u32) -> u32 =
     mix(mix(i.wrappingAdd(1).wrappingMul(2654435761).wrappingAdd(7))).and(255)
 
@@ -21,13 +16,13 @@ fn generate(n: u64) -> Words with Overflow =
 fn zeros() -> Words = Updating.tabulate(256, (_) -> 0)
 
 fn count(keys: is RandomAccess of (u32, u64)) -> Words with OutOfBounds =
-    indices(keys.size()).fold(zeros(), (bins, i) ->
+    FoldingSequence.indices(keys.size()).fold(zeros(), (bins, i) ->
         let k = keys.at(i).toU64()
         bins.set(k, bins.at(k).wrappingAdd(1))
     )
 
 fn digest(bins: is RandomAccess of (u32, u64)) -> u32 with OutOfBounds =
-    indices(256).fold(0 is u32, (h, i) ->
+    FoldingSequence.indices(256).fold(0 is u32, (h, i) ->
         h.wrappingMul(2654435761).xor(bins.at(i))
     )
 

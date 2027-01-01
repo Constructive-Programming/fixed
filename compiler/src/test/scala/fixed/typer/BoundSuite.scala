@@ -42,6 +42,37 @@ class BoundSuite extends munit.FunSuite, TyperTestSupport:
       ))
     )
 
+  test("Rule 5.4.c: `Self of B` of a bound has elements `B`, and the two choice points have one type"):
+    def errors(code: String) = typedUnit(code).diags.filter(_.isError).map(_.code)
+    def made(of: String) = s"fn f() -> $of = FoldingSequence.indices(3)\n"
+    assertEquals(errors(made("List of u64")), Nil)
+    assertEquals(errors(made("is Sequencing of u64")), Nil)
+    assertEquals(errors(made("List of String")), List(DiagCode.T010))
+    assertEquals(errors(made("is Sequencing of String")), List(DiagCode.T010))
+    def mapped(use: String) =
+      errors(
+        "fn a(xs: Array of u64) -> () = ()\nfn f() -> () =\n    let xs = FoldingSequence.indices(3)\n" +
+          s"    let ys = xs.map((x) -> x.show())$use\n    a(xs)\n"
+      )
+    assertEquals(mapped(""), Nil)
+    assertEquals(mapped(".filter((s) -> s == \"1\")").distinct, List(DiagCode.T010), "an array has no `filter`")
+
+  test("Rule E3.6.d, item 4: the elements of `indices(n)` are below `n`, unless a type of the program may give others"):
+    val sum = "fn sum(a: Array of u64) -> u64 =\n" +
+      "    FoldingSequence.indices(a.size()).fold(0, (s, i) -> s.wrappingAdd(a.at(i)))\n"
+    val own = "data L of A:\n    C(h: A, t: L of A)\n    N\n" +
+      "L satisfies Sequencing:\n    C as cons\n    N as empty\n    fn head = Optional.none\n    fn tail = self\n" +
+      "L satisfies Folding:\n    fn fold(init: R, f: (R, Part) -> R) = init\n" +
+      "    fn foldRight(init: R, f: (Part, R) -> R) = init\n" +
+      "L satisfies FoldingSequence:\n    Self.fn indices(n: u64) = L.C(n, L.N)\n"
+    assertEquals(codes(typedUnit(sum)), Nil)
+    assertEquals(codes(typedUnit(own + sum)), List(DiagCode.E080))
+    assertEquals(codes(typedUnit(own + sum.replace("FoldingSequence", "List"))), Nil)
+    val indexed = "data One:\n    One(only: u64)\nOne satisfies Updating of (u64, u64):\n    fn size = 1\n" +
+      "    fn get(_i: u64) = Optional.some(self.only)\n    fn set(_i: u64, _v: u64) = self\n" +
+      "    Self.fn tabulate(_n: u64, _f: u64 -> u64) = One.One(0)\n    assume prop built\n    assume prop ended\n"
+    assertEquals(codes(typedUnit(indexed + sum)), Nil, "a type with `Updating` alone is no such sequence")
+
   test("§6.5.1: bounds that share a parent agree on its arguments, and disagreeing uses are a mismatch"):
     val caps = "cap Holds of A:\n    fn got -> A\ncap Make of A extends Holds of A:\n    Self.fn make(a: A) -> Self\n" +
       "cap Fast of A extends Holds of A:\n    fn quick -> A\n" +

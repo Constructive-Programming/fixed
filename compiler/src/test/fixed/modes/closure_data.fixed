@@ -1,8 +1,6 @@
 // Rule PR5.6.a: a closure is a cell of its captures, and a call of one a branch on which closure it is.
 use std.io.Console
 
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-
 // A machine whose next state is a closure in a cell, made each round: each call of one is a jump.
 data Next:
     Stop
@@ -38,12 +36,12 @@ fn pick(b: bool, x: A, y: A) -> (() -> A) = if b: () -> x else: () -> y
 fn inner(n: u64) -> u64 with Diverge + Overflow =
     rec fn up(x: u64) -> u64 with Diverge + Overflow = if x >= n: x else: up(x + 1)
     rec fn down(x: u64) -> u64 with Overflow = if x == 0: n else: down(x - 1)
-    up(0) * 100 + upto(3).map(down).fold(0, (a, b) -> a + b)
+    up(0) * 100 + FoldingSequence.indices(3).map(down).fold(0, (a, b) -> a + b)
 
 fn main() -> () with Console + Diverge + Overflow =
     Console.printLine(go(400000, 1).show())
     Console.printLine(nested(5)(10).show())
-    let k = keeps(upto(4))
+    let k = keeps(FoldingSequence.indices(4))
     Console.printLine((k().size() * 10 + k().fold(0, (a, x) -> a + x)).show())
     Console.printLine(call(Held.Held((n: u64) -> n.show().concat("!"), 7)))
     Console.printLine(call(Held.Held((s: String) -> if s == "four": 5 else: 0, "four")).show())

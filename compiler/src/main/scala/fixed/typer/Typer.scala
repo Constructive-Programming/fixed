@@ -352,7 +352,8 @@ object Typer:
   private def introduced(s: TyperState, t: Trees.MethodCall, resolved: Type): Option[TyperState] =
     (resolved, Members.introducing(s, t.method)) match
       case (Type.TypeVar(id), List(cap)) if s.unifier.choices(id) =>
-        val at = Type.CapRef(cap, s.symbols.ownArguments(cap))
+        val part = Members.partOf(s.symbols, s.unifier.boundsOf(id)).filter(_ => Members.implicitPart(s.symbols, cap))
+        val at = Type.CapRef(cap, part.fold(s.symbols.ownArguments(cap))(List(_)))
         val (s1, bound) = Members.instantiate(s, at, Members.Subst(IntMap.empty, Set(cap)))
         val (u, v) = s1.unifier.choice(List(bound))
         s1.copy(unifier = u).tryUnify(resolved, v)

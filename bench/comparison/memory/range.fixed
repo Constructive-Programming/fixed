@@ -2,14 +2,11 @@ use std.io.Console
 
 type Words = RandomAccess of (u64, u64) + Updating of (u64, u64)
 
-fn upto(n: u64) -> List of u64 =
-    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-
 fn collect(n: u64) -> Words = Updating.tabulate(n, (i) -> i)
 
 // The sum of the values, from the last to the first.
 fn consume(v: is RandomAccess of (u64, u64)) -> u64 =
-    upto(v.size()).fold(0, (sum, i) -> sum.wrappingAdd(v.at(v.size() - 1 - i)))
+    FoldingSequence.indices(v.size()).fold(0, (sum, i) -> sum.wrappingAdd(v.at(v.size() - 1 - i)))
 
 fn main() -> () with Console =
     Console.printLine(consume(collect(4000000)).show())

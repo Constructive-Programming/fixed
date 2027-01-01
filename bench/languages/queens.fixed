@@ -4,11 +4,6 @@ use std.io.Console
 
 type Words = RandomAccess of (u32, u64) + Updating of (u32, u64)
 
-fn indices(n: u64) -> List of u64 =
-    List.unfold(0, (i, build) ->
-        if i >= n: List.Nil else: List.Cons(i, build(i + 1))
-    )
-
 // The moves from one board: none, one, or a queen on a square and the boards without it.
 data Moves:
     Done(count: u32)
@@ -52,5 +47,5 @@ fn boards() -> Words with Overflow =
 
 fn main() -> () with Console + Overflow =
     let counts = boards()
-    let total = indices(counts.size()).fold(0 is u32, (sum, i) -> sum + counts.at(i))
+    let total = FoldingSequence.indices(counts.size()).fold(0 is u32, (sum, i) -> sum + counts.at(i))
     Console.printLine(total.show())

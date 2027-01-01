@@ -134,7 +134,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * (`Acc`, `Order`, `Box3`). A tree that is kept costs one cell per `Node` (a `Leaf` is static): its
     * `unfold`'s step is inlined and builds no layer ([[Fusion]]): `bintrees` 2^20 − 1, and its line
     * of two numbers, 2 `show`s and 2 `concat`s; `scratch_tree` 20,000 × 63. A list built by
-    * `upto(n)` and kept costs per element the `Cons` layer and the cell, 2n (the known step passes
+    * `FoldingSequence.indices(n)` and kept costs per element the `Cons` layer and the cell, 2n (the known step passes
     * its capture explicitly): `shared_map`'s `base`, 20,000, and its 200 maps, shared so never
     * reused, 200 × 10,000. `points`: its list,
     * 2 × 5,000, and per round the fresh list of `map`, 200 × 5,000 (a `P` of two `u32` is an
@@ -281,10 +281,9 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     }
 
   test("a record accumulator of an inlined consumer is rebuilt in place (Rule 7.4.b.1)"):
-    val src = header + "data B:\n    B(a: u64, b: u64)\n\nfn upto(n: u64) -> List of u64 =\n" +
-      "    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n\n" +
+    val src = header + "data B:\n    B(a: u64, b: u64)\n\n" +
       "fn pair(xs: List of u64) -> u64 with Overflow =\n    let p = xs.fold(B.B(0, 1), (acc, x) -> B.B(acc.a + x, acc.b + 1))\n" +
-      "    p.a + p.b\n\nfn main() -> () with Console + Overflow =\n    Console.printLine(pair(upto(1000)).show())\n"
+      "    p.a + p.b\n\nfn main() -> () with Console + Overflow =\n    Console.printLine(pair(FoldingSequence.indices(1000)).show())\n"
 
     /** `pair` is inlined into `main` and fused. A `B` is its words (Rule CM3.9): only the string is allocated. As a
       * cell, the initial `B` is too, and each of the 1,000 steps rebuilds it there: by default without a test (the loop
@@ -452,14 +451,11 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
          |    let (a, b) = p
          |    (b, a)
          |
-         |fn upto(n: u64) -> List of u64 =
-         |    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-         |
          |fn main() -> () with Console + Rounding =
          |    let s = Shape.Named("box", Shape.Rect(2.0, 3.5))
          |    Console.printLine(describe(s).concat(" ").concat(area(s).show()))
          |    let suffix = "!"
-         |    upto(3).fold((), (_, i) -> Console.printLine(i.show().concat(suffix)))
+         |    FoldingSequence.indices(3).fold((), (_, i) -> Console.printLine(i.show().concat(suffix)))
          |    let p = swap(("x", 7))
          |    Console.printLine(p.second.concat(p.first.show()))
          |""".stripMargin
@@ -631,11 +627,10 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     }
 
   test("map over a fresh list reuses its cells, without a test where clones are built (F6)"):
-    val src = header + "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i, build) ->\n        if i >= n:\n" +
-      "            List.Nil\n        else:\n            List.Cons(i, build(i + 1))\n    )\n\n" +
+    val src = header +
       "fn sum(xs: List of u64) -> u64 with Overflow = xs.fold(0, (a, x) -> a + x)\n\n" +
       "fn main() -> () with Console + Overflow =\n" +
-      "    Console.printLine(sum(upto(4).map((x) -> x % 8 * 2)).show())\n"
+      "    Console.printLine(sum(FoldingSequence.indices(4).map((x) -> x % 8 * 2)).show())\n"
 
     /** Fused ([[Fusion]]), `sum` is inlined and no list exists; these builds keep the lists. */
     assert(!ir("map_reuse", src, Mode.Default).contains("mapLoop"))
@@ -671,9 +666,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * clone. One native frame per cell would overflow the stack.
     */
   test("the derived clone of a list of 1,000,000 cells shares it: no allocation, no frame per cell"):
-    def src(clone: String) = header + "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i, build) ->\n" +
-      "        if i >= n:\n            List.Nil\n        else:\n            List.Cons(i, build(i + 1))\n    )\n\n" +
-      s"fn again(x: T is Clone) -> T = x$clone\n\nfn main() -> () with Console =\n    let xs = upto(1000000)\n" +
+    def src(clone: String) = header +
+      s"fn again(x: T is Clone) -> T = x$clone\n\nfn main() -> () with Console =\n    let xs = FoldingSequence.indices(1000000) is List of u64\n" +
       s"    let ys = xs$clone\n    let zs = again(xs)\n" +
       "    Console.printLine(ys.size().show().concat(\" \").concat(zs.size().show()).concat(\" \").concat(xs.size().show()))\n"
     val out = "1000000 1000000 1000000\n"

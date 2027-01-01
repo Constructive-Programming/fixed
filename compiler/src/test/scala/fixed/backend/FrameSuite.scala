@@ -394,7 +394,7 @@ class FrameSuite extends fixed.SlowTests:
 
   /** As `calls`, for `frame_holes`, whose first lines say why. */
   private val holed = Map(
-    "upto" -> (0, 1),
+    "List of u64 satisfies FoldingSequence: Self.indices" -> (0, 1),
     "numbers" -> (1, 0),
     "nodes" -> (1, 0),
     "mapped" -> (2, 0),

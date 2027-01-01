@@ -443,7 +443,7 @@ object Ranges:
     val found = t match
       case a: Trees.Apply      => callee(s, a).map(_ -> a.args)
       case m: Trees.MethodCall => member(s.typeOf(m.receiver), m.receiver :: m.args.toList.flatten)
-      case c: Trees.StaticCall => member(s.staticSelf(c), c.args.toList.flatten)
+      case c: Trees.StaticCall => member(s.staticSelf(c).map(Elements.counting(s, c, _)), c.args.toList.flatten)
       case _                   => typed.flatMap(s.bodies.ran(s, t, _))
     found.map((id, args) => (id, valueParams(s, id), args)).collect {
       case (id, params, args) if params.sizeCompare(args) == 0 =>

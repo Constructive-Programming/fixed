@@ -281,12 +281,10 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
     assertEquals(text.linesIterator.count(l => l.contains("call i64 @fx_fork(") && l.endsWith("ptr %dests)")), 1)
 
   /** `slow(i)`, slow enough that the plain build shares out the steps that call it too. */
-  private val slow = types + "fn upto(n: u64) -> List of u64 =\n" +
-    "    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n\n" +
-    "fn slow(i: u64) -> u64 = upto(20000).fold(i, (s, x) -> s.wrappingMul(31).wrappingAdd(x))\n\n"
+  private val slow = types +
+    "fn slow(i: u64) -> u64 = FoldingSequence.indices(20000).fold(i, (s, x) -> s.wrappingMul(31).wrappingAdd(x))\n\n"
 
-  private val asking = header + "fn upto(n: u64) -> List of u64 =\n" +
-    "    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n\n" +
+  private val asking = header +
     "fn total(xs: List of u64) -> u64 = xs.fold(0, (s, x) -> s.wrappingAdd(x))\n\n" +
     "fn name(n: u64) -> String = \"n\".concat(n.show())\n\n" +
     "fn tail(xs: List of u64) -> List of u64 =\n    match xs:\n        List.Nil => List.Nil\n" +
@@ -294,7 +292,8 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
 
   /** The code, message and source text of each diagnostic of a program that prints `body`, a lane-asking expression. */
   private def asked(body: String, before: String = ""): List[(DiagCode, String, String)] =
-    val src = asking + before + "fn main() -> () with Console =\n    let xs = upto(9)\n    let s = name(3)\n" +
+    val src = asking + before +
+      "fn main() -> () with Console =\n    let xs = FoldingSequence.indices(9)\n    let s = name(3)\n" +
       s"    Console.printLine($body)\n"
     lowered("par_refused", src).fold(
       _.map(d =>
@@ -310,7 +309,7 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
   test(
     "Rule Q5.13.e.1: a lane that copies what is made outside it, or keeps a part of it in what it makes, is E113, once, with the reason"
   ):
-    assertEquals(asked("(par total(xs).wrappingAdd(total(upto(3)))).show()"), Nil)
+    assertEquals(asked("(par total(xs).wrappingAdd(total(FoldingSequence.indices(3)))).show()"), Nil)
     assertEquals(asked("(par total(tail(xs)).wrappingAdd(total(xs))).show()"), Nil)
     assertEquals(asked("total(par pick(tail(xs), total(xs))).show()", picking), Nil)
     List(
@@ -334,8 +333,8 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
   test("Rule MM17.1.a: a lane may pass on what is made outside it, with references that the parent makes"):
     assertEquals(asked("(par size(keep(s), total(xs))).show()", keeping), Nil)
     val pair = "fn pick(a: List of u64, b: List of u64) -> u64 = total(a).wrappingAdd(total(b))\n\n"
-    val src = asking + pair + "fn main() -> () with Console =\n    let xs = upto(9)\n" +
-      "    Console.printLine((par pick(List.Cons(1, xs), upto(3))).wrappingAdd(total(xs)).show())\n"
+    val src = asking + pair + "fn main() -> () with Console =\n    let xs = FoldingSequence.indices(9)\n" +
+      "    Console.printLine((par pick(List.Cons(1, xs), FoldingSequence.indices(3))).wrappingAdd(total(xs)).show())\n"
     val text = ir("par_gives", src, Mode.Default)
     val at = "define internal i64 @\"fx::sides:main:"
     val sides = text.split("\n(?=define )").filter(_.startsWith(at)).toList
@@ -448,8 +447,8 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
   test("Rule Q5.13.e.1: only a `par` whose lanes do not lead back to it wakes other threads at once"):
     val src = asking + "rec fn walk(n: u64, d: List of u64) -> u64 =\n    match d:\n        List.Nil => n\n" +
       "        List.Cons(x, t) => par walk(n, t).wrappingAdd(walk(x, t))\n\nfn main() -> () with Console =\n" +
-      "    Console.printLine(upto(9).fold(1, (s, i) -> par total(upto(i)).wrappingAdd(total(upto(s % 9)))).show())\n" +
-      "    Console.printLine(walk(1, upto(5)).show())\n"
+      "    Console.printLine(FoldingSequence.indices(9).fold(1, (s, i) -> par total(FoldingSequence.indices(i)).wrappingAdd(total(FoldingSequence.indices(s % 9)))).show())\n" +
+      "    Console.printLine(walk(1, FoldingSequence.indices(5)).show())\n"
     val flags = ir("par_flat", src, Mode.Default).linesIterator.filter(l =>
       l.contains("call i64 @fx_fork(") && !l.contains("#runs")
     ).toList
@@ -459,7 +458,7 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
 
   test("Rule Q5.13.d: `--explain-memory` lists the lanes of a `par`"):
     val src = asking +
-      "fn main() -> () with Console = Console.printLine((par total(upto(3)).wrappingAdd(total(upto(4)))).show())\n"
+      "fn main() -> () with Console = Console.printLine((par total(FoldingSequence.indices(3)).wrappingAdd(total(FoldingSequence.indices(4)))).show())\n"
     val unit = Native.compiled("<unit>", src)
     val report = MemoryReport.json(unit, Backend.analyse(unit).fold(ds => fail(s"lowering failed: $ds"), identity))
     assertEquals("the lanes of the `par` only read".r.findAllIn(report).size, 2, report)

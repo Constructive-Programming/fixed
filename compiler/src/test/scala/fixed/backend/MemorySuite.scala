@@ -71,16 +71,14 @@ class MemorySuite extends munit.FunSuite:
     assertEquals(cls.distinct.size, 1)
 
   test("a carried accumulator: garbage-free when the step keeps it, long-lived when it drops it"):
-    val code = "use std.io.Console\n\nfn upto(n: u64) -> List of u64 =\n" +
-      "    List.unfold(0, (i, build) ->\n        if i >= n:\n            List.Nil\n        else:\n" +
-      "            List.Cons(i, build(i + 1))\n    )\n\n" +
+    val code = "use std.io.Console\n\n" +
       "fn grow(xs: List of u64) -> u64 =\n    xs.fold(List.Cons(0, List.Nil), (acc, x) -> List.Cons(x, acc)).size()\n\n" +
       "fn churn(xs: List of u64) -> u64 = xs.fold(List.Cons(0, List.Nil), (acc, x) -> List.Cons(x, List.Nil)).size()\n\n"
 
     /** Each folds a parameter, so its `foldLeft` carries the accumulator (unfused: [[Fusion]] would inline each),
       * a cell in both, so that each has a carried allocation to classify.
       */
-    val a = analysed(code, "grow(upto(3)) + churn(upto(3))", fusion = false)
+    val a = analysed(code, "grow(FoldingSequence.indices(3)) + churn(FoldingSequence.indices(3))", fusion = false)
     val carried = (fn: String) =>
       a.memory.allocations(fn).filter(_.escapes.exists { case _: Escape.Carried => true; case _ => false })
     assert(carried("grow").nonEmpty && carried("grow").forall(_.cls == LifetimeClass.Frame("grow")), carried("grow"))

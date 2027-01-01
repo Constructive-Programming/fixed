@@ -39,7 +39,7 @@ Each is deferred with the condition that brings it back.
 | Representation selection | Fills a candidate's parameters from the rightmost arguments of a bound (`Representation.scala`, `at`): `Array of A` for `RandomAccess of (f32, u64)` would be `Array of u64`. `Bytes` gives way to any other candidate (the `fallback` set) |
 | Float maths | `sqrt`, `abs` and `pi` (Rule S4.9.h): PrimOps `Sqrt` and `Abs`, LLVM intrinsics |
 | Integer to float, float to integer | None. `Numeric.fromI64` gives a float from an `i64` literal's value. There is no `toF64` of `u64` (plan, "Examples": `07`, `10`), and no `floor` or truncation |
-| Counted loops | Each benchmark writes its own `fn upto(n: u64) -> List of u64` through `List.unfold`. Fusion removes the list, and a fold's step may perform effects (`backend/Fusion.scala`, condition 3: only the unfold step and `map` functions need an empty row) |
+| Counted loops | Each benchmark writes its own `fn upto(n: u64) -> List of u64` through `List.unfold` *(since 2027-01-01, `FoldingSequence.indices(n)`)*. Fusion removes the list, and a fold's step may perform effects (`backend/Fusion.scala`, condition 3: only the unfold step and `map` functions need an empty row) |
 | Maths library | Linked on every target, `wasm32` included (`backend/Backend.scala`, `-lm`) |
 | Cost props (`spec/cost.md` Rule CT4.1) | In the grammar, not in the compiler: `prop getSteps: steps(get) is O(1)` is an error. Deferred to a future release (owner, 2026-12-22) |
 | Measurement | `bench/runtime/run.sh`: wall time, peak RSS, perf instructions and cycles, Perceus counts (`--stats`), a C twin per program; both built with `clang -O2` |
@@ -78,7 +78,7 @@ pub cap Updating of (A, I is Integral) extends DenseIndexed of (A, I):
 - **`at` aborts where `get` gives `none`.** A kernel that writes `a.get(i).fold((v) -> v, () -> 0.0)` hides a wrong index behind a zero. `at` turns the absent branch into the abortive `OutOfBounds`, built like `Overflow` (`spec/effects.md` §3.6): `boundsOrNone` handles it, and at `main` it aborts. The array's provided `at` reports the index and the size in that message; the operation carries no payload, because `I` is generic. With `validIndex` and a range premise, S5 removes the test. `unreachable` would also abort but cannot be handled.
 - **Explicit arguments, Part first.** `RandomAccess of (A, I)` follows `DenseIndexed of (A, I)`, as `spec/cost.md` §4.1 already writes it. The index is any `DenseIndex`; every buffer here uses `u64`. Selection must then bind `Array`'s `A` from the satisfaction `Array satisfies RandomAccess of (A, u64)`, not by right alignment (§4.2).
 - **Reading apart from writing.** Read-only code asks for `RandomAccess` and receives a buffer it cannot change. A function that writes asks for `Updating` too (`is RandomAccess of (f32, u64) + Updating of (f32, u64)`).
-- **`upto` stays in each program for now.** 41 programs declare it, and a prelude one would make each warn `W060` (S1 row).
+- **`upto` stays in each program for now.** 41 programs declare it, and a prelude one would make each warn `W060` (S1 row). *(Since 2027-01-01 they call `FoldingSequence.indices`, a member: `spec/stdlib.md` Rule S4.14.e.)*
 
 Cost contracts join §4.12 (`n` is `size`): `RandomAccess`'s `get` takes `O(1)` steps, as the table already states; `DenseIndexed` states none. `set` held alone takes `O(1)` steps and constructs 0. `set` on a shared buffer takes `O(n)` steps and constructs one cell, the copy. `tabulate` takes `O(n · steps(f))` steps and constructs one cell.
 

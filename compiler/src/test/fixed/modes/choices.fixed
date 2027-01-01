@@ -18,8 +18,6 @@ fn words(n: u64) -> Array of String = Updating.tabulate(n, (i) -> costly(i).show
 
 fn points(n: u64) -> Array of Point = Updating.tabulate(n, (i) -> Point.Point(costly(i), costly(i.wrappingAdd(7))))
 
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-
 fn worth(p: Person) -> u64 = costly(p.age)
 
 fn show(p: Person) -> String = p.name.concat(":").concat(p.age.show())
@@ -30,9 +28,9 @@ fn oldest(ps: Array of Person, start: Person) -> Person =
 fn youngest(ps: Array of Person, start: Person) -> Person =
     ps.fold(start, (best, p) -> if worth(best) <= worth(p): best else: p)
 
-fn greatest(n: u64) -> u64 = upto(n).fold(0, (best, i) -> if costly(i) > best: costly(i) else: best)
+fn greatest(n: u64) -> u64 = FoldingSequence.indices(n).fold(0, (best, i) -> if costly(i) > best: costly(i) else: best)
 
-fn least(n: u64) -> u64 = upto(n).fold(1000, (best, i) -> if best > costly(i): costly(i) else: best)
+fn least(n: u64) -> u64 = FoldingSequence.indices(n).fold(1000, (best, i) -> if best > costly(i): costly(i) else: best)
 
 fn apart(a: u64, b: u64) -> u64 = if a > b: a.wrappingSub(b) else: b.wrappingSub(a)
 
@@ -69,17 +67,17 @@ fn lastOldest(ps: Array of Person) -> Person =
     ps.fold(Person.Person("none", 0), (best, p) -> if costly(p.age) >= costly(best.age): p else: best)
 
 fn made(n: u64) -> String =
-    upto(n).fold("", (best, i) -> if costly(i).show() > best: costly(i).show() else: best)
+    FoldingSequence.indices(n).fold("", (best, i) -> if costly(i).show() > best: costly(i).show() else: best)
 
 fn mixed(ps: Array of Person) -> Person =
     ps.fold(Person.Person("none", 0), (best, p) -> if costly(p.age) > best.age: p else: best)
 
-fn drifting(n: u64) -> u64 = upto(n).fold(0, (best, i) -> if costly(i) > best.wrappingAdd(i) % 97: costly(i) else: best)
+fn drifting(n: u64) -> u64 = FoldingSequence.indices(n).fold(0, (best, i) -> if costly(i) > best.wrappingAdd(i) % 97: costly(i) else: best)
 
-fn fading(n: u64) -> u64 = upto(n).fold(0, (best, i) -> if costly(i) > best: costly(i) else: best.wrappingSub(1))
+fn fading(n: u64) -> u64 = FoldingSequence.indices(n).fold(0, (best, i) -> if costly(i) > best: costly(i) else: best.wrappingSub(1))
 
 fn guarded(n: u64, bad: u64) -> String =
-    handle upto(n).fold(0, (best, i) -> if costly(i) > best: costly(i) else: check(best, bad)).show():
+    handle FoldingSequence.indices(n).fold(0, (best, i) -> if costly(i) > best: costly(i) else: check(best, bad)).show():
         Fail.fail(s) => "at ".concat(s)
         return(v) => v
 

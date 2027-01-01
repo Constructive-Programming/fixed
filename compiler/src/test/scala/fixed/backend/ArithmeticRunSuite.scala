@@ -163,10 +163,9 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
     modes.foreach(m => assert(ir("arith_reached", src, m).contains("call void @fx_abort_arith"), m))
 
   test("a fused loop's fold function aborts with its position; the loop is fused"):
-    val src = header + "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i, build) ->\n        if i >= n:\n" +
-      "            List.Nil\n        else:\n            List.Cons(i, build(i + 1))\n    )\n\n" +
+    val src = header +
       "fn main() -> () with Console + Overflow =\n" +
-      "    Console.printLine(upto(4).fold(1, (a, x) -> a * 4294967296 + x).show())\n"
+      "    Console.printLine(FoldingSequence.indices(4).fold(1, (a, x) -> a * 4294967296 + x).show())\n"
     aborts("fused_fold", src, "", overflow("a * 4294967296"), plain = true)
     modes.foreach(m => assert(ir("fused_fold", src, m).contains("@\"fx_u_fused."), m))
 
@@ -315,9 +314,8 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
     )
     variants.zipWithIndex.foreach { case ((f, allocs), i) =>
       test(s"a map function or step fuses only for proved, handled or wrapping arithmetic: $f"):
-        val src = header + "fn upto(n: u64) -> List of u64 =\n" +
-          "    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n\n" +
-          s"fn run(n: u64) -> u64 with Overflow = upto(n).map((x) -> $f).fold(0, (a, x) -> a + x)\n\n" +
+        val src = header +
+          s"fn run(n: u64) -> u64 with Overflow = FoldingSequence.indices(n).map((x) -> $f).fold(0, (a, x) -> a + x)\n\n" +
           s"fn main() -> () with Console + Overflow =\n    Console.printLine(run($n).show())\n"
         val counts = check(s"map_row_$i", src, "1498500\n")
         val layers = (m: Mode) => if f == "x * 3" && m == Mode.Default then n else 0L
@@ -382,13 +380,12 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
     * of function type also met that row variable and left it empty (`callBoth`).
     */
   test("a row variable no callback can extend does not make a map function pure"):
-    val src = header + "data Box of F:\n    Box(f: F)\n\nfn upto(n: u64) -> List of u64 =\n" +
-      "    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n\n" +
+    val src = header + "data Box of F:\n    Box(f: F)\n\n" +
       "fn callBox(b: Box of (() -> u64 with E)) -> u64 with E =\n    match b:\n        Box.Box(f) => f()\n\n" +
       "fn say(i: u64) -> u64 with Console =\n    Console.printLine(\"map \".concat(i.show()))\n    i\n\n" +
       "fn tell(acc: u64, x: u64) -> u64 with Console + Overflow =\n    Console.printLine(\"fold \".concat(x.show()))\n" +
       "    acc + x\n\nfn main() -> () with Console + Overflow =\n" +
-      "    Console.printLine(upto(2).map((i) -> callBox(Box.Box(() -> say(i)))).fold(0, (a, x) -> tell(a, x)).show())\n"
+      "    Console.printLine(FoldingSequence.indices(2).map((i) -> callBox(Box.Box(() -> say(i)))).fold(0, (a, x) -> tell(a, x)).show())\n"
     val _ = check("row_in_box", src, "map 0\nmap 1\nfold 0\nfold 1\n1\n")
 
     /** The same row variable also met, and left empty, by a callback of function type whose

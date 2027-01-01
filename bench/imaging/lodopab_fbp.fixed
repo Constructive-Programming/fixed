@@ -11,14 +11,6 @@ type Line = RandomAccess of (f64, u64) + Updating of (f64, u64)
 type Values = RandomAccess of (f64, u64)
 type Samples = RandomAccess of (f32, u64)
 
-fn upto(n: u64) -> List of u64 =
-    List.unfold(0, (i, build) ->
-        if i >= n:
-            List.Nil
-        else:
-            List.Cons(i, build(i + 1))
-    )
-
 // Row `y` of `h` rows of `w` cells, and cell `x` of it, lie within the `w * h` cells.
 prop rowFits: forall (x: N is Integral, w: N, y: N, h: N) -> x < w && y < h && 0 <= w implies y * w + x < w * h
 
@@ -50,7 +42,7 @@ fn filtered(sino: Image, step: f64) -> Image with Arithmetic =
     let n = sino.width
     let h = ramLak(n, step)
     Grid.tabulate(n, sino.height, (d, k) ->
-        upto(n).fold(0.0, (acc, j) -> acc + sino.at(j, k) * h.at(if j < d: d - j else: j - d))
+        FoldingSequence.indices(n).fold(0.0, (acc, j) -> acc + sino.at(j, k) * h.at(if j < d: d - j else: j - d))
     )
 
 // The angle of row `k` of `n`, at the middle of its share of the half turn.
@@ -68,7 +60,7 @@ fn backProjected(q: Image, n: u64, step: f64) -> Image with Arithmetic =
     let scale = f64.pi / angles.toF64()
     Grid.tabulate(n, n, (x, y) ->
         let (px, py) = (centre(y, n, halfSide()), centre(x, n, halfSide()))
-        upto(angles).fold(0.0, (acc, k) ->
+        FoldingSequence.indices(angles).fold(0.0, (acc, k) ->
             let u = (px * cs.at(k) + py * sn.at(k) + halfDetector()) / step - 0.5
             if (0.0).ieeeLe(u) && u.ieeeLt(last):
                 let d = u.truncateToU64()
@@ -88,9 +80,9 @@ fn notEmpty() -> cap of Values =
 // The peak signal-to-noise ratio of `a` against `truth`, in decibels.
 fn psnr(a: Values, truth: is Values + notEmpty() + sameSizeAs(a) else OutOfBounds) -> f64 with Rounding =
     let n = truth.size()
-    let most = upto(n).fold(truth.at(0), (m, i) -> if m.ieeeLt(truth.at(i)): truth.at(i) else: m)
-    let least = upto(n).fold(truth.at(0), (m, i) -> if truth.at(i).ieeeLt(m): truth.at(i) else: m)
-    let sum = upto(n).fold(0.0, (acc, i) ->
+    let most = FoldingSequence.indices(n).fold(truth.at(0), (m, i) -> if m.ieeeLt(truth.at(i)): truth.at(i) else: m)
+    let least = FoldingSequence.indices(n).fold(truth.at(0), (m, i) -> if truth.at(i).ieeeLt(m): truth.at(i) else: m)
+    let sum = FoldingSequence.indices(n).fold(0.0, (acc, i) ->
         let d = a.at(i) - truth.at(i)
         acc + d * d
     )

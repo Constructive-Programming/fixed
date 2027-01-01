@@ -58,7 +58,7 @@ One consequence is new. A program with its own `Numeric` type, and a function wh
 ## 6. Limits
 
 - An operation performs `Rounding` unless the prover shows that its result is exact (`spec/effects.md` Rule E3.6.k,
-  "Proved exact"; plan items 64 to 66). Before 2027-01-01 the types alone decided.
+  "Proved exact"; plan items 65 to 67). Before 2027-01-01 the types alone decided.
 - A row does not depend on a type argument, so generic code over `Integral` declares `Rounding`, though no integer type
   rounds (Rule E3.6.c).
 - A call through a bound of `ExactDecimal` keeps the mark, since `ExactDecimal` cannot declare the members of `Decimal`
