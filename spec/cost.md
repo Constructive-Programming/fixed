@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.2.10. Cost props are **deferred to a future release** (§1); the compiler accepts none today
+**Status:** Draft v0.2.11. Cost props are **deferred to a future release** (§1); the compiler accepts none today
 **Specifies:** what a cost contract bounds (steps, constructions, releases), how one is written (cost props, `fip`), the size index, how cost is inferred and verified, when a change to a contract is an ABI change, and how representation selection uses contracts and measured costs.
-**Last revised:** 2026-12-22
+**Last revised:** 2026-12-30
+
+**Changes from v0.2.10.** §8: zero viable candidates is the only error of selection about cost; `spec/type_system.md` Rule 6.5.5.a adds `E064`, which is not.
 
 **Changes from v0.2.9.** §1 says what is deferred: cost props, their inference and their check wait for a future release (owner's decision of 2026-12-22). No rule changes.
 
@@ -291,7 +293,7 @@ Viability is decided where the choice is made:
 - **At package compile**, for a choice point whose values never leave the package (`spec/compilation_model.md` Rule CM8.4).
 - **At application link**, for every other choice point. The link step checks each candidate against the cost props that the interface tier records for the requirements of the capabilities in the bound set, with the status the candidate's package recorded. It reads no bodies. A declared satisfaction that fails a cost prop is already rejected when its package is compiled (Rule CT6.3, `E120`), so the check at link catches what no package compile could: version skew (a candidate compiled against another version of the capability than the one linked) and implicit satisfactions (derived and built-in) that no package compile checked against these props.
 
-Zero viable candidates at a choice point bound at link is a **link error** that names the choice point, the bound set and, per candidate, the cost prop it failed. It is the only error selection can produce (`spec/type_system.md` Rule 6.5.5).
+Zero viable candidates at a choice point bound at link is a **link error** that names the choice point, the bound set and, per candidate, the cost prop it failed. It is the only error selection can produce for cost (`spec/type_system.md` Rule 6.5.5); the other, candidates that give different results, is not about cost (`E064`, Rule 6.5.5.a there).
 
 This is where contracts decide. If `RandomAccess` promises `steps(get) is O(1)`, a linked list never competes for a value bounded by `RandomAccess`: its `get` is a `fold` over the list, its inferred cost is `O(n)`, and the prop fails.
 

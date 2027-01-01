@@ -156,7 +156,7 @@ fn size(c: Choice) -> u8 with Overflow =
         Choice.One(a) => a
         Choice.Two(a, b) => a + b
 
-fn main() -> () with Console + Overflow =
+fn main() -> () with Console + Arithmetic =
     let edge = Pair32.Pair32(4294967295, 0)
     Console.printLine(edge.show())
     Console.printLine(id(edge).show())

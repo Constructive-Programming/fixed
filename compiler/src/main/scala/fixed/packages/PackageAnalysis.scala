@@ -1,12 +1,12 @@
 package fixed.packages
 
 import fixed.ast.{ResumptionKind, Tree, Trees}
-import fixed.backend.{Analysed, Need, ParamEscape}
+import fixed.backend.{Analysed, Need, ParamEscape, Representation}
 import fixed.core.{Cardinality, SymKind, SymbolId, SymbolTable, SymbolicTerm, Type, render}
 import fixed.json.ArtifactJson
 import fixed.prover.{PropStatus, PropVerdict}
 import fixed.qtt.Quantified
-import fixed.typer.{ConstantUses, Members}
+import fixed.typer.{ConstantUses, Members, Satisfaction}
 
 /** Extracts the interface tier (CM7.1/CM7.2), choice points (CM8.1), usage summaries (CM8.3),
   * and optional body tier (CM7.3) from a compiled package's typed unit and backend analysis.
@@ -232,6 +232,9 @@ object PackageAnalysis:
         }
         val raw =
           s"satisfies:$identity:${capArgs.mkString(",")}:$tableSym:${propStatuses.toList.sorted.mkString(",")}:$visible:${items.mkString(",")}"
+        val rounds =
+          for data <- symbols.scope.get(s.typeName); cap <- symbols.scope.get(capName); typed <- unit.typing
+          yield Representation.closedBounds(unit, List(cap)).exists(Satisfaction.rounds(typed, data, _))
         ExportedSatisfies(
           identity,
           None,
@@ -242,7 +245,8 @@ object PackageAnalysis:
           propStatuses,
           ArtifactJson.sha256(raw),
           visible,
-          items
+          items,
+          rounds.contains(true)
         )
     }
 

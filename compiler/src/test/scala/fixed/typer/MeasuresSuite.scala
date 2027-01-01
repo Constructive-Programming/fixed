@@ -294,9 +294,9 @@ class MeasuresSuite extends munit.FunSuite:
       |""".stripMargin,
     "below 0 at `i64`" ->
       """
-      |rec fn down(n: N is Integral + Ord) -> N with Overflow = if n == 0: n else: down(n - 1)
+      |rec fn down(n: N is Integral + Ord) -> N with Overflow + Rounding = if n == 0: n else: down(n - 1)
       |
-      |fn f(n: i64) -> i64 with Overflow = down(n)
+      |fn f(n: i64) -> i64 with Overflow + Rounding = down(n)
       |""".stripMargin
   )
 
@@ -719,36 +719,36 @@ class MeasuresSuite extends munit.FunSuite:
   private val generic = List(
     "down to 0" ->
       """
-      |rec fn down(n: N is Integral + Ord) -> N with Overflow = if n > 0: down(n - 1) else: n
+      |rec fn down(n: N is Integral + Ord) -> N with Overflow + Rounding = if n > 0: down(n - 1) else: n
       |""".stripMargin,
     "called by a generic function" ->
       """
-      |rec fn up(i: N is Integral + Ord, n: N) -> N with Overflow = if i < n: up(i + 1, n) else: i
+      |rec fn up(i: N is Integral + Ord, n: N) -> N with Overflow + Rounding = if i < n: up(i + 1, n) else: i
       |
-      |fn twice(a: M is Integral + Ord) -> M with Overflow = up(a, a + 2)
+      |fn twice(a: M is Integral + Ord) -> M with Overflow + Rounding = up(a, a + 2)
       |
-      |fn f(n: u8) -> u8 with Overflow = twice(n)
+      |fn f(n: u8) -> u8 with Overflow + Rounding = twice(n)
       |""".stripMargin,
     "a bound outside the function" ->
       """
-      |fn f(n: N is Integral + Ord) -> N with Overflow =
-      |    rec fn up(i: N) -> N with Overflow = if i < n: up(i + 1) else: i
+      |fn f(n: N is Integral + Ord) -> N with Overflow + Rounding =
+      |    rec fn up(i: N) -> N with Overflow + Rounding = if i < n: up(i + 1) else: i
       |    up(0)
       |
-      |fn g(n: u8) -> u8 with Overflow = f(n)
+      |fn g(n: u8) -> u8 with Overflow + Rounding = f(n)
       |""".stripMargin
   )
 
   private val genericOpen = List(
     "a function that other packages call" ->
       """
-      |pub rec fn up(i: N is Integral + Ord, n: N) -> N with Overflow = if i < n: up(i + 1, n) else: i
+      |pub rec fn up(i: N is Integral + Ord, n: N) -> N with Overflow + Rounding = if i < n: up(i + 1, n) else: i
       |""".stripMargin,
     "it wraps at `u8`" ->
       """
-      |rec fn up(i: N is Integral + Ord, n: N) -> N with Overflow = if i < n: up(i.wrappingAdd(2), n) else: i
+      |rec fn up(i: N is Integral + Ord, n: N) -> N with Overflow + Rounding = if i < n: up(i.wrappingAdd(2), n) else: i
       |
-      |fn f(n: u8) -> u8 with Overflow = up(0, n)
+      |fn f(n: u8) -> u8 with Overflow + Rounding = up(0, n)
       |""".stripMargin
   )
 

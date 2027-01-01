@@ -11,7 +11,8 @@ type Performed = List[(EffectBound, Span)]
 /** A body's performed effects against what it may perform, checked when the unit finishes
   * (`docs/plans/phase-3.2-effects.md` §3.1). `owner` names the declaration in messages; `unused`
   * warns about declared effects the body never performs; `runtime` restricts the declared row to
-  * the effects the runtime handles (`main`); `constant`: the body is a constant's, which the compiler runs.
+  * the effects the runtime handles (`main`); `constant`: the body is a constant's, which the compiler runs; `groups`:
+  * those its clause names.
   */
 final case class RowCheck(
     performed: Performed,
@@ -20,8 +21,14 @@ final case class RowCheck(
     span: Span,
     unused: Boolean,
     runtime: Boolean,
-    constant: Boolean = false
+    constant: Boolean = false,
+    groups: List[EffectGroup] = Nil
 )
+
+/** An alias of several effects that a `with` clause names (`Arithmetic`): it admits each, and need not perform all
+  * (`spec/effects.md` Rule E4.5.f).
+  */
+final case class EffectGroup(name: String, effects: List[SymbolId])
 
 /** Effect rows during body typing (`spec/effects.md` §5): what a body performs accumulates in
   * [[TyperState.row]]; bodies, lambdas and `handle` subjects each start from an empty row.
@@ -31,6 +38,19 @@ object Effects:
   /** Calling something of row `fx` at `span` performs it. */
   def perform(s: TyperState, fx: EffectRow, span: Span): TyperState =
     if fx.effects.isEmpty then s else s.copy(row = fx.effects.map(_ -> span) ++ s.row)
+
+  /** The groups that the clause of `fn` names. */
+  def groups(s: TyperState, fn: Trees.FnLike): List[EffectGroup] =
+    for
+      case Trees.EffectBound(name, None, _) <- fn.withClause.toList.flatMap(Written.effectList)
+      id <- s.symbols.scope.get(name).toList if s.symbols(id).kind == SymKind.TypeAlias
+      effects = Namer.aliased(s.symbols, EffectBound(id, Nil)).map(_.sym) if effects.sizeIs > 1
+    yield EffectGroup(name, effects)
+
+  /** What of a clause with these `groups` to report where the body does not perform `unused`: a group only as a whole. */
+  def idle(s: TyperState, groups: List[EffectGroup], unused: List[EffectBound]): List[String] =
+    val whole = groups.filter(_.effects.forall(e => unused.exists(_.sym == e))).map(_.name)
+    whole ++ unused.filterNot(e => groups.exists(_.effects.contains(e.sym))).map(show(s, _))
 
   /** The row of what may not end. */
   def diverge(s: TyperState): EffectRow = EffectRow(s.symbols.prelude.get("Diverge").map(EffectBound(_, Nil)).toList)
@@ -138,7 +158,7 @@ object Effects:
       */
     def aborts(e: EffectBound) =
       val operations = s.symbols.membersOf(e.sym).filter(_.kind == SymKind.Operation).toList
-      s.symbols(e.sym).kind != SymKind.Effect ||
+      s.symbols(e.sym).kind != SymKind.Effect || s.symbols.silent(e.sym) ||
       operations.nonEmpty && operations.forall(op => Members.abortive(s.symbols, e.sym, op.name))
     s.lanes.reverse.flatten.foldLeft(s) { case (all, (e, span)) =>
       known(s, e).filterNot(aborts).foldLeft(all)((si, e1) =>
@@ -196,7 +216,8 @@ object Effects:
             * concrete `X` left unexpanded ([[Resources.cleanupRow]] gave up) is checked like any other effect.
             */
           if Resources.isCleanup(si.symbols, e) && abstractCleanup(si, e) then si
-          else if c.constant && evaluated(si, e.sym) then si.copy(effectful = si.effectful + c.owner)
+          else if c.constant && evaluated(si, e.sym) then
+            if si.symbols.silent(e.sym) then si else si.copy(effectful = si.effectful + c.owner)
           else
             si.error(
               DiagCode.E080,
@@ -215,10 +236,11 @@ object Effects:
           Resources.isCleanup(s.symbols, d) || s.symbols.isUnnamedRow(d.sym) || performed.exists(_._1.sym == d.sym)
         )
       else Nil
-    val warned = unused.foldLeft(checked) { (si, d) =>
-      val recorded = if isRowVar(si, d) || c.runtime then si else si.copy(unused = (c.span, d) :: si.unused)
-      recorded.warn(DiagCode.W081, c.span, s"unused declared effect ${show(si, d)}")
-    }
+    val recorded = unused.foldLeft(checked)((si, d) =>
+      if isRowVar(si, d) || c.runtime then si else si.copy(unused = (c.span, d) :: si.unused)
+    )
+    val warned = idle(recorded, c.groups, unused)
+      .foldLeft(recorded)((si, name) => si.warn(DiagCode.W081, c.span, s"unused declared effect $name"))
     val foreign = if c.runtime then declared.filterNot(d => mainMayLeave(s, d.sym)) else Nil
     foreign.foldLeft(warned) { (si, d) =>
       si.error(DiagCode.T016, c.span, s"main performs ${show(si, d)}, which the runtime does not handle")
@@ -274,7 +296,7 @@ object Effects:
 
   /** The effects a constant may perform: the compiler sees whether one happens (`spec/type_system.md` Rule 5.13). */
   private def evaluated(s: TyperState, effect: SymbolId): Boolean =
-    List("Diverge", "Overflow", "DivideByZero", "OutOfBounds").exists(s.symbols.prelude.get(_).contains(effect))
+    ("Diverge" :: "OutOfBounds" :: EffectTables.arithmetic).exists(s.symbols.prelude.get(_).contains(effect))
 
   def show(s: TyperState, e: EffectBound): String = s.symbols.render(s.unifier.zonk(asType(s, e)))
 

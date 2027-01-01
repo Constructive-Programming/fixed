@@ -5,7 +5,7 @@ use std.io.Console
 fn takesF32(x: f32) -> f32 = x
 fn takesU8(x: u8) -> u8 = x
 
-fn main() -> () with Console =
+fn main() -> () with Console + Rounding =
     let z = 2.0
     Console.printLine(z.sqrt().show())
     Console.printLine(z.isNaN().show())

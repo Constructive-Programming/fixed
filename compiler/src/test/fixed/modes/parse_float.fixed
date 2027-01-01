@@ -11,20 +11,20 @@ Outcome satisfies Result:
     Success as ok
     Failure as err
 
-fn asF64(s: String) -> is Result of (ParseError, f64) = f64.parse(s)
+fn asF64(s: String) -> is Result of (ParseError, f64) with Rounding = f64.parse(s)
 
-fn asF32(s: String) -> is Result of (ParseError, f32) = f32.parse(s)
+fn asF32(s: String) -> is Result of (ParseError, f32) with Rounding = f32.parse(s)
 
-fn d(s: String) -> String = asF64(s).fold((v) -> v.show(), (e) -> e.show())
+fn d(s: String) -> String with Rounding = asF64(s).fold((v) -> v.show(), (e) -> e.show())
 
-fn f(s: String) -> String = asF32(s).fold((v) -> v.show(), (e) -> e.show())
+fn f(s: String) -> String with Rounding = asF32(s).fold((v) -> v.show(), (e) -> e.show())
 
-fn matched(s: String) -> String =
+fn matched(s: String) -> String with Rounding =
     match asF64(s):
         Outcome.Success(v) => v.show()
         Outcome.Failure(e) => e.show()
 
-fn main() -> () with Console =
+fn main() -> () with Console + Rounding =
     Console.printLine(d("0"))
     Console.printLine(d("-0"))
     Console.printLine(d("-0.0e0"))

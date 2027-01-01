@@ -18,6 +18,7 @@ object Replacements:
     */
   private val interpreted = Set(
     "Numeric",
+    "FromInteger",
     "Limits",
     "ToInteger",
     "Float",

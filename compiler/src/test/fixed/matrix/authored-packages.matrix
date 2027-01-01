@@ -184,12 +184,12 @@ pub data Shape:
     Box(width: f64, name: String)
 pub data Kept of A:
     Kept(first: A, tag: u64, second: A)
-pub fn plus(a: Wave, b: Wave) -> Wave = Wave.Wave(a.re + b.re, a.im + b.im)
+pub fn plus(a: Wave, b: Wave) -> Wave with Rounding = Wave.Wave(a.re + b.re, a.im + b.im)
 pub fn keep(x: A, y: A) -> Kept of A = Kept.Kept(x, 7, y)
 pub fn second(k: Kept of A) -> A = k.second
 pub fn mapped(xs: List of A, f: A -> B) -> List of B = xs.map(f)
 pub fn found(xs: List of A, p: A -> bool) -> Maybe of A = xs.fold(Maybe.Nothing, (m, x) -> if p(x): Maybe.Just(x) else: m)
-pub fn grow(s: Shape, by: f64) -> Shape =
+pub fn grow(s: Shape, by: f64) -> Shape with Rounding =
     match s:
         Shape.Dot => Shape.Line(by)
         Shape.Line(l) => Shape.Box(l + by, "box".concat("!"))
@@ -202,7 +202,7 @@ fn shown(s: Shape) -> String =
         Shape.Dot => "dot"
         Shape.Line(l) => l.show()
         Shape.Box(w, n) => n.concat(w.show())
-fn main() -> () with Console =
+fn main() -> () with Console + Rounding =
     let a = Wave.Wave(1.0, 2.0)
     let b = Wave.Wave(0.5, 0.25)
     let sum = mapped([a, second(keep(a, b))], (w) -> plus(w, w)).fold(Wave.Wave(0.0, 0.0), plus)

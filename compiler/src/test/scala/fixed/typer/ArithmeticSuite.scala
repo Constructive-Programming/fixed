@@ -48,46 +48,72 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(diags("fn f(x: i8) -> i8 = -x\n"), List(undeclared("Overflow", "f")))
     assertEquals(diags("fn f(x: u8) -> u8 = -x\n"), List(undeclared("Overflow", "f")))
 
-  test("floats perform neither, by operator or by member; a List's generated size performs nothing"):
-    assertEquals(diags("fn f(x: f64, y: f64) -> f64 = x * y / (x - y) + -x\n"), Nil)
-    assertEquals(diags("fn f(x: f32) -> f32 = x.add(1.0).div(2.0).negate\n"), Nil)
+  test("floats perform Rounding alone, by operator or by member; a List's generated size performs nothing"):
+    assertEquals(diags("fn f(x: f64, y: f64) -> f64 with Rounding = x * y / (x - y) + -x\n"), Nil)
+    assertEquals(diags("fn f(x: f32) -> f32 = x.add(1.0).div(2.0).negate\n"), List.fill(2)(undeclared("Rounding", "f")))
     assertEquals(diags("fn f(xs: List of u8) -> u64 = xs.size()\n"), Nil)
     assertEquals(diags("fn f(x: u8) -> u8 = x.add(1)\n"), List(undeclared("Overflow", "f")))
 
-  test("Rule E3.6.f: a declared arithmetic effect the body never performs is W081; aliases expand"):
+  test("Rule E3.6.f: a declared arithmetic effect the body never performs is W081; a group, only as a whole"):
     val unused = (effect: String) => (DiagCode.W081, s"unused declared effect $effect, removed from its row")
     assertEquals(diags("fn f(x: u64) -> u64 with Overflow = if x < 10: x + 1 else: x\n"), List(unused("Overflow")))
     val div = "fn f(x: u64, y: u64) -> u64 with DivideByZero = if y != 0: x / y else: 0\n"
     assertEquals(diags(div), List(unused("DivideByZero")))
     val nested = "type Mine = Overflow + DivideByZero\ntype Both = Mine + Diverge\n" +
       "fn f(x: i64, y: i64) -> i64 with Both = x / y\n"
-    assertEquals(diags(nested), List(unused("Diverge")), "an alias of an alias")
+    assertEquals(diags(nested), Nil, "Rule E4.5.f: a part of an alias of an alias")
+    val none = "fn f(x: u64) -> u64 with "
+    assertEquals(diags(none + "Arithmetic = x\n"), List(unused("Arithmetic")), "one W081, that names the group")
+    assertEquals(diags(none + "Arithmetic + Overflow = x * 2\n"), Nil, "in a group and beside it")
+    assertEquals(diags(nested.replace("x / y", "x")), List(unused("Both")))
     assertEquals(diags("fn f(x: u64, y: u64) -> u64 with DivideByZero = x.div(y)\n"), Nil, "u64's div: no MIN / -1")
+
+  test("Rule E3.6.c: a call on a prelude data type performs what the prelude's body performs"):
+    assertEquals(diags("fn f(x: Decimal64) -> Decimal64 = x.negate()\n"), Nil, "its negate never overflows")
+    assertEquals(diags("fn f() -> BigDecimal = BigDecimal.fromI64(7)\n"), Nil)
+    assertEquals(diags("fn f() -> Decimal64 = Decimal64.fromI64(7)\n"), List(undeclared("Rounding", "f")))
+    assertEquals(diags("fn f(x: Decimal64) -> Decimal64 = -x\n"), Nil, "an operator runs the member")
+    val both = List(undeclared("Rounding", "f"), undeclared("Overflow", "f"))
+    assertEquals(diags("fn f(x: Decimal64) -> Decimal64 = x.add(x)\n"), both)
+    assertEquals(diags("fn f(x: Decimal64) -> Decimal64 = x + x\n"), both)
+
+  test("Rule E3.6.c, item 1: an operator or a literal at a program's type has the row of the member it runs"):
+    val binary = "add sub mul div rem wrappingAdd wrappingSub wrappingMul wrappingDiv wrappingRem " +
+      "saturatingAdd saturatingSub saturatingMul saturatingDiv"
+    val block = "data M:\n    M(v: u8)\n\nM satisfies Numeric:\n    Self.fn fromI64(n: i64) -> M = M.M(0)\n" +
+      binary.split(" ").map(m => s"    fn $m(other: M) -> M = self\n").mkString +
+      List("negate", "wrappingNegate", "saturatingNegate").map(m => s"    fn $m() -> M = self\n").mkString
+    assertEquals(diags(block + "fn f(x: M, y: M) -> M = -(x + y * x) / y % x - 5\n"), Nil)
+    val late = "fn f(x: M) -> M =\n    let g = (a) -> a + a\n    let five = 5\n    g(x) + five\n" +
+      "fn h(xs: List of M) -> M = xs.fold(0, (acc, x) -> acc + x)\n"
+    assertEquals(diags(block + late), Nil)
+    val adding =
+      block.replace("fn add(other: M) -> M = self", "fn add(other: M) -> M with Overflow = M.M(self.v + other.v)")
+    assertEquals(diags(adding + "fn f(x: M) -> M = x + x\n"), List(undeclared("Overflow", "f")))
 
   test("Rule E3.6.c: a generic Numeric body performs the requirements' rows, whatever the type supplied"):
     val generic = "fn twice(x: N is Numeric) -> N = x + x\nfn g() -> f64 = twice(1.5)\n"
-    assertEquals(diags(generic), List(undeclared("Overflow", "twice")))
-    val declared = "fn twice(x: N is Numeric) -> N with Overflow = x + x\nfn g() -> f64 = twice(1.5)\n"
-    assertEquals(diags(declared), List(undeclared("Overflow", "g")))
+    val both = (fn: String) => List(undeclared("Rounding", fn), undeclared("Overflow", fn))
+    assertEquals(diags(generic), both("twice"))
+    val declared = "fn twice(x: N is Numeric) -> N with Overflow + Rounding = x + x\nfn g() -> f64 = twice(1.5)\n"
+    assertEquals(diags(declared), both("g"))
     assertEquals(
-      diags("fn q(x: N is Numeric, y: N) -> N with Overflow = x / y\n"),
+      diags("fn q(x: N is Numeric, y: N) -> N with Overflow + Rounding = x / y\n"),
       List(undeclared("DivideByZero", "q"))
     )
     assertEquals(
       diags("fn one() -> N is Numeric = 1\n"),
-      List(undeclared("Overflow", "one")),
+      both("one"),
       "a literal through fromI64"
     )
     val later = "fn big() -> N is Numeric =\n    let b = 300\n    b\n"
-    assertEquals(diags(later), List(undeclared("Overflow", "big")), "a literal whose type is known later")
+    assertEquals(diags(later), both("big"), "a literal whose type is known later")
     val two = "fn two() -> N is Numeric =\n    let a = 100 + 100\n    a\n"
     val (sum, right) = (two.indexOf("100 + 100"), two.lastIndexOf("100"))
     val (op, lhs, rhs) = ((sum, right + 3), (sum, sum + 3), (right, right + 3))
     assertEquals(
       typedUnit(two).diags.map(d => (d.code, d.span.start, d.span.end, d.message)),
-      List(lhs, rhs, op).map((from, to) =>
-        (DiagCode.E080, from, to, undeclared("Overflow", "two")._2)
-      ),
+      List(lhs, rhs, op).flatMap((from, to) => both("two").map((code, text) => (code, from, to, text))),
       "the operation and each of its literals"
     )
 
@@ -110,25 +136,33 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
       case Some(Type.ArrowType(_, _, fx)) => fx.effects.map(e => s.symbols(e.sym).name)
       case other                          => fail(s"no function type for `$lambda`: $other")
 
-  test("Rule E3.6.b: an operation typed before its type is solved performs nothing on f32 or f64, all on integers"):
+  test("Rule E3.6.b: an operation typed before its type is solved performs Rounding on f32 or f64, all on integers"):
     val apply = "fn apply(f: A -> B, x: A) -> B = f(x)\n"
     val float = apply + "fn g() -> f64 = apply((n) -> n + 1, 1.5)\n"
-    assertEquals(diags(float), Nil)
-    assertEquals(lambdaRow(float, "(n) ->"), Nil)
+    assertEquals(diags(float), List(undeclared("Rounding", "g")))
+    assertEquals(lambdaRow(float, "(n) ->"), List("Rounding"))
     val int = apply + "fn g() -> i64 = apply((n) -> n + 1, 2)\n"
     assertEquals(diags(int), List(undeclared("Overflow", "g")), "a literal that defaults to an integer keeps it")
     assertEquals(lambdaRow(int, "(n) ->"), List("Overflow"))
     val local = (ty: String, args: String) =>
       s"fn g(a: $ty, b: $ty) -> $ty =\n    let h = (x, y) -> x * y - 7 / x\n    h($args)\n"
-    assertEquals(diags(local("f64", "1.5, 2.5")), Nil)
-    assertEquals(lambdaRow(local("f32", "1.5, 2.5"), "(x, y)"), Nil)
+    assertEquals(diags(local("f64", "1.5, 2.5")), List(undeclared("Rounding", "g")))
+    assertEquals(lambdaRow(local("f32", "1.5, 2.5"), "(x, y)"), List("Rounding"))
     assertEquals(lambdaRow(local("i64", "a, b"), "(x, y)").toSet, Set("Overflow", "DivideByZero"))
     val let = (ty: String) =>
       s"fn g(b: bool, y: $ty) -> $ty =\n    let a = if b: 0 else: 2\n    let c = a * a - 10 / a\n    a.mul(c) + y\n"
-    assertEquals(diags(let("f64")), Nil, "a let without annotation, and a member")
+    assertEquals(
+      diags(let("f64")).distinct,
+      List(undeclared("Rounding", "g")),
+      "a let without annotation, and a member"
+    )
     assertEquals(diags(let("i64")).toSet, Set(undeclared("Overflow", "g"), undeclared("DivideByZero", "g")))
     val defaulted = (k: String) => s"fn g(b: bool) -> String =\n    let a = if b: 1 else: 2\n    (a * a + $k).show()\n"
-    assertEquals(diags(defaulted("0.5")), Nil, "solved only by defaulting to f64")
+    assertEquals(
+      diags(defaulted("0.5")).distinct,
+      List(undeclared("Rounding", "g")),
+      "solved only by defaulting to f64"
+    )
     assertEquals(diags(defaulted("5")).toSet, Set(undeclared("Overflow", "g")), "defaulted to i64")
 
   test("T025: constant arithmetic that does not fit its type, or divides by zero, is an error at the operation"):
@@ -213,8 +247,7 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
       List(
         (DiagCode.W081, 0, "unused declared effect Overflow, removed from its row"),
         (DiagCode.W081, code.indexOf("fn twice"), "unused declared effect Overflow, removed from its row"),
-        (DiagCode.W081, code.indexOf("fn half"), "unused declared effect Overflow, removed from its row"),
-        (DiagCode.W081, code.indexOf("fn half"), "unused declared effect DivideByZero, removed from its row")
+        (DiagCode.W081, code.indexOf("fn half"), "unused declared effect Arithmetic, removed from its row")
       )
     )
     val kept = "fn run(f: () -> u64) -> u64 with E + Overflow = f()\nfn g() -> u64 = run(() -> 1)\n"

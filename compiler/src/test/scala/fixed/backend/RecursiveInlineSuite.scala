@@ -252,11 +252,11 @@ class RecursiveInlineSuite extends munit.FunSuite, EmitHarness:
 
   test("semantics: IEEE-754 NaN and signed zero are not mis-folded or conflated"):
     val src = header +
-      """rec fn nanRec(n: u32, x: f64) -> u32 =
+      """rec fn nanRec(n: u32, x: f64) -> u32 with Rounding =
         |    if n == 0: (if x.ieeeEq(x): 1 else: 7)
         |    else: nanRec(n - 1, x).wrappingAdd(nanRec(n - 1, 0.0 - x))
         |
-        |fn main() -> () with Console =
+        |fn main() -> () with Console + Rounding =
         |    let zero = 0.0
         |    let nan = zero / zero
         |    Console.printLine(nanRec(2, nan).show())

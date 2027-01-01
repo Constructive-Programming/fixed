@@ -1,0 +1,26 @@
+// The order of the prelude's `Decimal64` (spec/stdlib.md §4.20): its laws, which the prelude assumes, over every triple of
+// hostile values.
+use std.io.Console
+
+fn d(text: String) -> Decimal64 with Rounding = match Decimal64.parse(text):
+    Parsed.Ok(v) => v
+    Parsed.Err(_) => Decimal64.fromI64(0)
+
+// Whether `a`, `b` and `c` break a law of the order (Rule S4.20.d): one of `<`, `==` and `>` exactly, `compare`
+// agreeing with them, `<=` as not `>`, and transitivity.
+fn lawless(a: Decimal64, b: Decimal64, c: Decimal64) -> bool =
+    let one = if a < b: !(a == b) && !(b < a) else: (a == b) != (b < a)
+    let agrees = a.compare(b).fold(() -> a < b, () -> a == b, () -> b < a)
+    !one || !agrees || (a <= b) == (b < a) || (a < b && b < c && !(a < c))
+
+fn broken(xs: List of Decimal64) -> u64 =
+    xs.fold(0, (n: u64, a: Decimal64) -> xs.fold(n, (m: u64, b: Decimal64) ->
+        xs.fold(m, (k: u64, c: Decimal64) -> if lawless(a, b, c): k.wrappingAdd(1) else: k)))
+
+fn line(parts: List of String) -> () with Console = Console.printLine(join(parts, " "))
+
+fn main() -> () with Console + Rounding =
+    line([(d("1.0") == d("1")).show(), (d("-0.5") < d("0.5")).show(), (d("1e-398") > d("0")).show(), (d("-2") < d("-10")).show()])
+    let hostile = ["0", "-0", "1e-398", "-1e-398", "1", "1.0", "10", "0.1", "0.25", "-2", "-10", "9007199254740992",
+        "9007199254740993", "1e384", "9.999999999999999e384", "-9.999999999999999e384", "1234567890123456e-398"]
+    line([broken(hostile.map(d)).show()])

@@ -30,7 +30,7 @@ fn upto(n: u64) -> List of u64 =
 data Ellipse:
     Ellipse(v: f64, a: f64, b: f64, x: f64, y: f64, c: f64, s: f64)
 
-fn ellipse(v: f64, a: f64, b: f64, x: f64, y: f64, degrees: f64) -> Ellipse =
+fn ellipse(v: f64, a: f64, b: f64, x: f64, y: f64, degrees: f64) -> Ellipse with Rounding =
     let t = degrees * f64.pi / 180.0
     Ellipse.Ellipse(v, a, b, x, y, t.cos(), t.sin())
 
@@ -49,7 +49,7 @@ let sheppLogan: is Sequencing + Folding of Ellipse =
     ]
 
 // The value ellipse `e` adds at (px, py).
-fn valueAt(e: Ellipse, px: f64, py: f64) -> f64 =
+fn valueAt(e: Ellipse, px: f64, py: f64) -> f64 with Rounding =
     let dx = px - e.x
     let dy = py - e.y
     let u = (dx * e.c + dy * e.s) / e.a
@@ -57,24 +57,24 @@ fn valueAt(e: Ellipse, px: f64, py: f64) -> f64 =
     if (u * u + w * w).ieeeLe(1.0): e.v else: 0.0
 
 // The centre of cell `i` of `n` across [-1, 1].
-fn centre(i: u64, n: u64) -> f64 = (i.toF64() + 0.5) * 2.0 / n.toF64() - 1.0
+fn centre(i: u64, n: u64) -> f64 with Rounding = (i.toF64() + 0.5) * 2.0 / n.toF64() - 1.0
 
 // The phantom at a point.
-fn head(es: is Folding of Ellipse, px: f64, py: f64) -> f64 = es.fold(0.0, (acc, e) -> acc + valueAt(e, px, py))
+fn head(es: is Folding of Ellipse, px: f64, py: f64) -> f64 with Rounding = es.fold(0.0, (acc, e) -> acc + valueAt(e, px, py))
 
 // The same tissue in the other image: air and bone are dark, what lies between is bright.
-fn other(v: f64) -> f64 = 4.0 * v * (1.0 - v)
+fn other(v: f64) -> f64 with Rounding = 4.0 * v * (1.0 - v)
 
 // A pose: a shift in [-1, 1], after a turn by an angle in radians.
 data Pose:
     Pose(x: f64, y: f64, angle: f64)
 
-fn still(n: u64) -> is Image + ofSides(n, n) with Overflow =
+fn still(n: u64) -> is Image + ofSides(n, n) with Arithmetic =
     let es = sheppLogan
     Grid.tabulate(n, n, (x, y) -> head(es, centre(x, n), centre(y, n)))
 
 // The image that pose `t` lays over the still one.
-fn moving(n: u64, t: Pose) -> is Image + ofSides(n, n) with Overflow =
+fn moving(n: u64, t: Pose) -> is Image + ofSides(n, n) with Arithmetic =
     let es = sheppLogan
     let (c, s) = (t.angle.cos(), t.angle.sin())
     Grid.tabulate(n, n, (x, y) ->
@@ -83,7 +83,7 @@ fn moving(n: u64, t: Pose) -> is Image + ofSides(n, n) with Overflow =
     )
 
 // Half the size: each pixel the mean of four.
-fn halved(n: u64, img: is Image + ofSides(n, n)) -> is Image + ofSides(n / 2, n / 2) with Overflow =
+fn halved(n: u64, img: is Image + ofSides(n, n)) -> is Image + ofSides(n / 2, n / 2) with Arithmetic =
     Grid.tabulate(n / 2, n / 2, (x, y) ->
         (img.at(2 * x, 2 * y) + img.at(2 * x + 1, 2 * y) + img.at(2 * x, 2 * y + 1) + img.at(2 * x + 1, 2 * y + 1)) / 4.0
     )
@@ -92,7 +92,7 @@ fn square() -> cap of Image =
     prop sides: Self.width == Self.height
 
 // The image at column `u`, row `w` (in pixels), between its four neighbours; 0 past the edge.
-fn bilinear(img: is Image + square(), u: f64, w: f64) -> f64 with Overflow =
+fn bilinear(img: is Image + square(), u: f64, w: f64) -> f64 with Arithmetic =
     let last = (img.width - 1).toF64()
     if (0.0).ieeeLe(u) && u.ieeeLt(last) && (0.0).ieeeLe(w) && w.ieeeLt(last):
         let (x, y) = (u.truncateToU64(), w.truncateToU64())
@@ -102,7 +102,7 @@ fn bilinear(img: is Image + square(), u: f64, w: f64) -> f64 with Overflow =
         0.0
 
 // The level of a value in [0, 1], of 32.
-fn level(v: f64) -> u64 with Overflow =
+fn level(v: f64) -> u64 with Arithmetic =
     let l = (v * 31.0 + 0.5).truncateToU64()
     if l < 32: l else: 31
 
@@ -110,7 +110,7 @@ fn zeros(n: u64) -> is Counts + ofSize(n) = Updating.tabulate(n, (_i) -> 0)
 
 // How many pixels of the still image at each level lie under each level of the moving one, laid over it by pose `t`.
 fn pairs(n: u64, a: is Image + ofSides(n, n), b: is Image + ofSides(n, n), t: Pose)
-    -> is Counts + ofSize(1024) with Overflow =
+    -> is Counts + ofSize(1024) with Arithmetic =
     let (c, s) = (t.angle.cos(), t.angle.sin())
     let half = n.toF64() / 2.0
     upto(n).fold(zeros(1024), (rows, y) ->
@@ -176,7 +176,7 @@ fn registered(
     search(cost, tried(cost, start), step, rounds).pose
 
 // How far apart two poses put the corner (px, py).
-fn apart(t: Pose, u: Pose, px: f64, py: f64) -> f64 =
+fn apart(t: Pose, u: Pose, px: f64, py: f64) -> f64 with Rounding =
     let dx = px * (t.angle.cos() - u.angle.cos()) - py * (t.angle.sin() - u.angle.sin()) + t.x - u.x
     let dy = px * (t.angle.sin() - u.angle.sin()) + py * (t.angle.cos() - u.angle.cos()) + t.y - u.y
     (dx * dx + dy * dy).sqrt()

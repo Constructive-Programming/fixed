@@ -85,7 +85,13 @@ several consequences:
 
 This last rule can require additional annotation. A type may satisfy a
 capability in more than one way, so the intended implementation must sometimes
-be named. The `using` syntax is specified but not yet implemented.
+be named. The `using` syntax is specified but not yet implemented. Types that
+give different results may also compete for one value: a `Decimal` may be a
+`BigDecimal`, which keeps every digit, or a `Decimal64`, which keeps sixteen.
+The program then chooses by the type of the values it builds, by a pin in the
+lock file, or by asking for `ExactDecimal`; the compiler does not choose for it.
+The compiler learns that the results differ from the effect `Rounding`, which a
+program's own types can declare too.
 
 ## Structure instead of recursion
 
@@ -113,7 +119,7 @@ More: [Recursion schemes](cookbook/recursion-schemes.md).
 
 ## Effects are explicit and handled explicitly
 
-Input, output, failure, division by zero, and overflow are effects. Function
+Input, output, failure, division by zero, overflow, and rounding are effects. Function
 types list the effects a function may perform. Handlers interpret or remove
 those effects, without requiring layers of monadic abstractions.
 The prover helps the compiler eliminate an effect whenever it can establish
@@ -123,6 +129,13 @@ that the effect cannot occur.
   unexpectedly on overflow. When the prover establishes that a result fits,
   the overflow effect is eliminated. Wrapping arithmetic is requested with
   `wrappingAdd`.
+- **Rounding is explicit.** A floating-point sum is the nearest value the type
+  has, not always the exact one, and the function's type says so with
+  `Rounding`. It is a mark: it costs nothing when the program runs. Code
+  without it gives exact results.
+- **Related effects share a name.** `Arithmetic` stands for overflow, division
+  by zero, and rounding together, so numeric code declares one name instead of
+  three. A program names its own groups in the same way.
 - **Effects specify how often a handler may resume.** The default is at most
   once. This allows an effect to compile to a returning call or an exit jump,
   while preserving ownership guarantees. Operations that may resume multiple
@@ -133,8 +146,9 @@ that the effect cannot occur.
   separate version for each effect set.
 
 One consequence is that a generic function over `Numeric` declares
-`with Overflow` even when called with floating-point values, which cannot
-overflow. Its type remains the same for every caller.
+`with Arithmetic` even when called with floating-point values, which cannot
+overflow, or with integers, which are never rounded. Its type remains the same
+for every caller.
 
 More: [Effects and handlers](cookbook/effects-and-handlers.md).
 

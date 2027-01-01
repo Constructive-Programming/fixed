@@ -8,10 +8,10 @@ data Shot:
 fn upto(n: u64) -> List of u64 =
     List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 
-fn total(counts: is RandomAccess of (u16, u64)) -> f64 =
+fn total(counts: is RandomAccess of (u16, u64)) -> f64 with Rounding =
     upto(counts.size()).fold(0.0, (s, i) -> s + counts.at(i).toF64())
 
-fn sum(values: is RandomAccess of (f32, u64)) -> f64 =
+fn sum(values: is RandomAccess of (f32, u64)) -> f64 with Rounding =
     upto(values.size()).fold(0.0, (s, i) -> s + values.at(i).toF64())
 
 // 258 and 65535 as `u16`, then a byte too many.
@@ -29,7 +29,7 @@ fn none() -> Array of u8 = Updating.tabulate(1, (_i) -> 7)
 
 fn sevens(n: u64) -> Array of u16 = Updating.tabulate(n, (_i) -> 7)
 
-fn main() -> () with Console + OutOfBounds =
+fn main() -> () with Console + OutOfBounds + Rounding =
     let (c, v) = (U16s.U16s(counts()), F32s.F32s(values()))
     Console.printLine(c.size().show())
     Console.printLine(c.at(0).show())

@@ -370,7 +370,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
 
   test("scalar arithmetic, comparisons and show"):
     val src = header +
-      """|fn report(a: i64, b: u64) -> () with Console + Overflow =
+      """|fn report(a: i64, b: u64) -> () with Console + Arithmetic =
          |    Console.printLine((a * 6 - 50).show())
          |    Console.printLine((b / 2).show().concat(" ").concat((b % 2).show()))
          |    Console.printLine((2.5 * 4.0).show())
@@ -378,7 +378,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
          |    Console.printLine((a > 3 && b <= 3).show())
          |    Console.printLine((-a).show())
          |
-         |fn main() -> () with Console + Overflow =
+         |fn main() -> () with Console + Arithmetic =
          |    report(7, 3)
          |""".stripMargin
     check("arith", src, "-8\n1 1\n10.0\n0.3333333333333333\ntrue\n-7\n")
@@ -440,7 +440,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
          |    Rect(w: f64, h: f64)
          |    Named(label: String, inner: Shape)
          |
-         |fn area(s: Shape) -> f64 =
+         |fn area(s: Shape) -> f64 with Rounding =
          |    s.fold((r) -> 3.0 * r * r, (w, h) -> w * h, (_, a) -> a)
          |
          |fn describe(s: Shape) -> String =
@@ -455,7 +455,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
          |fn upto(n: u64) -> List of u64 =
          |    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
          |
-         |fn main() -> () with Console =
+         |fn main() -> () with Console + Rounding =
          |    let s = Shape.Named("box", Shape.Rect(2.0, 3.5))
          |    Console.printLine(describe(s).concat(" ").concat(area(s).show()))
          |    let suffix = "!"
@@ -698,14 +698,14 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     assertEquals(calls, Set("pick", "pick[i64]"), "main's String call goes to the baseline, its i64 calls to the clone")
 
   test("one baseline version of a Numeric function runs at u8 and at i64; comparisons follow the sign (4.1.M7b)"):
-    val src = header + "fn grow(x: N is Numeric) -> N with Overflow = x * 2 + 100\n\n" +
+    val src = header + "fn grow(x: N is Numeric) -> N with Arithmetic = x * 2 + 100\n\n" +
       "fn compare(a: N is Numeric + Ord, b: N) -> String =\n" +
       "    let lt = if a < b: \"<\" else: \"\"\n    let le = if a <= b: \"<=\" else: \"\"\n" +
       "    let gt = if a > b: \">\" else: \"\"\n    let ge = if a >= b: \">=\" else: \"\"\n" +
       "    let eq = if a == b: \"==\" else: \"\"\n    let ne = if a != b: \"!=\" else: \"\"\n" +
       "    lt.concat(le).concat(gt).concat(ge).concat(eq).concat(ne)\n\n" +
       "fn arith(a: N is Numeric, b: N) -> N with Arithmetic = -(a / b) + a % b - 1\n\n" +
-      "fn shown(x: N is Numeric + Show) -> String with Overflow = (x + 1).show()\n\n" +
+      "fn shown(x: N is Numeric + Show) -> String with Arithmetic = (x + 1).show()\n\n" +
       "fn byte(x: u8) -> u8 = x\n\nfn sbyte(x: i8) -> i8 = x\n\n" +
       "fn main() -> () with Console + Arithmetic =\n" +
       "    Console.printLine(grow(byte(70)).show())\n    Console.printLine(grow(100).show())\n" +
@@ -835,19 +835,19 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * closure returning an `f32` aborts, so its code widens the zero the abort path returns.
     */
   private val closures = header +
-    "data Fns:\n    Fns(neg: i8 -> i8 with Overflow, big: u8 -> u8 with Overflow, half: f32 -> f32, flip: bool -> bool, " +
-    "same: char -> char, unit: () -> (), wide: f64 -> f64, mix: (i8, u8, f32, bool, char, ()) -> String)\n\n" +
+    "data Fns:\n    Fns(neg: i8 -> i8 with Overflow, big: u8 -> u8 with Overflow, half: f32 -> f32 with Rounding, flip: bool -> bool, " +
+    "same: char -> char, unit: () -> (), wide: f64 -> f64 with Rounding, mix: (i8, u8, f32, bool, char, ()) -> String)\n\n" +
     "fn make(k: i8) -> Fns with Overflow =\n    let c = 'q'\n" +
     "    Fns.Fns((x) -> x - k, (x) -> x + 100, (x) -> x * 0.5, (b) -> !b, (x) -> c, () -> (), (x) -> x * 2.0,\n" +
     "        (a, b, f, t, ch, u) -> a.show().concat(\" \").concat(b.show()).concat(\" \").concat(f.show())\n" +
     "            .concat(\" \").concat(t.show()).concat(\" \").concat(ch.show()))\n\n" +
-    "fn callAll(fs: Fns) -> String with Overflow =\n    match fs:\n        Fns.Fns(neg, big, half, flip, same, unit, wide, mix) =>\n" +
+    "fn callAll(fs: Fns) -> String with Arithmetic =\n    match fs:\n        Fns.Fns(neg, big, half, flip, same, unit, wide, mix) =>\n" +
     "            let twice = (x: i8) -> neg(neg(x))\n            unit()\n" +
     "            mix(twice(-100), big(100), half(-3.0), flip(false), same('a'), ()).concat(\" \").concat(wide(1.25).show())\n\n" +
     "fn check(n: u64) -> f32 with Fail of String =\n    if n > 2:\n        Fail.fail(\"big\")\n    else:\n        1.5\n\n" +
-    "fn scaled(xs: List of u64) -> String =\n    handle xs.fold(0.25, (acc, x) -> acc + check(x)):\n" +
+    "fn scaled(xs: List of u64) -> String with Rounding =\n    handle xs.fold(0.25, (acc, x) -> acc + check(x)):\n" +
     "        Fail.fail(e) => e\n        return(v) => v.show()\n\n" +
-    "fn main() -> () with Console + Overflow =\n    Console.printLine(callAll(make(5)))\n" +
+    "fn main() -> () with Console + Arithmetic =\n    Console.printLine(callAll(make(5)))\n" +
     "    Console.printLine(scaled([1, 2]))\n    Console.printLine(scaled([1, 5]))\n"
 
   test("closures take and return narrow scalars in slots, across functions and through an abort (4.1.M3)"):
@@ -975,7 +975,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     }
 
   test("a float literal in an integer instance of a generic function is B005 at the literal, not invalid IR"):
-    val src = "fn h(x: N is Numeric) -> N with Overflow = x + 2.5\nfn main() -> u64 with Overflow = h(1)\n"
+    val src = "fn h(x: N is Numeric) -> N with Arithmetic = x + 2.5\nfn main() -> u64 with Arithmetic = h(1)\n"
     modes.foreach { mode =>
       val ds = lowered("float_instance", src, mode).fold(identity, _ => fail("lowered"))
       assertEquals(ds.map(d => (d.code, d.span.start)), List((DiagCode.B005, src.indexOf("2.5"))), mode)

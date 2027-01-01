@@ -54,7 +54,7 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
     }
 
   /** How the code of a read that is tested leaves where the index is past the end. */
-  private val boundsAbort = "@fx_abort_arith(i64 13, i32 2,"
+  private val boundsAbort = "@fx_abort_arith\\(i64 \\d+, i32 2,".r.unanchored
 
   /** The reads of `modes/<name>.fixed` in the default mode's code: those with no test, and those with one. */
   private def reads(name: String): (Int, Int) =
@@ -62,7 +62,7 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
       java.nio.file.Path.of("compiler", "src", "test", "fixed", "modes", s"$name.fixed")
     )
     val code = ir(name, src, Mode.Default).linesIterator.toList
-    val tested = code.count(_.contains(boundsAbort))
+    val tested = code.count(boundsAbort.matches)
     (code.count(_.startsWith("  %array.get_64.")) / 2 - tested, tested)
 
   /** `total`, `double`, `guarded`, `local` and `through` read with no test; `past`, `shadowed` and `sized` keep it. */
@@ -73,7 +73,7 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
     val path = java.nio.file.Path.of("compiler/src/test/fixed/modes/bytes_in_range.fixed")
     val text = ir("bytes_in_range", java.nio.file.Files.readString(path), Mode.Default)
     def reads(f: String) = text.linesIterator.count(_.startsWith(s"  %array.get_$f.")) / 2
-    assertEquals(List(reads("u16le"), reads("f32le"), text.linesIterator.count(_.contains(boundsAbort))), List(4, 3, 3))
+    assertEquals(List(reads("u16le"), reads("f32le"), text.linesIterator.count(boundsAbort.matches)), List(4, 3, 3))
 
   test("readAll gives every byte, at the sizes where its cell grows"):
     val src = header + "fn main() -> () with Console + Overflow + OutOfBounds =\n    let raw = Console.readAll()\n" +
@@ -164,7 +164,7 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
   test("Rule S4.16.g: the kernels' reads in the neighbourhood of a pixel have no test"):
     def tested(name: String) =
       val src = java.nio.file.Files.readString(java.nio.file.Path.of("bench", "imaging", s"$name.fixed"))
-      ir(name, src, Mode.Default).linesIterator.count(_.contains(boundsAbort))
+      ir(name, src, Mode.Default).linesIterator.count(boundsAbort.matches)
     assertEquals(
       List("filter_chain", "filter_grid", "phantom_fbp").map(tested),
       List(0, 0, 0),
@@ -172,8 +172,8 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
     )
 
   test("Rule S4.16.f: a grid's set writes in place held alone, and copies a shared one's cells once"):
-    val src = header + "fn grid() -> is Grid of f32 with Overflow = Grid.tabulate(9, 9, (x, _y) -> x.toF32())\n\n" +
-      "fn main() -> () with Console + Overflow + OutOfBounds =\n    let g = grid().set(1, 1, 5.0).set(2, 1, 6.0)\n" +
+    val src = header + "fn grid() -> is Grid of f32 with Arithmetic = Grid.tabulate(9, 9, (x, _y) -> x.toF32())\n\n" +
+      "fn main() -> () with Console + Arithmetic + OutOfBounds =\n    let g = grid().set(1, 1, 5.0).set(2, 1, 6.0)\n" +
       "    Console.printLine(g.at(2, 1).show())\n" +
       "    let h = g.set(2, 1, 7.0)\n    Console.printLine(g.at(2, 1).show())\n    Console.printLine(h.at(2, 1).show())\n"
     val counts = check("grid_share", src, "6.0\n6.0\n7.0\n")
@@ -374,7 +374,7 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
     }
 
   test("Rule S4.7.f: an array has ==, an order and show only where its elements have them, also inside a data type"):
-    def refused(body: String, element: String = "f64", value: String = "i.toF64()"): List[String] =
+    def refused(body: String, element: String = "f64", value: String = "0.5"): List[String] =
       fixed.driver.Compiler.compile(fixed.driver.CompilationUnit(fixed.source.SourceFile.fromString(
         "array_lacks.fixed",
         "data Box:\n    Box(a: Array of f64)\n\n" +
@@ -419,9 +419,9 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
 
   test("Console.readAll reads binary standard input as Bytes; LittleEndian reads u16 and f32 at a byte offset"):
     val src = header +
-      "fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) + LittleEndian = " +
+      "fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) + LittleEndian with Rounding = " +
       "Updating.tabulate(n, (i) -> i.toF32() * 0.5)\n\n" +
-      "fn main() -> () with Console + OutOfBounds =\n    let raw = Console.readAll()\n" +
+      "fn main() -> () with Console + OutOfBounds + Rounding =\n    let raw = Console.readAll()\n" +
       "    Console.printLine(raw.size().show())\n    Console.printLine(raw.u16Le(0).show())\n" +
       "    Console.printLine(raw.u16Le(2).show())\n    Console.printLine(raw.u16Le(4).show())\n" +
       "    Console.printLine(raw.f32Le(6).show())\n" +

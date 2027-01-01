@@ -718,6 +718,9 @@ private[backend] trait Generated:
         (l :: r :: fx.effects.filterNot(isRowVariable).flatMap(_.args)).flatMap(typeParamsIn).distinct
       case _ => t.children.flatMap(typeParamsIn).distinct
 
+  /** Whether `t` mentions no type parameter: the part keys of its values are the same everywhere. */
+  def known(t: Type): Boolean = typeParamsIn(t).isEmpty
+
   /** Whether `t` is a type parameter: a declared one, [[Generated.R]] or an implicit one. */
   protected def isTypeParam(t: Type): Boolean =
     t match

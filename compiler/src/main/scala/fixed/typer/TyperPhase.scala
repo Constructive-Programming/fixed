@@ -140,7 +140,13 @@ object TyperPhase:
       choices: Unfolding.Choices = Unfolding.Choices()
   ): TyperState =
     val start = base.fold(BuilderFacts.empty)(_.known.copy(locals = Map.empty))
-    val (symbols, bodies) = MemberBodies.enter(named, itemsOf(tree))
+    val (symbols, bodies) = base match
+      case Some(b) =>
+        val (table, own) = MemberBodies.enter(named, itemsOf(tree))
+        (table, b.bodies ++ own)
+      case None =>
+        val (table, own) = MemberBodies.enter(named.copy(scope = named.prelude), preludeSatisfactions, prelude = true)
+        (table.copy(scope = named.scope), own)
     val fns = symbols.denotations.filter(_.kind == SymKind.Fn).toList
     val resourceUnit = source.filter(_ => Resources.resourceCap(symbols).exists(Resources.hasSatisfaction(symbols, _)))
     val released = Resources.released(symbols, EffectTables.arithmetic.flatMap(symbols.prelude.get))
@@ -229,14 +235,12 @@ object TyperPhase:
     * range goal ran out of budget.
     */
   private def finished(typed: TyperState, removed: Map[Span, List[EffectBound]], goals: RangeGoals): TyperState =
-    val warnings = removed.toList.sortBy(_._1.start).flatMap((at, es) => es.map(at -> _)).map { (at, e) =>
-      Diagnostic(
-        Severity.Warning,
-        DiagCode.W081,
-        at,
-        s"unused declared effect ${Effects.show(typed, e)}, removed from its row"
+    def groups(at: Span) = typed.rowChecks.filter(_.span == at).flatMap(_.groups)
+    val warnings = removed.toList.sortBy(_._1.start)
+      .flatMap((at, es) => Effects.idle(typed, groups(at), es).map(at -> _))
+      .map((at, name) =>
+        Diagnostic(Severity.Warning, DiagCode.W081, at, s"unused declared effect $name, removed from its row")
       )
-    }
     typed.copy(diags = goals.noted(typed.diags) ++ warnings)
 
   /** `table` where the `fn` declared as `d` loses the effects `removed` lists at its span.

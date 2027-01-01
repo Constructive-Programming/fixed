@@ -65,7 +65,7 @@ fn from(x: A, xs: List of A) -> Array of A = Sequencing.cons(x, xs)
 fn fromChain(x: A, xs: Chain of A) -> Array of A = Sequencing.cons(x, xs)
 fn into(x: A, xs: List of A, like: T is Sequencing of A) -> T = T.cons(x, like.tail()).tail().head().fold((_) -> T.cons(x, xs), () -> T.cons(x, xs))
 
-fn main() -> () with Console =
+fn main() -> () with Console + Rounding =
     both(() -> octets(3), 9, (b) -> b.show())
     both(() -> Updating.tabulate(3, (i) -> i.wrappingMul(1000000007)), 9, (n) -> n.show())
     both(() -> Updating.tabulate(3, (i) -> i % 2 == 0), true, (b) -> b.show())

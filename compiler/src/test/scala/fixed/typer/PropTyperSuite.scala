@@ -173,7 +173,7 @@ class PropTyperSuite extends munit.FunSuite with TyperTestSupport:
     val aligned =
       """cap Two of (A is Numeric + Eq, B is Numeric + Eq):
         |    fn b -> B
-        |    fn bump(a: B) -> B with Overflow = a.wrappingAdd(300)
+        |    fn bump(a: B) -> B with Arithmetic = a.wrappingAdd(300)
         |    prop z: forall (y: B) -> y.wrappingAdd(300) != y
         |fn bad(x: is Two of (u16, i8)) -> i8 = x.b()
         |fn ok(x: is Two of (i8, u16)) -> u16 = x.b()

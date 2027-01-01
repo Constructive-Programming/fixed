@@ -122,9 +122,9 @@ rec fn go(xs: List of u64) -> u64 =
 
 ## row a counter of a generic function
 @code
-rec fn up(i: N is Integral + Ord, n: N) -> N with Overflow = if i < n: up(i + 1, n) else: i
+rec fn up(i: N is Integral + Ord, n: N) -> N with Overflow + Rounding = if i < n: up(i + 1, n) else: i
 @call up(0, 5)
-@more  + Overflow
+@more  + Overflow + Rounding
 => yes | yes
 
 ## row an unfold between two ends

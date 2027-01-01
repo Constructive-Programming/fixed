@@ -4,13 +4,13 @@
 // members a table serves where the code is not specialised.
 use std.io.Console
 
-fn root(x: F is Float) -> F = x.sqrt()
+fn root(x: F is Float) -> F with Rounding = x.sqrt()
 
 fn magnitude(x: F is Float) -> F = x.abs()
 
 fn piLike(_x: F is Float) -> F = F.pi
 
-fn main() -> () with Console =
+fn main() -> () with Console + Rounding =
     let two = 2.0 is f64
     let minusOne = -1.0 is f64
     let neg = -3.5 is f64

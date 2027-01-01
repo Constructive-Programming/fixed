@@ -2,6 +2,7 @@ package fixed.backend
 
 import fixed.ast.Trees
 import fixed.core.render
+import fixed.typer.MemberBodies
 
 /** Unary and binary operators and integer literals, lowered. On scalars an operator is a primitive
   * with the checks the typer left ([[Arith]]), or a comparison by the program's own body. On a value
@@ -53,16 +54,11 @@ private[backend] trait Operators:
     * (`docs/plans/phase-4.1-baseline-specialiser.md` §2), `!=` is `eq` negated.
     */
   private def slotOp(b: Trees.BinOp, args: List[Atom], sc: Scope)(k: K): Expr =
-    import Trees.BinOperator.*
     val call = (cap: String, member: String, args: List[Atom]) =>
       tableCall(TableCall(typeOf(b.lhs, sc), symbols.prelude(cap), member, args), b, sc)
-    b.op match
-      case Add => call("Numeric", "add", args)(k)
-      case Sub => call("Numeric", "sub", args)(k)
-      case Mul => call("Numeric", "mul", args)(k)
-      case Div => call("Numeric", "div", args)(k)
-      case Mod => call("Numeric", "rem", args)(k)
-      case _   =>
+    MemberBodies.operators.get(b.op) match
+      case Some(member) => call("Numeric", member, args)(k)
+      case None         =>
         compared(b.op, args).fold(unsupported(b.span, s"`${b.op.symbol}` on a value of parameter type", k)) {
           (cap, member, operands, negate) => call(cap, member, operands)(negated(negate, b, sc)(k))
         }
@@ -103,7 +99,7 @@ private[backend] trait Operators:
       case f: CType.Float                                             => k(Atom.FloatC(BigDecimal(v), f))
       case _: CType.Slot | CType.Boxed | _: CType.Imm | _: CType.Flat =>
         val n = Atom.IntC(v, CType.Int(64, signed = true))
-        tableCall(TableCall(t, symbols.prelude("Numeric"), "fromI64", List(n)), l, sc)(k)
+        tableCall(TableCall(t, symbols.prelude("FromInteger"), "fromI64", List(n)), l, sc)(k)
 
       /** In a clone, a literal of a type parameter that does not fit the instance's type: `fromI64` overflows. */
       case CType.Int(bits, signed) if !Arith.fits(v, bits, signed) =>

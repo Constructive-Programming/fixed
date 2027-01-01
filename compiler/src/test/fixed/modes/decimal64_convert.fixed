@@ -1,0 +1,35 @@
+// What the prelude's `Decimal64` converts to and from (spec/stdlib.md §4.20): floats, integers and its encoding; and Json
+// numbers that are `Decimal64`s, since the program builds them from it (spec/type_system.md Rule 6.5.5.a).
+use std.io.Console
+
+fn d(text: String) -> Decimal64 with Rounding = match Decimal64.parse(text):
+    Parsed.Ok(v) => v
+    Parsed.Err(_) => Decimal64.fromI64(0)
+
+fn opt(o: is Optional of Decimal64) -> String = o.fold((v) -> v.show(), () -> "none")
+
+// The decimal64 nearest the float of `text`, none beyond the largest.
+fn near(text: String) -> String with Rounding = match f64.parse(text):
+    Parsed.Ok(x) => opt(Decimal64.fromF64(x))
+    Parsed.Err(e) => e.show()
+
+fn whole(o: is Optional of (T is Show)) -> String = o.fold((v) -> v.show(), () -> "none")
+
+// A Json number holds the `Decimal64` itself, and `Decimal`'s members read it.
+fn json(x: Decimal64) -> String with Rounding = match Json.Number(x):
+    Json.Number(n) => join([n.show(), n.isInteger().show(), whole(n.toI64()), whole(n.toU64()), n.toF64().show()], "/")
+    _ => "other"
+
+fn line(parts: List of String) -> () with Console = Console.printLine(join(parts, " "))
+
+fn main() -> () with Console + Rounding =
+    let big = Decimal64.max
+    line([d("0.1").toF64().show(), d("1e300").toF64().show(), d("-2.5e-7").toF32().show(), d("1e384").toF64().show()])
+    let bits = d("1").bits
+    let built = if decimal64Canonical(bits): Decimal64.Decimal64(bits) else: Decimal64.fromI64(0)
+    line([bits.show(), built.show(), decimal64Canonical(3584865303386914826).show(), decimal64Canonical(0).show()])
+    line([json(d("19.99")), json(d("-1e-398")), json(d("-9223372036854775808")), json(d("1.8446744073709551e19")), json(big)])
+    line([Decimal64.fromU64(18446744073709551615).show(), Decimal64.fromU64(12345).show(), near("0.1"), near("1.7976931348623157e308"),
+        near("5e-324"), near("-2.5")])
+    line([whole(d("1e18").toI64()), whole(d("1e19").toI64()), whole(d("-1e19").toU64()), whole(d("1.5").toI64()),
+        whole(d("1e19").toU64()), whole(d("1.8446744073709552e19").toU64()), d("12e3").isInteger().show()])

@@ -301,9 +301,9 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     )
 
     /** `Numeric` has no `fromF64` yet: a float literal at a type parameter is accepted (`Unifier.isFloat`). */
-    assertEquals(typedUnit("fn b(x: N is Numeric) -> N with Overflow = x + 2.5\n").diags, Nil)
-    assertEquals(typedUnit("fn d(x: f32) -> f32 = x + 2.5 + 3\n").diags, Nil)
-    val (s, t) = typedBody("fn f(x: N is Numeric) -> N with Overflow = N.fromI64(300).add(x)\n")
+    assertEquals(typedUnit("fn b(x: N is Numeric) -> N with Arithmetic = x + 2.5\n").diags, Nil)
+    assertEquals(typedUnit("fn d(x: f32) -> f32 with Rounding = x + 2.5 + 3\n").diags, Nil)
+    val (s, t) = typedBody("fn f(x: N is Numeric) -> N with Arithmetic = N.fromI64(300).add(x)\n")
     assertEquals((s.diags, t), (Nil, "N"))
     val code = "fn f() -> u64 = 3.concat(4)\n"
     assertEquals(
@@ -324,8 +324,8 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(codes(typedUnit("fn f() -> u64 = resume(1)\n")), List(DiagCode.T009))
 
   test("a program's type that satisfies Numeric takes a named bound, the operators and literals (stdlib §4.9)"):
-    val use = "fn twice(a: T is Numeric) -> T with Overflow = a + a * 2\n" +
-      "fn f(x: M) -> M with Overflow + Arithmetic = twice(x) - -x / (3 is M) % x\n"
+    val use = "fn twice(a: T is Numeric) -> T with Arithmetic = a + a * 2\n" +
+      "fn f(x: M) -> M with Arithmetic = twice(x) - -x / (3 is M) % x\n"
     val m = "data M:\n    M(n: i64)\n\n"
     val satisfied = m + "M satisfies Numeric:\n    Self.fn fromI64(n: i64) -> M with Overflow = M.M(n)\n\n" + use
     assertEquals(codes(typedUnit(satisfied)), List(DiagCode.T010), "only the members the block does not write")
@@ -347,7 +347,7 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(typedUnit(m + mixed).diags.filter(_.isError), Nil, "one written, five defaults")
     val missing = typedUnit(satisfied).diags.map(_.message).mkString
     assert(missing.contains("wrappingAdd") && !missing.contains("checked"), s"the defaults are not missing: $missing")
-    val big = satisfied + "fn g() -> M with Overflow = 9223372036854775808 is M\n"
+    val big = satisfied + "fn g() -> M with Arithmetic = 9223372036854775808 is M\n"
     assertEquals(codes(typedUnit(big)), List(DiagCode.T010, DiagCode.T023), "the range of `fromI64`'s i64")
     val rows = List("fn g() -> M = 5 is M\n", "fn g() -> M =\n    let a = 2 + 3\n    a + (1 is M)\n")
     rows.foreach(g => assertEquals(codes(typedUnit(satisfied + g)).distinct, List(DiagCode.T010, DiagCode.E080), g))
@@ -621,10 +621,12 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(typed.symbols.satisfactionsOf(json).map(typed.symbols.render).toSet, Set("Show", "Eq"))
 
   test("3.1.M3: the prelude passes the declaration checks (its satisfies and capability default bodies)"):
-    val (table, _) = Namer.index(Parser.parse(SourceFile.fromString("<empty>", "")).tree)
+    val (named, _) = Namer.index(Parser.parse(SourceFile.fromString("<empty>", "")).tree)
+    val (table, bodies) = MemberBodies.enter(named, Stdlib.prelude, prelude = true)
     val declared = Invariants.declared(table, Map.empty, Nil)
     val state = TyperState(table).copy(
       inPrelude = true,
+      bodies = bodies,
       invariants = Invariants.of(table, declared),
       generators = Invariants.generators(table, declared)
     )

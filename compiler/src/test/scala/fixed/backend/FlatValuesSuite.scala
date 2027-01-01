@@ -51,8 +51,9 @@ class FlatValuesSuite extends munit.FunSuite, EmitHarness:
     assert(text(flat).contains("define internal { double, double } @\"fx_u_turn\"(double"), text(flat))
 
   test("Rule CM3.9: a function that takes a record is called directly in the loop it is given to, as any other"):
-    val sum = "fn sum(ws: List of Wave, by: f64) -> f64 = ws.fold(0.0, (s, w) -> s + w.re * by + w.im)\n\n"
-    val main = "fn main() -> () with Console = Console.printLine(sum([Wave.Wave(1.5, 2.5)], 2.0).show())\n"
+    val sum =
+      "fn sum(ws: List of Wave, by: f64) -> f64 with Rounding = ws.fold(0.0, (s, w) -> s + w.re * by + w.im)\n\n"
+    val main = "fn main() -> () with Console + Rounding = Console.printLine(sum([Wave.Wave(1.5, 2.5)], 2.0).show())\n"
     val a = Backend.analyse(Native.compiled("<unit>", "use std.io.Console\n\n" + wave + sum + main))
       .fold(ds => fail(s"$ds"), identity)
     assertEquals(a.fns.map(_.name).filter(Dispatch.calls), Nil)
@@ -60,7 +61,7 @@ class FlatValuesSuite extends munit.FunSuite, EmitHarness:
   /** What `fip` says of `fn`, a function of the data type `Ends`, two strings: the messages, none if it is accepted. */
   private def fip(fn: String): List[String] =
     val ends = "data Ends:\n    Ends(l: String, r: String)\n\n"
-    val main = "fn main() -> () with Console = Console.printLine(f(Ends.Ends(1.show(), 2.show())).r)\n"
+    val main = "fn main() -> () with Console + Rounding = Console.printLine(f(Ends.Ends(1.show(), 2.show())).r)\n"
     Backend
       .linkages(Native.compiled("<unit>", s"use std.io.Console\n\n${ends}fip(strict) $fn\n\n$main"), flat)
       .fold(_.map(_.message), _ => Nil)

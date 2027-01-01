@@ -9,7 +9,7 @@ type Cells = RandomAccess of (Cell, u64) + Updating of (Cell, u64)
 
 let table: Array of Cell = cells(6)
 
-fn cells(n: u64) -> Array of Cell = Updating.tabulate(n, (i) -> Cell.Cell(i.toF64(), i, i > 2, 1.5))
+fn cells(n: u64) -> Array of Cell with Rounding = Updating.tabulate(n, (i) -> Cell.Cell(i.toF64(), i, i > 2, 1.5))
 fn bounded(n: u64) -> Cells = Updating.tabulate(n, (i) -> Cell.Cell(0.5, i, true, -2.5))
 fn filled(n: u64, x: A) -> Array of A = Updating.tabulate(n, (_i) -> x)
 fn read(a: Array of A, i: u64) -> A with OutOfBounds = a.at(i)
@@ -25,11 +25,11 @@ fn text(c: Cell) -> String = match c:
 fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 
 // Long enough for lanes.
-fn total(n: u64) -> u64 =
+fn total(n: u64) -> u64 with Rounding =
     let all = cells(n)
     upto(n).fold(0, (s: u64, i) -> s.wrappingMul(3).wrappingAdd(all.at(i).k))
 
-fn main() -> () with Console + OutOfBounds =
+fn main() -> () with Console + OutOfBounds + Rounding =
     let a = cells(5)
     let b = a.set(1, Cell.Cell(9.5, 77, true, 2.5)).set(4, a.at(3))
     Console.printLine(text(a.at(1)))

@@ -178,11 +178,13 @@ law, which the prover cannot show of its operators.
 
 A law says what a result is, not that there is one. So `Integral` removes
 no effect: in generic code `i + 1` performs `Overflow` whatever you test
-before it, because nothing says which integers `N` has. At a type you name,
+before it, because nothing says which integers `N` has. It performs `Rounding`
+too, as all arithmetic through a bound does, though no integer type rounds;
+`Arithmetic` names both. At a type you name,
 the prover knows the range:
 
 ```fixed
-fn next(i: N is Integral, n: N) -> N with Overflow = if i < n: i + 1 else: i
+fn next(i: N is Integral, n: N) -> N with Arithmetic = if i < n: i + 1 else: i
 
 fn next8(i: u8, n: u8) -> u8 = if i < n: i + 1 else: i
 ```

@@ -1,22 +1,23 @@
 use std.io.Console
 
 // `Decimal`'s static members through a bound run as on `BigDecimal` itself.
-fn parsed(x: D is Decimal + Show, text: String) -> String = match D.parse(text):
+fn parsed(x: D is Decimal + Show, text: String) -> String with Rounding = match D.parse(text):
     Parsed.Ok(v) => v.show()
     Parsed.Err(e) => e.show()
 
-fn made(x: D is Decimal + Show, n: i64) -> String = D.fromI64(n).show()
+// `fromI64` is `FromInteger`'s, which declares `Overflow` for every satisfier (spec/stdlib.md §4.9).
+fn made(x: D is Decimal + Show, n: i64) -> String with Arithmetic = D.fromI64(n).show()
 
-fn wide(x: D is Decimal + Show, n: u64) -> String = D.fromU64(n).show()
+fn wide(x: D is Decimal + Show, n: u64) -> String with Rounding = D.fromU64(n).show()
 
-fn near(x: D is Decimal + Show, v: f64) -> String = match D.fromF64(v):
+fn near(x: D is Decimal + Show, v: f64) -> String with Rounding = match D.fromF64(v):
     Maybe.Just(d) => d.show()
     Maybe.Nothing => "none"
 
 // A generic caller one level up.
-fn twice(x: E is Decimal + Show) -> String = parsed(x, "1e2")
+fn twice(x: E is Decimal + Show) -> String with Rounding = parsed(x, "1e2")
 
-fn main() -> () with Console =
+fn main() -> () with Console + Arithmetic =
     let one = BigDecimal.fromI64(1)
     Console.printLine(parsed(one, "2.5"))
     Console.printLine(parsed(one, "x"))

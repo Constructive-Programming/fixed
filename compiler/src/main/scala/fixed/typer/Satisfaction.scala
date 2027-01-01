@@ -51,6 +51,20 @@ object Satisfaction:
       case _                    => false
     }
 
+  /** Whether the values that `data` gives as a `cap` may be other than another type's (`spec/type_system.md` Rule
+    * 6.5.5.a): a member that `cap` declares makes a `Self` and may perform `Rounding`, and `data`'s body for it does. A
+    * body of another package is taken to do so.
+    */
+  def rounds(s: TyperState, data: SymbolId, cap: SymbolId): Boolean =
+    def makes(m: Denotation) = m.info.function match
+      case Type.ArrowType(_, r, fx) =>
+        fx.effects.exists(e => s.symbols.silent(e.sym)) && r.any { case _: TypeF.SelfTypeF[?] => true }
+      case _ => false
+    def performs(body: SymbolId) = s.known.tables.get(body).orElse(s.tables.get(body)).exists(
+      _.entries.exists((e, sites) => s.symbols.silent(e) && !sites.contains(Nil))
+    )
+    s.symbols.membersOf(cap).exists(m => makes(m) && s.bodies.of(s, Type.TypeRef(data, Nil), m.id).forall(performs))
+
   /** `t` satisfies `cap of args`: the state with the capability's arguments unified, if it does.
     * `assumed` are the data types whose derivation of `cap` is being decided: met again inside
     * their own fields, they are taken to have it (recursion, direct or through other types).

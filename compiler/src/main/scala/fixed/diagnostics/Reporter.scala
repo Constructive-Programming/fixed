@@ -14,7 +14,8 @@ object Diagnostic:
     diagnostics.filter(_.isError).map(_.code.errorClass).minOption.getOrElse(0)
 
 /** Diagnostic codes. The case name is the rendered code. `E*`: lexical (scanner) and a few later
-  * checks (`E066`, a satisfaction of a pair that already has one; `E067`, a name several members answer to
+  * checks (`E064`, a choice point whose candidates give different results and that the program does not choose
+  * between; `E066`, a satisfaction of a pair that already has one; `E067`, a name several members answer to
   * that the arguments do not decide; `E068`, two bodies for one restated member not shown equivalent; `E069`, a merge item or an equivalence that
   * cannot hold; `E108`, a type passed to a merging bound without a proof of the equivalence; `E072`; `E083`, a declared linear effect's
   * contract not met; `E080`, an undeclared effect; `E085`,
@@ -29,7 +30,8 @@ object Diagnostic:
   * (`docs/plans/phase-4.0-backend-slice.md` §5).
   */
 enum DiagCode:
-  case E001, E002, E003, E004, E005, E006, E007, E008, E009, E060, E063, E066, E067, E068, E069, E072, E080, E083, E085,
+  case E001, E002, E003, E004, E005, E006, E007, E008, E009, E060, E063, E064, E066, E067, E068, E069, E072, E080, E083,
+    E085,
     E090, E095,
     E097,
     E098, E099,
@@ -62,7 +64,7 @@ enum DiagCode:
     case E072 | E083                                    => 12
     case E085 | E110 | E113                             => 14
     case E114                                           => 8
-    case E060                                           => 16
+    case E060 | E064                                    => 16
     case L001                                           => 17
     case B004                                           => 18
     case E106                                           => 20

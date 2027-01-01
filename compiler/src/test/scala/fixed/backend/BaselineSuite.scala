@@ -227,19 +227,19 @@ class BaselineSuite extends munit.FunSuite:
 
   test("polymorphic recursion with no baseline version is B005, not an endless instance chain"):
     val src = "data N of A:\n    Leaf(a: A)\n    Deep(n: N of List of A)\n\n" +
-      "rec fn half(n: N of A, x: X is Numeric) -> X with Overflow =\n    match n:\n        N.Leaf(_) => x * 0.5\n" +
-      "        N.Deep(m) => half(m, x)\n\nfn main() -> () with Overflow =\n    let h = half(N.Leaf(1), 3.0)\n    ()\n"
+      "rec fn half(n: N of A, x: X is Numeric) -> X with Arithmetic =\n    match n:\n        N.Leaf(_) => x * 0.5\n" +
+      "        N.Deep(m) => half(m, x)\n\nfn main() -> () with Arithmetic =\n    let h = half(N.Leaf(1), 3.0)\n    ()\n"
     val ds = Lower(Program("half", src).unit).program.fold(identity, fns => fail(s"lowered: ${fns.map(_.name)}"))
     assert(ds.exists(d => d.code == DiagCode.B005 && d.message.contains("polymorphic recursion of `half`")), ds)
     val finite = List(
       src.replace(
         "half(m, x)",
         "half(N.Leaf([1]), x)"
-      ).replace("-> X with Overflow =", "-> X with Diverge + Overflow =")
-        .replace("fn main() -> () with Overflow =", "fn main() -> () with Diverge + Overflow ="),
-      "rec fn f(a: A, x: X is Numeric, n: u64) -> X with Diverge + Overflow =\n    if n == 0: x * 0.5 else: g(7, x, n - 1)\n\n" +
-        "rec fn g(b: B, x: X is Numeric, n: u64) -> X with Diverge + Overflow =\n    if n == 0: x else: f([b], x, n - 1)\n\n" +
-        "fn main() -> () with Diverge + Overflow =\n    let h = f(1, 1.5, 3)\n    ()\n"
+      ).replace("-> X with Arithmetic =", "-> X with Diverge + Arithmetic =")
+        .replace("fn main() -> () with Arithmetic =", "fn main() -> () with Diverge + Arithmetic ="),
+      "rec fn f(a: A, x: X is Numeric, n: u64) -> X with Diverge + Arithmetic =\n    if n == 0: x * 0.5 else: g(7, x, n - 1)\n\n" +
+        "rec fn g(b: B, x: X is Numeric, n: u64) -> X with Diverge + Arithmetic =\n    if n == 0: x else: f([b], x, n - 1)\n\n" +
+        "fn main() -> () with Diverge + Arithmetic =\n    let h = f(1, 1.5, 3)\n    ()\n"
     )
     finite.foreach(p => assert(Lower(Program("finite", p).unit).program.isRight, s"a finite chain of instances:\n$p"))
 
@@ -329,14 +329,14 @@ object BaselineSuite:
 
   /** `half`'s baseline attempt calls `ident`, then fails on the float literal: `half` is an instance. */
   val failedAttempt = "use std.io.Console\n\nfn ident(x: A) -> A = x\n\n" +
-    "fn half(x: N is Numeric) -> N with Overflow =\n    let y = ident(x)\n    y * 0.5\n\n" +
-    "fn main() -> () with Console + Overflow =\n    Console.printLine(half(3.0).show())\n"
+    "fn half(x: N is Numeric) -> N with Arithmetic =\n    let y = ident(x)\n    y * 0.5\n\n" +
+    "fn main() -> () with Console + Arithmetic =\n    Console.printLine(half(3.0).show())\n"
 
   /** Functions over an anonymous `Folding` bound, at `List of String`, `List of u8` and `List of i64`. */
   val anonymous =
     "use std.io.Console\n\nfn count(xs: is Folding of A) -> u64 with Overflow = xs.fold(0, (n, x) -> n + 1)\n\n" +
-      "fn sum(zero: N is Numeric, xs: is Folding of N) -> N with Overflow = xs.fold(zero, (a, x) -> a + x)\n\n" +
-      "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Overflow =\n" +
+      "fn sum(zero: N is Numeric, xs: is Folding of N) -> N with Arithmetic = xs.fold(zero, (a, x) -> a + x)\n\n" +
+      "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Arithmetic =\n" +
       "    Console.printLine(count([\"a\".concat(\"b\"), \"c\".concat(\"d\")]).show())\n" +
       "    Console.printLine(count([byte(1), byte(2), byte(3)]).show())\n" +
       "    Console.printLine(sum(byte(0), [byte(200), byte(50)]).show())\n" +

@@ -209,7 +209,7 @@ object Cardinality:
 
   private def abortiveOutcome(symbols: SymbolTable, effect: EffectBound): Option[Count] =
     val operations = operationsOf(symbols, effect)
-    if operations.isEmpty then Some(Count.One)
+    if operations.isEmpty then Some(if symbols.silent(effect.sym) then Count.Zero else Count.One)
     else
       val sigma = symbols.argumentsOf(effect.sym, effect.args)
       sum(operations.map(op => product(operands(substitute(op.info, sigma)).map(ofType(symbols, _)))))

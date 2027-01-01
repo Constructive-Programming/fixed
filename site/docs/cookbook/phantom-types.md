@@ -77,21 +77,23 @@ cap Quantity of (Unit):                    // Unit inferred phantom (unused in f
     Self.fn new(value: f64) -> Self
     fn value -> f64
 
-fn add(a: is Quantity of U, b: is Quantity of U) -> is Quantity of U =
+fn add(a: is Quantity of U, b: is Quantity of U) -> is Quantity of U with Rounding =
     Quantity.new(a.value + b.value)
 
 fn divideUnits(
     distance: is Quantity of Meters,
     time: is Quantity of Seconds,
-) -> is Quantity of MetersPerSecond =
+) -> is Quantity of MetersPerSecond with Rounding =
     Quantity.new(distance.value / time.value)
 ```
 
 `add(distance, time)`, with `distance` in meters and `time` in
 seconds, is a type error (`T002`). `divideUnits` produces a
 *different* phantom instantiation, so a speed cannot flow back into a
-distance. Arithmetic on `f64` performs no effect, so none of these
-functions declares one.
+distance. Arithmetic on `f64` gives the nearest value of the type, not
+always the exact one, so the functions that compute declare `Rounding`
+([`effects.md`](../effects.md) Rule E3.6.k). `Quantity.new` and
+`value` only carry a number, and declare nothing.
 
 The phantom parameter has no run-time representation.
 

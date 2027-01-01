@@ -92,11 +92,11 @@ class TextSuite extends munit.FunSuite with EmitHarness:
         finite.map(shown(_).replace("+", "")).take(1500) ++ halves.take(300) ++ halves.map(t => s"-${t}1").take(300) ++
         singles.take(300) ++ List.tabulate(700)(i => s"${random.nextInt(100000)}.${i}e${random.nextInt(80) - 40}")
     val source = header +
-      "fn text(s: String) -> String =\n    f64.parse(s).fold((x) -> x.show(), (e) -> e.show()).concat(\" \")" +
+      "fn text(s: String) -> String with Rounding =\n    f64.parse(s).fold((x) -> x.show(), (e) -> e.show()).concat(\" \")" +
       ".concat(f32.parse(s).fold((x) -> x.show(), (e) -> e.show()))\n\n" +
-      "rec fn each(n: u64) -> () with Console + Decode =\n    if n == 0: ()\n    else:\n" +
+      "rec fn each(n: u64) -> () with Console + Decode + Rounding =\n    if n == 0: ()\n    else:\n" +
       "        Console.printLine(text(Console.readLine()))\n        each(n - 1)\n\n" +
-      s"fn main() -> () with Console + Decode = each(${texts.size})\n"
+      s"fn main() -> () with Console + Decode + Rounding = each(${texts.size})\n"
     val out = String(run("float_text", source, bytes(texts.mkString("", "\n", "\n")))._1, "UTF-8").linesIterator.toList
     val expected = texts.map { t =>
       val single = t.toFloat
@@ -113,11 +113,11 @@ class TextSuite extends munit.FunSuite with EmitHarness:
       any.take(300) ++ near.take(900)
     val cases = made.map(_ -> random.nextInt(9)) ++ List(5e-324 -> 1080, 0.1 -> 60)
     val source = header +
-      "rec fn each(n: u64) -> () with Console + Decode =\n    if n == 0: ()\n    else:\n" +
+      "rec fn each(n: u64) -> () with Console + Decode + Rounding =\n    if n == 0: ()\n    else:\n" +
       "        let x = f64.parse(Console.readLine()).fold((x) -> x, (_) -> 0.0)\n" +
       "        let p = u64.parse(Console.readLine()).fold((p) -> p, (_) -> 0)\n" +
       "        Console.printLine(s\"${x.fixed(p)} ${x.scientific(p)}\")\n        each(n - 1)\n\n" +
-      s"fn main() -> () with Console + Decode = each(${cases.size})\n"
+      s"fn main() -> () with Console + Decode + Rounding = each(${cases.size})\n"
     val input = cases.map((x, p) => s"${shown(x).replace("+", "")}\n$p\n").mkString
     val out = String(run("float_layout", source, bytes(input))._1, "UTF-8").linesIterator.toList
     val expected = cases.map { (x, p) =>

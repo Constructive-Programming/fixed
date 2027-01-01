@@ -930,7 +930,7 @@ object Namer:
             (ci2, Some(EffectBound(id, List(Type.TypeRef(id, Nil)))))
       case (ci, other) => (ci.error(DiagCode.T005, other.span, "not an effect"), None)
     }
-    (c1, EffectRow(resolved.flatten.flatMap(aliased(c1, _))))
+    (c1, EffectRow(resolved.flatten.flatMap(aliased(c1.table, _))))
 
   /** Rules E4.1 and E8.4.a. Only a row argument has set semantics. Keep ordinary tuple arguments positional.
     * A singleton after deduplication has the same representation as a bare effect.
@@ -950,7 +950,7 @@ object Namer:
     */
   private def effectAlias(c: Ctx, t: Type): Type = t match
     case Type.TypeRef(id, Nil) if c.table(id).kind == SymKind.TypeAlias =>
-      aliased(c, EffectBound(id, Nil)) match
+      aliased(c.table, EffectBound(id, Nil)) match
         case List(EffectBound(`id`, _)) => t
         case es                         => rowArgument(c, es)
     case _ => t
@@ -958,14 +958,14 @@ object Namer:
   /** Rules E4.5.a and E4.5.d: an effect alias (`type Arithmetic = Overflow + DivideByZero`) is its
     * effects, through aliases it names; one that names none is kept as written.
     */
-  private def aliased(c: Ctx, e: EffectBound): List[EffectBound] =
+  private[typer] def aliased(table: SymbolTable, e: EffectBound): List[EffectBound] =
     def parts(t: Type): List[EffectBound] = t match
-      case Type.IsBound(bs)                                             => bs.flatMap(parts)
-      case Type.TypeRef(id, args) if c.table(id).kind == SymKind.Effect => List(EffectBound(id, args))
-      case Type.TypeRef(id, _) if c.table(id).kind == SymKind.TypeAlias => parts(c.table(id).info)
-      case _                                                            => Nil
-    if c.table(e.sym).kind != SymKind.TypeAlias then List(e)
-    else Some(parts(c.table(e.sym).info)).filter(_.nonEmpty).getOrElse(List(e))
+      case Type.IsBound(bs)                                           => bs.flatMap(parts)
+      case Type.TypeRef(id, args) if table(id).kind == SymKind.Effect => List(EffectBound(id, args))
+      case Type.TypeRef(id, _) if table(id).kind == SymKind.TypeAlias => parts(table(id).info)
+      case _                                                          => Nil
+    if table(e.sym).kind != SymKind.TypeAlias then List(e)
+    else Some(parts(table(e.sym).info)).filter(_.nonEmpty).getOrElse(List(e))
 
   /** Bind type variable `name` with `bounds`. Re-stating a variable of the current signature
     * (`-> N is positive()`) adds the bounds to it; re-binding an outer or global name is an error.

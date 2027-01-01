@@ -682,7 +682,7 @@ private[backend] trait Satisfied extends Generated:
         reads
       )
       val fn = b.fn
-      if effectRow(m.info).effects.isEmpty then pureCode += name
+      if symbols.silent(effectRow(m.info)) then pureCode += name
       lawful(at, unit.identity(member)).foreach(monoids(_) = name)
       instance(name) {
         val self = data.fold(head)(Type.TypeRef(_, own))

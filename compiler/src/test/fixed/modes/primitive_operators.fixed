@@ -29,7 +29,7 @@ f64 satisfies PartialOrd:
     assume prop congruent
     assume prop congruentRight
 
-fn main() -> () with Console =
+fn main() -> () with Console + Rounding =
     let nan = 0.0 / 0.0
     Console.printLine(same(nan, nan).show())
     Console.printLine((1.0 == 2.0).show())

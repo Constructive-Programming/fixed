@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.ast.{IntLiteral, Tree, Trees}
-import fixed.core.{EffectBound, EffectRow, SymKind, SymbolId, Type, render}
+import fixed.core.{Denotation, EffectBound, EffectRow, SymKind, SymbolId, Type, render}
 import fixed.diagnostics.*
 import fixed.prover.*
 import fixed.source.Span
@@ -36,7 +36,8 @@ object Ranges:
       case Trees.BinOp(Trees.BinOperator.Div | Trees.BinOperator.Mod, _, _, _) => true
       case _                                                                   => false
     OpenTypes.of(s, t.span, ty) match
-      case Type.PrimType(n) =>
+      case f if Unifier.isFloat(f) => rounded(s, t)
+      case Type.PrimType(n)        =>
         bounded(n).fold(s) { vt =>
           if constant(s, t) then folded(s, t)
           else
@@ -49,7 +50,8 @@ object Ranges:
       case Type.NeverType                      => s
       case _: Type.TypeVar if constant(s, t)   => folded(s, t)
       case _ if OpenTypes.waits(s, t.span, ty) => s
-      case r                                   => kept(s, t, r, Resolution.Arith(true, div))
+      case r                                   =>
+        builderCall(kept(rounded(s, t), t, r, Resolution.Arith(true, div)), t, Some(r))
 
   /** The `checks` of operation `t` on `ty` that no rule removed: performed in code that runs; in a prop body, which
     * never runs, `E103` (`spec/properties.md` Rule P4.2).
@@ -63,7 +65,10 @@ object Ranges:
     * it performs nothing: that it fits is a condition of the prop (`spec/properties.md` Rule P4.2).
     */
   def literal(s: TyperState, lit: Tree, t: Type)(using ctx: Context): TyperState =
-    if !ctx.erased && requirement(s, OpenTypes.of(s, lit.span, t)) then perform(s, lit, true, false) else s
+    val at = OpenTypes.of(s, lit.span, t)
+    if !ctx.erased && requirement(s, at) then
+      builderCall(perform(rounded(s, lit), lit, true, false), lit, Some(at))
+    else s
 
   /** Whether an operation or a literal at `t` performs the requirement's row: at a type parameter or a capability, and at
     * a program's data type that satisfies `Numeric`, whose members the operation runs.
@@ -137,7 +142,8 @@ object Ranges:
       case ("ToInteger", Type.PrimType(n)) if bounded(n).exists(from => VarType.target(name).exists(_.holds(from))) =>
         List("Overflow")
       case _ => Nil
-    dropped(s, t.span, free)
+    val open = OpenTypes.waits(s, t.receiver.span, recv)
+    exact(dropped(s, t.span, if open then "Rounding" :: free else free), t, recv, s.symbols(member))
 
   /** `let name = init`: a constant binding is an operand of constant arithmetic (Rule 6.3.3, v0);
     * a binding of a list whose elements are known has them; an integer binding equals its initialiser's term
@@ -417,10 +423,12 @@ object Ranges:
   private[typer] def passed(params: List[SymbolId], args: List[Tree])(using ctx: Context): List[Argument] =
     params.zip(args).map((p, a) => (p, a, ctx.local))
 
-  /** The `fn` that call `t` names or the body of a member that it runs ([[MemberBodies]]), and each of its parameters
-    * with its argument. In a prop body, no member with a refined parameter, which its body takes as true.
+  /** The `fn` that call `t` names or the body of a member that it runs ([[MemberBodies]]), an operator or a literal of
+    * type `typed` too, and each of its parameters with its argument. In a prop body, no member with a refined parameter.
     */
-  private[typer] def run(s: TyperState, t: Tree)(using ctx: Context): Option[(SymbolId, List[Argument])] =
+  private[typer] def run(s: TyperState, t: Tree, typed: Option[Type] = None)(using
+      ctx: Context
+  ): Option[(SymbolId, List[Argument])] =
     def member(on: Option[Type], args: List[Tree]) =
       s.types.resolution(t).collect { case Resolution.CapMember(_, m) => m }
         .filterNot(m => ctx.erased && valueParams(s, s.members.identity(m)).exists(s.symbols.refinementsOf(_).nonEmpty))
@@ -429,7 +437,7 @@ object Ranges:
       case a: Trees.Apply      => callee(s, a).map(_ -> a.args)
       case m: Trees.MethodCall => member(s.typeOf(m.receiver), m.receiver :: m.args.toList.flatten)
       case c: Trees.StaticCall => member(s.staticSelf(c), c.args.toList.flatten)
-      case _                   => None
+      case _                   => typed.flatMap(s.bodies.ran(s, t, _))
     found.map((id, args) => (id, valueParams(s, id), args)).collect {
       case (id, params, args) if params.sizeCompare(args) == 0 =>
         id -> passed(params, args)
@@ -447,8 +455,8 @@ object Ranges:
     * summary, its parameters equal to the arguments, read in the caller's scope. A call in a prop body too: the callee's
     * table may remove its effects there, which must be shown absent (`spec/properties.md` Rule P4.2).
     */
-  def builderCall(s: TyperState, t: Tree)(using ctx: Context): TyperState =
-    run(s, t).fold(s) { (id, args) =>
+  def builderCall(s: TyperState, t: Tree, on: Option[Type] = None)(using ctx: Context): TyperState =
+    run(s, t, on).fold(s) { (id, args) =>
       val fits = !s.known.reaches(id, ctx.caller)
       lazy val now = s.types.boundOf(id).flatMap(summaryOf(s, id, _))
       val taken = Option.when(fits)(s.known.summaries.get(id).orElse(now)).flatten
@@ -748,6 +756,32 @@ object Ranges:
     val fx = List(overflow -> "Overflow", zero -> "DivideByZero").collect { case (true, n) => n }.flatMap(effect(s, _))
     val recorded = s.copy(types = s.types.resolved(t, Resolution.Arith(overflow, zero)))
     Effects.perform(recorded, EffectRow(fx), t.span)
+
+  /** `s` after the `Rounding` of operation or literal `t`, on a type that may not have its exact value: not of `%` or a
+    * negation, which every such type has (`spec/effects.md` Rule E3.6.k), nor in a prop body.
+    */
+  private def rounded(s: TyperState, t: Tree)(using ctx: Context): TyperState = t match
+    case Trees.BinOp(Trees.BinOperator.Mod, _, _, _) | _: Trees.UnaryOp => s
+    case _ if ctx.erased                                                => s
+    case _ => Effects.perform(s, EffectRow(effect(s, "Rounding").toList), t.span)
+
+  /** [[exact]] of a typed call `t` of the member that `origin` names, if it names one. */
+  def exactly(typed: (TyperState, Type), t: Tree, on: Type, origin: Resolution): (TyperState, Type) = origin match
+    case Resolution.CapMember(_, m) => (exact(typed._1, t, on, typed._1.symbols(m)), typed._2)
+    case _                          => typed
+
+  /** `s` without the `Rounding` of `t`, a call of a prelude member on the primitive type `on` whose result every such
+    * value has: all of an integer type's, and a conversion to a float type whose significand holds each value.
+    */
+  private def exact(s: TyperState, t: Tree, on: Type, member: Denotation): TyperState = s.unifier.resolve(on) match
+    case Type.PrimType(n) =>
+      val bits = if member.name == "toF32" then 24 else 53
+      val held = s.symbols.preludeName(member.owner) match
+        case "ToFloat" => n == "f32" || s"to${n.capitalize}" == member.name ||
+          bounded(n).exists(v => v.hi <= (BigInt(1) << bits))
+        case _ => bounded(n).isDefined
+      if held then dropped(s, t.span, List("Rounding")) else s
+    case _ => s
 
   private def isArith(op: Trees.BinOperator): Boolean =
     import Trees.BinOperator.*

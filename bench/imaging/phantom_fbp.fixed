@@ -24,7 +24,7 @@ fn upto(n: u64) -> List of u64 =
 data Ellipse:
     Ellipse(v: f64, a: f64, b: f64, x: f64, y: f64, c: f64, s: f64)
 
-fn ellipse(v: f64, a: f64, b: f64, x: f64, y: f64, degrees: f64) -> Ellipse =
+fn ellipse(v: f64, a: f64, b: f64, x: f64, y: f64, degrees: f64) -> Ellipse with Rounding =
     let t = degrees * f64.pi / 180.0
     Ellipse.Ellipse(v, a, b, x, y, t.cos(), t.sin())
 
@@ -43,7 +43,7 @@ let sheppLogan: is Sequencing + Folding of Ellipse =
     ]
 
 // The value ellipse `e` adds at (px, py).
-fn valueAt(e: Ellipse, px: f64, py: f64) -> f64 =
+fn valueAt(e: Ellipse, px: f64, py: f64) -> f64 with Rounding =
     let dx = px - e.x
     let dy = py - e.y
     let u = (dx * e.c + dy * e.s) / e.a
@@ -51,9 +51,9 @@ fn valueAt(e: Ellipse, px: f64, py: f64) -> f64 =
     if (u * u + w * w).ieeeLe(1.0): e.v else: 0.0
 
 // The centre of cell `i` of `n` across [-1, 1].
-fn centre(i: u64, n: u64) -> f64 = (i.toF64() + 0.5) * 2.0 / n.toF64() - 1.0
+fn centre(i: u64, n: u64) -> f64 with Rounding = (i.toF64() + 0.5) * 2.0 / n.toF64() - 1.0
 
-fn phantom(n: u64) -> is Image + ofSides(n, n) with Overflow =
+fn phantom(n: u64) -> is Image + ofSides(n, n) with Arithmetic =
     let es = sheppLogan
     Grid.tabulate(n, n, (x, y) ->
         let (px, py) = (centre(x, n), centre(y, n))
@@ -62,15 +62,15 @@ fn phantom(n: u64) -> is Image + ofSides(n, n) with Overflow =
 
 type Values = RandomAccess of (f64, u64)
 
-fn cosines(n: u64) -> is Line + ofSize(n) = Updating.tabulate(n, (k) -> (k.toF64() * f64.pi / n.toF64()).cos())
+fn cosines(n: u64) -> is Line + ofSize(n) with Rounding = Updating.tabulate(n, (k) -> (k.toF64() * f64.pi / n.toF64()).cos())
 
-fn sines(n: u64) -> is Line + ofSize(n) = Updating.tabulate(n, (k) -> (k.toF64() * f64.pi / n.toF64()).sin())
+fn sines(n: u64) -> is Line + ofSize(n) with Rounding = Updating.tabulate(n, (k) -> (k.toF64() * f64.pi / n.toF64()).sin())
 
 fn square() -> cap of Image =
     prop sides: Self.width == Self.height
 
 // The image at column `u`, row `w` (in pixels), between its four neighbours; 0 past the edge.
-fn bilinear(img: is Image + square(), u: f64, w: f64) -> f64 with Overflow =
+fn bilinear(img: is Image + square(), u: f64, w: f64) -> f64 with Arithmetic =
     let last = (img.width - 1).toF64()
     if (0.0).ieeeLe(u) && u.ieeeLt(last) && (0.0).ieeeLe(w) && w.ieeeLt(last):
         let (x, y) = (u.truncateToU64(), w.truncateToU64())
@@ -81,7 +81,7 @@ fn bilinear(img: is Image + square(), u: f64, w: f64) -> f64 with Overflow =
 
 // Row k, column d: the integral along the line at distance `centre(d, n)` from the centre, at angle k.
 fn radon(n: u64, img: is Image + ofSides(n, n), cs: is Values + ofSize(n), sn: is Values + ofSize(n))
-    -> is Image + ofSides(n, n) with Overflow =
+    -> is Image + ofSides(n, n) with Arithmetic =
     let half = n.toF64() / 2.0
     let step = 2.0 / n.toF64()
     Grid.tabulate(n, n, (d, k) ->
@@ -96,7 +96,7 @@ fn radon(n: u64, img: is Image + ofSides(n, n), cs: is Values + ofSize(n), sn: i
     )
 
 // The Ram-Lak filter in space, for detectors `step` apart, at distance k: 1/4 at 0, 0 at the even ones.
-fn ramLak(n: u64) -> Line =
+fn ramLak(n: u64) -> Line with Rounding =
     let step = 2.0 / n.toF64()
     Updating.tabulate(n, (k) ->
         if k == 0: 0.25 / step
@@ -104,14 +104,14 @@ fn ramLak(n: u64) -> Line =
         else: -1.0 / (k.toF64() * k.toF64() * f64.pi * f64.pi * step)
     )
 
-fn filtered(n: u64, sino: is Image + ofSides(n, n)) -> is Image + ofSides(n, n) with Overflow =
+fn filtered(n: u64, sino: is Image + ofSides(n, n)) -> is Image + ofSides(n, n) with Arithmetic =
     let h = ramLak(n)
     Grid.tabulate(n, n, (d, k) ->
         upto(n).fold(0.0, (acc, j) -> acc + sino.at(j, k) * h.at(if j < d: d - j else: j - d))
     )
 
 fn backProjected(n: u64, q: is Image + ofSides(n, n), cs: is Values + ofSize(n), sn: is Values + ofSize(n))
-    -> is Image + ofSides(n, n) with Overflow =
+    -> is Image + ofSides(n, n) with Arithmetic =
     let half = n.toF64() / 2.0
     let last = (n - 1).toF64()
     let scale = f64.pi / n.toF64()
@@ -129,7 +129,7 @@ fn backProjected(n: u64, q: is Image + ofSides(n, n), cs: is Values + ofSize(n),
     )
 
 // The root of the mean square difference of two images of `n` by `n`.
-fn rmse(n: u64, a: is Image + ofSides(n, n), b: is Image + ofSides(n, n)) -> f64 with Overflow =
+fn rmse(n: u64, a: is Image + ofSides(n, n), b: is Image + ofSides(n, n)) -> f64 with Arithmetic =
     let sum = upto(n).fold(0.0, (rows, y) ->
         upto(n).fold(rows, (acc, x) ->
             let d = a.at(x, y) - b.at(x, y)
@@ -139,19 +139,19 @@ fn rmse(n: u64, a: is Image + ofSides(n, n), b: is Image + ofSides(n, n)) -> f64
     (sum / (n * n).toF64()).sqrt()
 
 // The grey of a value: 0 .. 1 over the 256 levels, and the nearest end outside.
-fn grey(v: f64) -> u8 with Overflow =
+fn grey(v: f64) -> u8 with Arithmetic =
     if v.ieeeLt(0.0): 0
     else if (1.0).ieeeLe(v): 255
     else: (v * 255.0).truncateToU8()
 
-fn writePgm(img: Image) -> () with Console + Overflow =
+fn writePgm(img: Image) -> () with Console + Arithmetic =
     let cells = img.pixels
     Console.printLine("P5")
     Console.printLine(img.width.show().concat(" ").concat(img.height.show()))
     Console.printLine("255")
     upto(cells.size()).fold((), (_, i) -> Console.writeByte(grey(cells.at(i))))
 
-fn main() -> () with Console + Decode + Overflow =
+fn main() -> () with Console + Decode + Arithmetic =
     let n = readSize()
     let img = phantom(n)
     let (cs, sn) = (cosines(n), sines(n))

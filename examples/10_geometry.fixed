@@ -42,7 +42,7 @@ data BoundingBox of N (min: Point of N, max: Point of N)
 fn point(x: N, y: N) -> Point of N =
     Point { x: x, y: y }
 
-fn distance(p1: Point of f64, p2: Point of f64) -> f64 =
+fn distance(p1: Point of f64, p2: Point of f64) -> f64 with Rounding =
     let dx = p1.x - p2.x
     let dy = p1.y - p2.y
     (dx * dx + dy * dy).sqrt()
@@ -63,7 +63,7 @@ fn max3(a: N is Numeric + StrictPartialOrd, b: N, c: N) -> N =
 // Operation 1: Area
 // =========================================================================
 
-fn area(shape: Shape of f64) -> f64 =
+fn area(shape: Shape of f64) -> f64 with Rounding =
     match shape:
         Shape.Circle(_, r) =>
             f64.pi * r * r
@@ -80,7 +80,7 @@ fn area(shape: Shape of f64) -> f64 =
 // Operation 2: Perimeter
 // =========================================================================
 
-fn perimeter(shape: Shape of f64) -> f64 =
+fn perimeter(shape: Shape of f64) -> f64 with Rounding =
     match shape:
         Shape.Circle(_, r) =>
             2.0 * f64.pi * r
@@ -93,7 +93,7 @@ fn perimeter(shape: Shape of f64) -> f64 =
 // Operation 3: Bounding box
 // =========================================================================
 
-fn boundingBox(shape: Shape of (N is Numeric + StrictPartialOrd)) -> BoundingBox of N with Overflow =
+fn boundingBox(shape: Shape of (N is Numeric + StrictPartialOrd)) -> BoundingBox of N with Arithmetic =
     match shape:
         Shape.Circle(center, r) =>
             BoundingBox.BoundingBox(
@@ -124,7 +124,7 @@ fn showBbox(bb: BoundingBox of (N is Numeric + Show)) -> String =
 // Main
 // =========================================================================
 
-fn main() -> () with Console + Overflow =
+fn main() -> () with Console + Arithmetic =
     let circle    = Shape.Circle(point(0.0, 0.0), 5.0)
     let rectangle = Shape.Rectangle(point(1.0, 1.0), 4.0, 3.0)
     let triangle  = Shape.Triangle(
@@ -133,7 +133,7 @@ fn main() -> () with Console + Overflow =
         point(2.0, 3.0),
     )
 
-    fn printShape(name: String, shape: Shape of f64) -> () with Console + Overflow =
+    fn printShape(name: String, shape: Shape of f64) -> () with Console + Arithmetic =
         Console.printLine(name.concat(":"))
         Console.printLine("  Area:      ".concat(area(shape).show()))
         Console.printLine("  Perimeter: ".concat(perimeter(shape).show()))

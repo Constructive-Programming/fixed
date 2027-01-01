@@ -34,6 +34,7 @@ parts of P1–P5, and [P12](P12-effect-rows.md) replaces P6 D14.
 | [P11 · Metaprogramming](P11-metaprogramming.md) | Staged design, including what the compiler already derives | [Standard library](../../spec/stdlib.md) |
 | [P14 · Codata](P14-codata.md) | Built: types given by observation, and streams that fuse | [Type system](../../spec/type_system.md) §7.7 |
 | [P12 · Effect rows](P12-effect-rows.md) | Implemented change making rows part of the type | [Effects](../../spec/effects.md) and [type system](../../spec/type_system.md) |
+| [P14 · Rounding](P14-rounding.md) | Implemented effect that marks results that are not exact, and groups of effects | [Effects](../../spec/effects.md), Rules E3.6.k and E4.5.f |
 
 ## Earlier language questions
 
