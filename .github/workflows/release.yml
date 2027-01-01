@@ -1,0 +1,198 @@
+name: Release
+
+# Builds ahead-of-time GraalVM native-image compiler binaries and publishes
+# packaged tarballs + SHA-256 checksums to GitHub Releases.
+#
+# Matches the archive layout expected by `site/docs/install.sh`:
+#   fixed-<tag>-<target>.tar.gz
+#   fixed-<tag>-<target>.tar.gz.sha256
+#   SHA256SUMS.txt
+#
+# Triggered automatically when a version tag (`v*`) is pushed, or manually via
+# workflow_dispatch.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to create or update (e.g. v0.1.0-preview)"
+        required: true
+        type: string
+      prerelease:
+        description: "Mark as a pre-release"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x86_64
+            os: ubuntu-24.04
+            run_native_suite: "true"
+          - target: linux-aarch64
+            os: ubuntu-24.04-arm
+            run_native_suite: "false"
+          - target: darwin-aarch64
+            os: macos-15
+            run_native_suite: "false"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Resolve release tag
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="$REF_NAME"
+          fi
+          case "$TAG" in
+            ""|*[!A-Za-z0-9._-]*|*..*)
+              echo "Invalid release tag: $TAG" >&2
+              exit 1
+              ;;
+          esac
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - uses: graalvm/setup-graalvm@v1
+        with:
+          distribution: graalvm-community
+          java-version: "25"
+          set-java-home: "false"
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: sbt/setup-sbt@v1
+      - uses: coursier/cache-action@v9
+
+      - name: Install wasi-sdk 35.0 (for NativeImageSuite)
+        if: matrix.run_native_suite == 'true'
+        run: |
+          curl --proto '=https' --tlsv1.2 -fsSL \
+            https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-35/wasi-sdk-35.0-x86_64-linux.tar.gz \
+            | tar -xz -C "$RUNNER_TEMP"
+          echo "WASI_SDK_PATH=$RUNNER_TEMP/wasi-sdk-35.0-x86_64-linux" >> "$GITHUB_ENV"
+
+      - name: Build native image (and run NativeImageSuite)
+        if: matrix.run_native_suite == 'true'
+        env:
+          FIXED_NATIVE: ${{ github.workspace }}/target/native/fixed
+        run: sbt nativeImage "compiler/testOnly fixed.NativeImageSuite"
+
+      - name: Build native image and smoke test
+        if: matrix.run_native_suite != 'true'
+        run: |
+          sbt nativeImage
+          ./target/native/fixed --help >/dev/null
+          ./target/native/fixed examples/01_basics.fixed
+
+      - name: Package tarball and SHA-256
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          DIST_NAME="fixed-${TAG}-${TARGET}"
+          STAGE="${RUNNER_TEMP}/${DIST_NAME}"
+          OUT_DIR="${RUNNER_TEMP}/release"
+          mkdir -p "${STAGE}" "${OUT_DIR}"
+          cp target/native/fixed "${STAGE}/fixed"
+          chmod 0755 "${STAGE}/fixed"
+          cp -R target/native/licenses "${STAGE}/licenses"
+          tar -C "${RUNNER_TEMP}" -czf "${OUT_DIR}/${DIST_NAME}.tar.gz" "${DIST_NAME}"
+          (
+            cd "${OUT_DIR}"
+            if command -v sha256sum >/dev/null 2>&1; then
+              sha256sum "${DIST_NAME}.tar.gz" > "${DIST_NAME}.tar.gz.sha256"
+            else
+              shasum -a 256 "${DIST_NAME}.tar.gz" > "${DIST_NAME}.tar.gz.sha256"
+            fi
+          )
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.target }}
+          path: ${{ runner.temp }}/release/*
+          retention-days: 7
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: [build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/release
+
+      - name: Generate combined SHA256SUMS.txt and publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
+            PRERELEASE="$INPUT_PRERELEASE"
+          else
+            TAG="$REF_NAME"
+            case "$TAG" in
+              *-*) PRERELEASE="true" ;;
+              *)   PRERELEASE="false" ;;
+            esac
+          fi
+          case "$TAG" in
+            ""|*[!A-Za-z0-9._-]*|*..*)
+              echo "Invalid release tag: $TAG" >&2
+              exit 1
+              ;;
+          esac
+
+          cd "${RUNNER_TEMP}/release"
+          cat ./*.sha256 | sort -k2 > SHA256SUMS.txt
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" ./*.tar.gz ./*.sha256 SHA256SUMS.txt --clobber
+          else
+            PRE_FLAG=""
+            if [ "$PRERELEASE" = "true" ]; then
+              PRE_FLAG="--prerelease"
+            fi
+            # shellcheck disable=SC2086
+            gh release create "$TAG" ./*.tar.gz ./*.sha256 SHA256SUMS.txt \
+              --title "Fixed ${TAG}" \
+              --generate-notes \
+              $PRE_FLAG
+          fi

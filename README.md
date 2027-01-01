@@ -6,9 +6,15 @@ A purely functional programming language that operates at the capability (typecl
 
 ## Quick start
 
-Prerequisites: a JDK (CI uses Temurin 25), sbt 1.12 or later, and `clang` on `PATH` for native builds. [Getting started](https://fixed.constructive.dev/getting-started.html) covers installation and the first program.
+Install a prebuilt compiler binary (no JVM required):
 
-From a checkout of this repository, check and run an existing example:
+```sh
+curl -fsSL https://fixed.constructive.dev/install.sh | sh
+```
+
+Or try Fixed directly in your browser in the [Playground](https://fixed.constructive.dev/playground.html). [Getting started](https://fixed.constructive.dev/getting-started.html) walks through installing `fixed` and running your first Hello World program (`clang` on `PATH` is needed for native `ship` builds; type-checking and proving work standalone).
+
+To build the compiler from source (JDK 25 + sbt 1.12+), see [Contributing](https://fixed.constructive.dev/contributing.html):
 
 ```sh
 sbt launcher
@@ -47,7 +53,7 @@ The language design is explored through 11 example programs covering:
 
 - [`docs/README.md`](docs/README.md) — index of implementation plans, decisions, baselines, reports and the [feature matrix](docs/feature-matrix.md).
 - [`docs/specification.md`](docs/specification.md) — guide to the formal specification, the source of truth for language rules.
-- Published guides at [fixed.constructive.dev](https://fixed.constructive.dev/): [Getting started](https://fixed.constructive.dev/getting-started.html), [Design Manifesto](https://fixed.constructive.dev/manifesto.html), [Cookbook](https://fixed.constructive.dev/cookbook/), [Compilation targets](https://fixed.constructive.dev/compiler/compilation-targets.html), [Editor support](https://fixed.constructive.dev/editors.html), [Benchmarks](https://fixed.constructive.dev/benchmarks.html), [Lean proofs](https://fixed.constructive.dev/proofs.html), and [References bibliography](https://fixed.constructive.dev/references/bibliography.html).
+- Published guides at [fixed.constructive.dev](https://fixed.constructive.dev/): [Getting started](https://fixed.constructive.dev/getting-started.html), [Playground](https://fixed.constructive.dev/playground.html), [Tour](https://fixed.constructive.dev/tour.html), [Design Manifesto](https://fixed.constructive.dev/manifesto.html), [Contributing](https://fixed.constructive.dev/contributing.html), [Cookbook](https://fixed.constructive.dev/cookbook/), [Compilation targets](https://fixed.constructive.dev/compiler/compilation-targets.html), [Runtime and parallelism](https://fixed.constructive.dev/compiler/runtime.html), [Editor support](https://fixed.constructive.dev/editors.html), [Benchmarks](https://fixed.constructive.dev/benchmarks.html), [Lean proofs](https://fixed.constructive.dev/proofs.html), and [References bibliography](https://fixed.constructive.dev/references/bibliography.html).
 
 ## Running the compiler
 
