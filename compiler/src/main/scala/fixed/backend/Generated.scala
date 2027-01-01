@@ -729,7 +729,7 @@ private[backend] trait Generated:
       case _                  => t == Generated.R || implicitBounds.contains(t)
 
   /** A row variable stands for no type, so it has no hidden parameter; an effect, or several, is what stands for one. */
-  protected def isRow(p: Type): Boolean = p match
+  private[backend] def isRow(p: Type): Boolean = p match
     case Type.TypeRef(id, Nil) if isTypeParam(p) => TypeOps.rowVariable(symbols, id)
     case Type.TypeRef(id, _)                     => symbols(id).kind == fixed.core.SymKind.Effect
     case Type.TupleType(entries)                 => entries.exists(isRow)

@@ -114,7 +114,7 @@ object InterfaceLoader:
   /** The names that the declarations of `iface` use. */
   private[packages] def names(iface: InterfaceTier): Set[String] = "(?U)\\w+".r.findAllIn(renderStubs(iface)).toSet
 
-  /** The words of each public declaration, by its name, and of a type's satisfactions with the type's. */
+  /** The words of each public declaration, by its name, and of a satisfaction with those of its type and its capability. */
   private def wordsOf(iface: InterfaceTier): Map[String, Set[String]] =
     val none = PackageExports(Nil, Nil, Nil, Nil, Nil, Nil)
     val each = iface.exports.fns.map(f => f.name -> none.copy(fns = List(f))) ++
@@ -122,7 +122,7 @@ object InterfaceLoader:
       iface.exports.caps.map(c => c.name -> none.copy(caps = List(c))) ++
       iface.exports.effects.map(e => e.name -> none.copy(effects = List(e))) ++
       iface.exports.typeAliases.map(a => a.name -> none.copy(typeAliases = List(a))) ++
-      iface.exports.satisfies.map(s => s.typeName -> none.copy(satisfies = List(s)))
+      iface.exports.satisfies.flatMap(s => List(s.typeName, s.capName).map(_ -> none.copy(satisfies = List(s))))
     each.groupMapReduce(_._1)((_, one) => names(iface.copy(exports = one)))(_ ++ _)
       .withDefaultValue(Set.empty)
 

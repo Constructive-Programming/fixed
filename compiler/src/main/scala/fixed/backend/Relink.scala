@@ -1,6 +1,7 @@
 package fixed.backend
 
 import fixed.backend.Atom.Var
+import fixed.core.Type
 
 /** The code of several packages as that of one program, from the Core that they ship (`spec/compilation_model.md` Rules
   * CM7.3, CM8.7): a release link may then see every caller of a function, which [[Loans]] needs. It is done only for
@@ -112,12 +113,18 @@ final private[backend] class Renaming(
     Atom.StaticTable(t.key + tables, t.entries.map((s, x) => (entry(s), entry(x))))
 
   private def atom(a: Atom): Atom = a match
-    case x: Var               => variable(x)
-    case Atom.IntC(v, t)      => Atom.IntC(v, tpe(t))
-    case Atom.FloatC(v, t)    => Atom.FloatC(v, tpe(t))
-    case t: Atom.StaticTable  => table(t)
-    case Atom.DynTable(l, cs) => Atom.DynTable(table(l), cs.map(atom))
-    case other                => other
+    case x: Var                => variable(x)
+    case Atom.IntC(v, t)       => Atom.IntC(v, tpe(t))
+    case Atom.FloatC(v, t)     => Atom.FloatC(v, tpe(t))
+    case t: Atom.StaticTable   => table(t)
+    case Atom.DynTable(l, cs)  => Atom.DynTable(table(l), cs.map(atom))
+    case w: Atom.StaticWitness => Atom.StaticWitness(w.name)(w.of, w.source.map(source))
+    case other                 => other
+
+  /** The type of a witness, whose type parameters are another package's only where the tables are. */
+  private def source(t: Type): Type = t match
+    case Type.PrimType(k) => Type.PrimType(Shape.marked(k, tables))
+    case _                => t
 
   private def expr(e: Expr): Expr =
     e match

@@ -2,6 +2,7 @@ package fixed.packages
 
 import java.nio.file.{Files, Path}
 
+import fixed.backend.OpenTypes
 import fixed.driver.PackageCompiler
 
 /** Codata that fuses across packages compiled apart (`spec/type_system.md` Rule 7.7.d, `spec/compilation_model.md` Rules
@@ -56,6 +57,40 @@ pub rec fn altered(xs: List of A, f: A -> A) -> List of A =
         List.Cons(x, r) => List.Cons(f(x), altered(r, f))
 """
 
+  /** Data of two type parameters, of which the pile in it has one. */
+  private val holders = """
+pub data Box of A:
+    Box(item: A, n: u64)
+
+pub data Pile of A:
+    Top
+    On(item: A, under: Pile of A)
+
+pub fn depth(xs: Pile of A) -> u64 = xs.fold(() -> 0, (_x, n) -> n.wrappingAdd(1))
+
+pub data Holder of (A, B):
+    None
+    Holder(box: Box of A, seen: Pile of A, other: B, rest: Holder of (A, B))
+
+pub fn single(x: A) -> List of A = List.Cons(x, List.Nil)
+
+pub fn held(x: A) -> List of List of A = single(single(x))
+
+pub fn hold(x: A, y: B) -> Holder of (A, B) = Holder.Holder(Box.Box(x, 1), Pile.On(x, Pile.Top), y, Holder.None)
+
+pub rec fn bumped(h: Holder of (A, B), f: A -> A) -> Holder of (A, B) =
+    match h:
+        Holder.None => Holder.None
+        Holder.Holder(b, xs, y, r) => match b:
+            Box.Box(x, n) => Holder.Holder(Box.Box(f(x), n.wrappingAdd(1)), xs, y, bumped(r, f))
+
+pub fn rebuilt(x: A, y: B, f: A -> A, g: A -> u64) -> u64 =
+    match bumped(bumped(hold(x, y), f), f):
+        Holder.None => 0
+        Holder.Holder(b, xs, _r, _rest) => match b:
+            Box.Box(v, n) => g(v).wrappingAdd(n).wrappingAdd(depth(xs))
+"""
+
   private val uses = "use lib.{Flow, altered, count, each, find, first, gather, listed}\n"
   private val plus = "(acc, x) -> acc.wrappingAdd(x)"
   private def prints(e: String): String = s"\nfn main() -> () with Console + Diverge = Console.printLine($e)\n"
@@ -71,13 +106,15 @@ pub rec fn altered(xs: List of A, f: A -> A) -> List of A =
     compile(at, "app", s"${uses}use std.io.Console\n$app", List("lib"))()
 
   /** `app` prints `out`, and its release link allocates and counts as the sources of both do in one package. */
-  private def fuses(what: String, out: String, app: String): Unit =
+  private def fuses(what: String, out: String, app: String, lib: String = lib): Unit =
     dir.test(s"Rules CM8.7, 7.7.d: $what: as one unit"): at =>
-      both(at, app)
+      both(at, app, lib)
+      assertEquals(OpenTypes(List("app", "lib").flatMap(body(at, _).fuse).map(_.early)), Nil)
       assertEquals(whyNot(at, List("app", "lib")), None)
       val (got, counts) = ran(at, List("app", "lib"))
       val (dev, before) = ran(at, List("app", "lib"), "--dev")
-      compile(at, "one", s"use std.io.Console\n${lib.replace("pub ", "")}$app")()
+      val alike = app.linesIterator.filterNot(_.startsWith("use lib")).mkString("\n")
+      compile(at, "one", s"use std.io.Console\n${lib.replace("pub ", "")}$alike\n")()
       val (one, alone) = ran(at, List("one"))
       assertEquals(List(got, dev, one), List.fill(3)(out))
       val which = List("allocs", "dups", "frame_allocs", "reuse_excl")
@@ -228,6 +265,140 @@ fn main() -> () with Console + Diverge =
     Console.printLine(a.show().concat(" ").concat(b.show()))
 """
   )
+
+  /** Calls of a library function whose data neither package names at these types. */
+  private val hidden = List(
+    "rebuilt(40, \"a\".concat(\"b\"), (x) -> x.wrappingAdd(1), (x) -> x)",
+    "rebuilt(40, first(count(1), 5), (x) -> x.wrappingAdd(1), (x) -> x)",
+    "rebuilt(Row.Row(40, 40.show(), 0.5), \"c\".concat(\"d\"), (r) -> Row.Row(r.k.wrappingAdd(1), r.name, r.w), (r) -> r.k)"
+  )
+
+  List("one way" -> hidden, "the other way" -> hidden.reverse).foreach { (order, calls) =>
+    val app = s"""
+use lib.{rebuilt}
+
+data Row:
+    Row(k: u64, name: String, w: f64)
+
+fn main() -> () with Console + Diverge =
+${calls.map(c => s"    Console.printLine($c.show())\n").mkString}"""
+    fuses(s"cells of types that no package names, $order", "46\n46\n46\n", app, lib + holders)
+
+    dir.test(s"Rule CM8.7: what a link finds of types that no package names, $order"): at =>
+      both(at, app, lib + holders)
+      def found(t: String) =
+        val s = OpenTypes.shape(List("app", "lib").flatMap(body(at, _).fuse).map(_.early), s"lib::$t").get
+        (s.mentions, s.carries, s.cells.flatten, s.slots.flatten)
+      val stream = "lib::Flow of ((), u64)"
+      assertEquals(found("Pile of u64"), (false, false, List(0, 2), List("u64", "lib::Pile of u64")))
+      val whole = s"Holder of (u64, $stream)"
+      val slots = List("u64", "u64", "lib::Pile of u64", stream, s"lib::$whole")
+      assertEquals(found(whole), (true, true, List(0, 5), slots))
+      assertEquals(found("Holder of (app::Row, String)")._3, List(0, 7))
+  }
+
+  fuses(
+    "numbers with a rounding, in a stream and its sum",
+    "1650\n",
+    """
+fn d(text: String) -> Decimal64 with Rounding = match Decimal64.parse(text):
+    Parsed.Ok(x) => x
+    Parsed.Err(_) => Decimal64.fromI64(0)
+
+fn total(n: u64) -> Decimal64 with Diverge + Rounding + Overflow =
+    gather(first(each(count(1), (x) -> d("1.10") * d("1.5")), n), d("0.0"), (acc, x) -> acc + x)
+
+fn main() -> () with Console + Diverge + Rounding + Overflow = Console.printLine(total(1000).show())
+"""
+  )
+
+  fuses(
+    "lists of a text, of a decimal number and of an integer, rebuilt in their own cells",
+    "1\n50\n1325\n",
+    """
+fn d(text: String) -> Decimal64 with Rounding = match Decimal64.parse(text):
+    Parsed.Ok(x) => x
+    Parsed.Err(_) => Decimal64.fromI64(0)
+
+fn main() -> () with Console + Diverge + Rounding =
+    let xs = listed(first(each(count(1), (i) -> i.show()), 50), List.Nil)
+    let ys = altered(altered(xs, (s) -> s.concat("a")), (s) -> s.concat("b"))
+    let ds = altered(listed(first(each(count(1), (i) -> d("1.5")), 50), List.Nil), (x) -> x)
+    let ns = altered(listed(first(count(1), 50), List.Nil), (d) -> d.wrappingAdd(1))
+    Console.printLine(ys.fold(0, (acc, s) -> if s == "1ab": acc.wrappingAdd(1) else: acc).show())
+    Console.printLine(ds.fold(0, (acc, x) -> if x == d("1.5"): acc.wrappingAdd(1) else: acc).show())
+    Console.printLine(ns.fold(0, (acc, d) -> acc.wrappingAdd(d)).show())
+"""
+  )
+
+  fuses(
+    "a stream that generic functions put into lists",
+    "1501500\n2502500\n",
+    """
+use lib.{held, single}
+
+fn total(xs: List of Flow of ((), u64)) -> u64 with Diverge =
+    match xs:
+        List.Nil => 0
+        List.Cons(s, _r) => gather(s, 0, (a, x) -> a.wrappingAdd(x))
+
+fn deep(xs: List of List of Flow of ((), u64)) -> u64 with Diverge =
+    match xs:
+        List.Nil => 0
+        List.Cons(s, _r) => total(s)
+
+fn main() -> () with Console + Diverge =
+    Console.printLine(total(single(first(each(count(1), (x) -> x.wrappingMul(3)), 1000))).show())
+    Console.printLine(deep(held(first(each(count(1), (x) -> x.wrappingMul(5)), 1000))).show())
+""",
+    lib + holders
+  )
+
+  private def holds(calls: List[String]) = s"""
+use lib.{Box, Holder, bumped, depth, hold}
+
+data Row:
+    Row(k: u64, name: String, w: f64)
+
+fn box(b: Box of u64) -> u64 =
+    match b:
+        Box.Box(x, n) => x.wrappingAdd(n)
+
+fn rows(n: u64) -> u64 =
+    match bumped(bumped(hold(n, Row.Row(n, n.show(), 0.5)), (x) -> x.wrappingMul(3)), (x) -> x.wrappingAdd(1)):
+        Holder.None => 0
+        Holder.Holder(b, xs, r, _rest) => box(b).wrappingAdd(depth(xs)).wrappingAdd(r.k)
+
+fn flows(n: u64) -> u64 with Diverge =
+    match bumped(bumped(hold(n, first(count(1), n)), (x) -> x.wrappingMul(3)), (x) -> x.wrappingAdd(1)):
+        Holder.None => 0
+        Holder.Holder(b, xs, s, _rest) => gather(s, box(b).wrappingAdd(depth(xs)), (a, x) -> a.wrappingAdd(x))
+
+fn plain(n: u64) -> u64 =
+    match bumped(bumped(hold(n, n), (x) -> x.wrappingMul(3)), (x) -> x.wrappingAdd(1)):
+        Holder.None => 0
+        Holder.Holder(b, xs, r, _rest) => box(b).wrappingAdd(depth(xs)).wrappingAdd(r)
+
+fn big(n: u64) -> u64 =
+    match bumped(hold(Row.Row(n, n.show(), 1.5), n), (r) -> Row.Row(r.k.wrappingAdd(1), r.name, r.w)):
+        Holder.None => 0
+        Holder.Holder(b, _xs, r, _rest) => match b:
+            Box.Box(x, _m) => x.k.wrappingAdd(r)
+
+fn main() -> () with Console + Diverge =
+${calls.map(f => s"    Console.printLine($f(40).show())\n").mkString}"""
+
+  Map(
+    "first" -> (List("rows", "flows", "plain", "big"), "165\n945\n165\n81\n"),
+    "last" -> (List("plain", "big", "flows", "rows"), "165\n81\n945\n165\n")
+  ).foreach { case (at, (calls, out)) =>
+    fuses(
+      s"a cell in data whose other field has several words or is a stream, used so $at",
+      out,
+      holds(calls),
+      lib + holders
+    )
+  }
 
   refused(
     "a handler that captures",

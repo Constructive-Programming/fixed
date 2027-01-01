@@ -57,7 +57,8 @@ private[packages] object EarlyCodec:
           "carries" -> Value.Bool(s.carries),
           "cells" -> optional(s.cells)(Value.Num(_)),
           "slots" -> optional(s.slots)(Value.Str(_)),
-          "words" -> optional(s.words)(Value.Str(_))
+          "words" -> optional(s.words)(Value.Str(_)),
+          "fields" -> Value.Arr(s.fields.map(ks => Value.Arr(ks.map(Value.Str(_)))))
         )
       )),
       "of" -> encodeMap(names.of)(k => Value.Num(number(k)))
@@ -78,7 +79,8 @@ private[packages] object EarlyCodec:
           cells <- optional(s, "cells")(number)
           slots <- optional(s, "slots")(text)
           words <- optional(s, "words")(text)
-        yield k -> Shape(codata, mentions, carries, cells, slots, words)
+          fields <- listField(s, "fields") { case Value.Arr(ks) => traverse(ks.toList)(text); case _ => None }
+        yield k -> Shape(codata, mentions, carries, cells, slots, words, fields)
       )
       of <- mapField(fs, "of")(number(_).flatMap(shapes.lift).map(_._1))
       if shapes.distinctBy(_._1).sizeIs == shapes.size && shapes.forall(_._2.cells.flatten.forall(_ >= 0))

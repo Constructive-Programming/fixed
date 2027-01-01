@@ -17,9 +17,7 @@ final case class Early(
     marks: Map[Early.Mark, Set[String]],
     failures: Map[BigInt, String],
     arithmetic: Boolean
-):
-  /** Whether there is codata in it. */
-  def codata: Boolean = types.shapes.valuesIterator.exists(_.mentions)
+)
 
 object Early:
 
@@ -126,7 +124,7 @@ object Early:
     def outside(f: Fn) = Core.lets(f.body).collectFirst { case (_, Rhs.Call(g, _, true)) if Exports.imported(g) => g }
     val missing = run.toList.sorted.flatMap(f => byName.get(f).fold(Some(f))(outside)).headOption
     val failures = parts.flatMap(_.failures).distinct
-    if !parts.exists(_.codata) then Left("no package has codata")
+    if !parts.exists(_.types.shapes.valuesIterator.exists(_.mentions)) then Left("no package has codata")
     else if parts.count(_.fns.exists(_.name == "main")) != 1 then Left("there is not one `main`")
     else if byName.sizeIs != all.size then Left("two functions have one name")
     else if missing.isDefined then Left(s"no Core of `${missing.get}` is shipped that a link can compile")

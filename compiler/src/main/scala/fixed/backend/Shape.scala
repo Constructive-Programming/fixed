@@ -4,7 +4,8 @@ import fixed.core.{EffectRow, Type, render}
 
 /** What the passes after lowering ask of a type, for Core that a link compiles ([[Early]]) and that has names for types
   * only ([[Shape.Names]]): whether it is codata, names some or may have some at any depth; the number of slots of each
-  * variant of a cell, and the type of each; and the type of each word of a flat value.
+  * variant of a cell, and the type of each; the type of each word of a flat value; and, where its name has a type parameter,
+  * the types of each variant's fields.
   */
 final case class Shape(
     codata: Boolean,
@@ -12,10 +13,38 @@ final case class Shape(
     carries: Boolean,
     cells: List[Option[Int]],
     slots: List[Option[String]],
-    words: List[Option[String]]
+    words: List[Option[String]],
+    fields: List[List[String]] = Nil
 ):
   private[backend] def renamed(name: String => String): Shape =
-    copy(slots = slots.map(_.map(name)), words = words.map(_.map(name)))
+    copy(slots = slots.map(_.map(name)), words = words.map(_.map(name)), fields = fields.map(_.map(name)))
+
+  /** With the slots of the cells of its variants whose fields, by number, are of `cells`, or with the words of `flat`, where
+    * `words` are those of a type of that many.
+    */
+  private[backend] def laid(cells: Map[Int, List[CType]], flat: Option[CType.Flat])(
+      words: (String, Int) => List[Option[String]]
+  ): Shape =
+    val slots = cells.view.filterKeys(fields.isDefinedAt).map { (tag, ts) =>
+      tag -> fields(tag).zip(ts.map(Layout.within(_, Layout.most(ts.size)).size)).zip(ts).flatMap { case ((n, k), t) =>
+        if t.words.sizeIs == k then words(n, k) else List(None)
+      }
+    }.toMap
+    val whole = flat.toList.flatMap(f =>
+      f.form match
+        case Form.Among(large, _) =>
+          fields.lift(large).toList.flatMap(_.zip(f.variants(large)).flatMap((n, t) => words(n, t.words.size)))
+        case _ => Nil
+    )
+    copy(
+      cells = if slots.isEmpty then Nil else fields.indices.map(slots.get(_).map(_.size)).toList,
+      slots = List.tabulate(slots.valuesIterator.map(_.size).maxOption.getOrElse(0))(i =>
+        slots.values.flatMap(_.lift(i).flatten).toList.distinct match
+          case List(one) => Some(one)
+          case _         => None
+      ),
+      words = if flat.exists(_.laid.sizeIs == whole.size) then whole else Nil
+    )
 
 object Shape:
 
@@ -26,8 +55,10 @@ object Shape:
   final case class Names(of: Map[String, String] = Map.empty, shapes: Map[String, Shape] = Map.empty):
     /** With `mark` after each name of a type parameter's witness. */
     private[backend] def marked(mark: String): Names =
-      val name = (k: String) => filled(k, w => Some(s"<$w$mark>"))
-      Names(of.map((x, k) => s"$x$mark" -> name(k)), shapes.map((k, s) => name(k) -> s.renamed(name)))
+      Names(
+        of.map((x, k) => s"$x$mark" -> Shape.marked(k, mark)),
+        shapes.map((k, s) => Shape.marked(k, mark) -> s.renamed(Shape.marked(_, mark)))
+      )
 
     private[backend] def ++(that: Names): Names = Names(of ++ that.of, shapes ++ that.shapes)
 
@@ -40,21 +71,25 @@ object Shape:
       m => scala.util.matching.Regex.quoteReplacement(to(m.group(1)).getOrElse(m.matched))
     )
 
+  /** Type name `k` with `mark` after each name of a type parameter's witness. */
+  private[backend] def marked(k: String, mark: String): String = filled(k, w => Some(s"<$w$mark>"))
+
   /** The type parameters in type name `k`, by their witnesses. */
   private[backend] def parameters(k: String): List[String] = parameter.findAllMatchIn(k).map(_.group(1)).toList
 
   private[backend] def open(k: String): Boolean = parameters(k).nonEmpty
 
   /** What is known of the type with the name that `to` gives `k`, whose shape is `one`, where `parts` are the types
-    * put in and `words` whether one of them has several words: its cells then have another size, which is not known.
+    * put in. Its cells may have another size, which [[Shape.laid]] says.
     */
-  private[backend] def made(one: Shape, parts: List[Shape], words: Boolean, to: String => String): Shape =
-    val all = one.renamed(to).copy(
+  private[backend] def made(one: Shape, parts: List[Shape], to: String => String): Shape =
+    one.renamed(to).copy(
       mentions = one.mentions || parts.exists(_.mentions),
       carries = one.carries || parts.exists(_.carries),
+      cells = Nil,
+      slots = Nil,
       words = Nil
     )
-    if words then all.copy(cells = Nil, slots = Nil) else all
 
   /** The names of the types of variables `xs` of package `pkg` and of `more`. */
   private[backend] def names(lower: Lower, pkg: String, xs: List[String], more: List[Type]): (Names, Type => String) =
@@ -72,7 +107,8 @@ object Shape:
         lower.carries(t),
         if cells.exists(_.isDefined) then cells else Nil,
         List.tabulate(most)(lower.slotType(t, _).map(name)),
-        if words == List(Some(t)) then Nil else words.map(_.map(name))
+        if words == List(Some(t)) then Nil else words.map(_.map(name)),
+        if open(name(t)) then lower.dataOf(t).fold(Nil)((d, as) => lower.variantTypes(d, as).map(_.map(name))) else Nil
       )
     val typed = xs.flatMap(x => lower.types.get(x).orElse(lower.openTypes.get(x)).map(x -> _))
     val none = Shape(codata = false, mentions = false, carries = false, Nil, Nil, Nil)
@@ -82,6 +118,7 @@ object Shape:
 
   /** `t` with the names of its type parameters, and without rows, which no cell depends on. */
   private def named(lower: Lower, t: Type): Type = t match
+    case _ if lower.isRow(t)       => Type.UnitType
     case _ if lower.isTypeParam(t) => Type.PrimType(s"<${lower.witnessVar(t).name}>")
     case a: Type.ArrowType         => a.copy(fx = EffectRow.empty).mapChildren(named(lower, _))
     case other                     => other.mapChildren(named(lower, _))

@@ -88,6 +88,16 @@ class RelinkSuite extends fixed.SlowTests, LinkedPackages:
       compile(at, "app", app("one", "one()"), List("mid"))()
       assertEquals(ran(at, List("app", "mid", "lib"))._1, "1\n")
 
+  dir.test("Rule CM7.1: so is a capability that a type has of such a type"): at =>
+    compile(at, "low", "pub data Tag:\n    Tag(n: u64)\n")()
+    val mid = "use low.{Tag}\n\npub cap Marks of T:\n    fn mark -> T\n\n" +
+      "pub u64 satisfies Marks of Tag:\n    fn mark -> Tag = Tag.Tag(self)\n"
+    compile(at, "mid", mid, List("low"))()
+    val app = "use mid.{Marks}\n\nfn main() -> () = ()\n"
+    val (code, errors) = compiled(at, "app", app, List("mid"))
+    assert(code == 2 && errors.contains("`Tag` of package `low`"), s"$code $errors")
+    compile(at, "app", app, List("mid", "low"))()
+
   dir.test("Rule CM8.7: a closure that a copy of its caller does without is no hindrance"): at =>
     compile(at, "lib", lib)()
     val twice = app.replace("fn main", "fn twice(f: u64 -> u64, x: u64) -> u64 = f(f(x))\n\nfn main")

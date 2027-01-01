@@ -51,6 +51,11 @@ private[backend] object Instances:
   /** One function at what is known of its parameters. */
   private type Key = (String, List[Option[Known]])
 
+  /** A function that is copied, what the names of its copy's variables end in, and what is known of the types that its
+    * own are of and that no variable of its stands for: a lambda holds the witnesses that its code needs, and no other.
+    */
+  final private case class Copied(of: String, mark: String, outer: Facts)
+
   /** The copies, or a function that has something which no copy of it can have: it stays as it is. */
   private type Outcome = Either[String, Made]
 
@@ -97,15 +102,29 @@ private[backend] object Instances:
     private val origins = mutable.HashMap.empty[String, String]
     private val variables = mutable.HashMap.empty[String, String]
     private val sources = mutable.HashMap.empty[String, String]
-    private val named = mutable.HashMap.empty[Key, String]
+    private val named = mutable.HashMap.empty[(Key, Facts), String]
 
     private val shapes = mutable.HashMap.from(types.shapes)
 
-    def all: Made = Made(made.values.toList, origins.toMap, variables.toMap, sources.toMap, shapes.toMap)
+    /** The types of the fields of each variant that a copy builds as a cell of a type, and the type of a flat one. */
+    private val built = mutable.HashMap.empty[String, Map[Int, List[CType]]].withDefaultValue(Map.empty)
+    private val flats = mutable.HashMap.empty[String, CType.Flat]
 
-    /** The functions being copied, each for the next, and what the names of a copy's variables end in. */
-    private val at = scala.util.DynamicVariable(List.empty[(String, String)])
-    private def refuse(f: String = at.value.head._1): Nothing =
+    private def laid(k: String): Shape =
+      if types.shapes.contains(k) then shapes(k)
+      else
+        shapes(k).laid(built(k), flats.get(k))((n, size) =>
+          val words = if size > 1 && shapes.contains(n) then laid(n).words else List(Some(n))
+          if words.sizeIs == size then words else List.fill(size)(None)
+        )
+
+    def all: Made =
+      Made(made.values.toList, origins.toMap, variables.toMap, sources.toMap, shapes.keys.map(k => k -> laid(k)).toMap)
+
+    /** The functions being copied, each for the next. */
+    private val at = scala.util.DynamicVariable(List.empty[Copied])
+    private def mark: String = at.value.headOption.fold("")(_.mark)
+    private def refuse(f: String = at.value.head.of): Nothing =
       if whole(f) then sys.error(s"internal: `$f` cannot be linked as it is") else boundary.break(Left(f))
 
     /** `f` with the names that its variables have in a copy. */
@@ -117,19 +136,41 @@ private[backend] object Instances:
       case _                    => false
     }
 
-    /** The name of `f` at `known`, of its parameters in order, which is made if it is new. */
-    def instance(f: String, known: List[Option[Known]]): String =
-      val none = whole(f) || known.forall(_.isEmpty) || origins.sizeIs >= most || at.value.count(_._1 == f) >= chain
-      val key = (f, if none then Nil else known)
+    /** The type parameters in the types of each function's variables that no variable of its stands for. */
+    private val lacking = mutable.HashMap.empty[String, Set[String]]
+    private def lacks(f: String): Set[String] = lacking.getOrElseUpdate(
+      f, {
+        val names = (base(f).params ++ Core.lets(base(f).body).map(_._1)).map(_.name)
+        names.flatMap(types.of.get).flatMap(Shape.parameters).toSet -- names
+      }
+    )
+
+    /** What is known of the type with witness `w` in the function being copied, where `facts` are. */
+    private def standing(w: String, mark: String, facts: Facts): Option[Witness] =
+      facts.get(s"$w$mark").orElse(at.value.headOption.flatMap(_.outer.get(w))).collect { case k: Witness => k }
+
+    /** The name of `f` at `known`, of its parameters in order, for the function being copied, where `facts` are known. It is
+      * made if it is new.
+      */
+    def instance(f: String, known: List[Option[Known]], facts: Facts = Map.empty): String =
+      val outer = if whole(f) then Map.empty
+      else
+        lacks(f).flatMap(w =>
+          standing(w, mark, facts).filter(_.source.nonEmpty).map(k => w -> k.copy(own = false))
+        ).toMap
+      val none = whole(f) || known.forall(_.isEmpty) && outer.isEmpty || origins.sizeIs >= most ||
+        at.value.count(_.of == f) >= chain
+      val key = (f, if none then Nil else known) -> (if none then Map.empty else outer)
       named.getOrElse(
         key, {
           val name = if none then f else s"$f[${origins.count(_._2 == f) + 1}]"
           val mark = if none then "" else s".c${origins.size}"
           if !none then origins(name) = f
           val fn = own(base(f), mark)
-          val taken = fn.params.zip(key._2).collect { case (p, Some(k)) => p.name -> k }.toMap
+          val taken = fn.params.zip(key._1._2).collect { case (p, Some(k)) => p.name -> k }.toMap
           val facts = if whole(f) then Map.empty else loaded(fn.body, taken)
-          val to = at.withValue((f, mark) :: at.value)(Fn(
+          val copied = Copied(f, mark, key._2) :: at.value
+          val to = at.withValue(copied)(Fn(
             name,
             fn.params.filterNot(p => hidden(facts.get(p.name))).map(placed(_, facts)),
             Typed(facts).tpe(fn.ret),
@@ -139,7 +180,7 @@ private[backend] object Instances:
           named(key) = name
           if whole(f) then Core.callees(fn.body).filter(base.contains).foreach(instance(_, Nil))
           else
-            made(name) = to.copy(body = at.withValue((f, mark) :: at.value)(body(fn.body, facts)))
+            made(name) = to.copy(body = at.withValue(copied)(body(fn.body, facts)))
             Core.tableEntries(made(name).body).foreach(instance(_, Nil))
           name
         }
@@ -157,31 +198,35 @@ private[backend] object Instances:
 
     /** `x` as the function being copied has it, whose type and origin are recorded. */
     private def placed(x: Var, facts: Facts): Var =
-      val mark = at.value.head._2
       if mark.nonEmpty then
         val of = x.name.stripSuffix(mark)
         variables(x.name) = of
         sources ++= types.of.get(of).fold(x.ctype match
           case CType.Slot(w) => facts.get(w).collect { case k: Witness => k.source }.flatten
           case _             => None)(filled(_, mark, facts)).map(x.name -> _)
-      Typed(facts).variable(x)
+      val to = Typed(facts).variable(x)
+      for case f: CType.Flat <- Some(to.ctype); k <- sources.get(x.name) do flats(k) = f
+      to
 
     /** The name that type `k` of a function whose variables end in `mark` has where `facts` are known, if what the passes
       * ask of it is.
       */
     private def filled(k: String, mark: String, facts: Facts): Option[String] =
       val known = Shape.parameters(k).distinct
-        .flatMap(w => facts.get(s"$w$mark").collect { case to: Witness => w -> to }).toMap
+        .flatMap(w => standing(w, mark, facts).map(w -> _)).toMap
       val several = known.values.filter(_.of.words.sizeIs > 1)
-      val to = Shape.filled(_, known.get(_).flatMap(_.source))
-      def make(k: String): Unit = if !shapes.contains(to(k)) then
+      val name = Shape.filled(k, known.get(_).flatMap(_.source))
+      if !shapes.contains(name) then
         types.shapes.get(k).foreach { one =>
-          shapes(to(k)) =
-            Shape.made(one, known.values.flatMap(_.source).flatMap(shapes.get).toList, several.nonEmpty, to)
-          one.slots.flatten.foreach(make)
+          val parts = known.values.flatMap(_.source).flatMap(shapes.get).toList
+          shapes(name) = one
+          shapes(name) = Shape.made(one, parts, s => filled(s, mark, facts).getOrElse(s))
         }
-      make(k)
-      Option.when(several.forall(_.source.nonEmpty) && shapes.contains(to(k)))(to(k))
+      Option.when(several.forall(_.source.nonEmpty) && (shapes.contains(name) || !Shape.open(name)))(name)
+
+    /** [[filled]], if no type parameter is left in it: the name of one says nothing in another function. */
+    private def closed(k: String, mark: String, facts: Facts): Option[String] =
+      filled(k, mark, facts).filterNot(Shape.open)
 
     /** Types and atoms where `facts` are known. */
     final private class Typed(facts: Facts):
@@ -215,7 +260,7 @@ private[backend] object Instances:
             case k          => Some(k)
           }
         case w: Atom.StaticWitness =>
-          val source = w.source.collect { case Type.PrimType(k) if shapes.contains(k) => k }
+          val source = w.source.collect { case Type.PrimType(k) => k }.flatMap(closed(_, mark, facts))
           w.of.map(Witness(w.name, _, source))
         case t: Atom.StaticTable                                      => Some(Table(t))
         case Atom.DynTable(_, cs) if cs.forall(c => hidden(known(c))) => Some(Table(atom(a)))
@@ -233,9 +278,8 @@ private[backend] object Instances:
               typed.known(cs(slot - Layout.captured(layout.entries.size, 0)))
             case _ => None
         case Rhs.Call(Accessors.instance, count :: fields, true) =>
-          val mark = at.value.headOption.fold("")(_._2)
           val own = if x.name.endsWith(mark) then mark else ""
-          val name = types.of.get(x.name.stripSuffix(own)).flatMap(filled(_, own, facts))
+          val name = types.of.get(x.name.stripSuffix(own)).flatMap(closed(_, own, facts))
           data(count, fields.map(a => typed.known(a) -> a), name)
         case Rhs.Closure(code, cs, "") if x.ctype.boxed =>
           val env = Env(cs.map(typed.known), cs.map(_.tpe), Nil, idle = true)
@@ -266,7 +310,7 @@ private[backend] object Instances:
     private def still(c: Atom, as: List[Atom], typed: Typed): Boolean = (c, as) match
       case _ if typed.known(c).contains(Idle) => true
       case (c: Var, List(a))                  =>
-        cleanups(c.name.stripSuffix(at.value.headOption.fold("")(_._2))) &&
+        cleanups(c.name.stripSuffix(mark)) &&
         (typed.atom(a).tpe match
           case _: (CType.Int | CType.Float) | CType.Bool | CType.Unit => true
           case _                                                      => false)
@@ -334,14 +378,18 @@ private[backend] object Instances:
           else Let(placed(x, facts), to, body(b, facts))
         case _ =>
           val y = placed(x, facts)
-          Let(y, agreed(y, right(x, rhs, facts)), body(b, now))
+          val to = agreed(y, right(x, rhs, facts))
+          (to, sources.get(y.name)) match
+            case (Rhs.Con(tag, fs), Some(k)) if y.ctype.boxed => built(k) += tag -> fs.map(_.tpe)
+            case _                                            => ()
+          Let(y, to, body(b, now))
 
     /** `x`, what code `g` under a boundary gives, before `b`: in place, with no boundary, where `b` does not ask whether `g`
       * aborted: what follows then runs only if it did not ([[Aborts]]).
       */
     private def bounded(x: Var, g: String, as: List[Atom], b: Expr, facts: Facts): Expr =
       val rest = body(b, facts)
-      val code = own(base(g), at.value.head._2)
+      val code = own(base(g), mark)
       def inPlace(after: Expr) =
         val (y, to) = (placed(x, facts), body(code.body, facts))
         val a = last(to)
@@ -368,7 +416,7 @@ private[backend] object Instances:
     private def called(g: String, as: List[Atom], facts: Facts, call: (String, List[Atom]) => Rhs): Rhs =
       val typed = Typed(facts)
       val known = as.map(typed.known)
-      val name = instance(g, known)
+      val name = instance(g, known, facts)
       if name == g then call(g, as.map(typed.open))
       else
         val passed = as.zip(known).filterNot((_, k) => hidden(k)).map((a, _) => typed.atom(a))
@@ -418,7 +466,7 @@ private[backend] object Instances:
           val captures = cs.map(typed.known)
           val env = Env(captures, cs.map(_.tpe), left, idle = false)
           val known = if captures.exists(_.isDefined) then List(Some(env)) else Nil
-          val name = instance(code, known)
+          val name = instance(code, known, facts)
           if name == code then Rhs.Closure(code, cs.map(typed.open))
           else Rhs.Closure(name, cs.filterNot(c => hidden(typed.known(c))).map(typed.atom))
         case Rhs.CallTable(t, i, as, _) =>
