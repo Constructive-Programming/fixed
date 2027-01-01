@@ -52,6 +52,19 @@ private[typer] object Elements:
       )
     case other => isArray(s, other)
 
+  /** The type whose body call `c` of a static member on `self` is taken to run: for `FoldingSequence.indices` on a type
+    * left to the compiler, `List`, whose elements are also an array's, unless another data type satisfies it.
+    */
+  def counting(s: TyperState, c: Trees.StaticCall, self: Type): Type = s.unifier.resolve(self) match
+    case _: (Type.TypeVar | Type.IsBound) if s.memberOf(c).contains("FoldingSequence" -> "indices") =>
+      val list = s.symbols.prelude("List")
+      val known = Set(list, s.symbols.prelude("Array"))
+      val other = s.symbols.denotations.exists(d =>
+        d.kind == SymKind.Data && !known(d.id) && Ranges.reaches(s, Type.TypeRef(d.id, Nil), "FoldingSequence")
+      )
+      if other then self else Type.TypeRef(list, Nil)
+    case _ => self
+
   /** Whether `a`, of type `t`, is a built-in array: one whose type is left to the compiler is an array if a `tabulate`
     * made it ([[Ranges.built]]).
     */

@@ -115,6 +115,18 @@ position instead. A bound of `Sequencing` alone still selects the list,
 where both take one step
 ([`stdlib.md` Rule S4.14.c](../stdlib.md)).
 
+To loop over the numbers below `n`, ask for a sequence that can be folded:
+
+```fixed
+fn total(a: Array of u64) -> u64 =
+    FoldingSequence.indices(a.size()).fold(0, (sum, i) -> sum.wrappingAdd(a.at(i)))
+```
+
+The program names no list, and none is built. The compiler knows that
+each `i` is below `a.size()`, so the reads need no test and `total` has no
+`OutOfBounds` in its row
+([`stdlib.md` Rule S4.14.e](../stdlib.md)).
+
 `set` has no failure: its index is refined, `index: I is within(self)`,
 so the compiler must be shown that it is a position of the array. A
 test shows it, and so does a read at the same index:

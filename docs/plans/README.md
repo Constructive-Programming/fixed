@@ -17,6 +17,7 @@ The [language rules](../specification.md) can be ahead of the implementation.
 | [Results in the caller's area](result-areas.md) | Follow the separate stages for placing returned values in caller-owned storage. | [Memory rules](../../spec/memory_management.md) |
 | [Streams](streams.md) | Notes on chunks, resources and concurrency for `std.stream`: what each waits for and what to decide. | [P14](../decisions/P14-codata.md) |
 | [Compiler performance](compiler-performance.md) | Changes to the compiler alone that make existing programs faster: what each had to reach, what it measured, and what was refused. | [Benchmark opportunities](benchmark-opportunities.md) |
+| [A standard library in modules](standard-library.md) | Draft: which names stay in the prelude, which go to a module, and in what order. | [Standard library](../../spec/stdlib.md) |
 | [Resource ownership](resource-ownership.md) | Design draft on responsibility for deterministic cleanup. | [Quantities](../../spec/quantities.md) |
 
 ## The compiler itself
