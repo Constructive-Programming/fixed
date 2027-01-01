@@ -177,9 +177,8 @@ const declarations = {
       seq('=', $.block_tail)
     )
   ),
-  // `Self.fn` is a static capability member. Kept separate from fn_decl
-  // so `Self` does not force a GLR conflict with the `self` atom.
-  static_fn_decl: $ => prec(1, seq(
+  // `Self.fn` is a static capability member.
+  static_fn_decl: $ => seq(
     optional('pub'),
     optional($.fip_modifier),
     optional('rec'),
@@ -194,7 +193,7 @@ const declarations = {
       seq($.with_clause, optional(seq('=', $.block_tail))),
       seq('=', $.block_tail)
     )
-  )),
+  ),
   // How often a handler may resume: on an effect, or on one of its operations.
   _resumption: $ => choice('linear', 'affine', 'multishot'),
   fip_modifier: $ => seq('fip', optional(seq('(', choice('strict', $.number), ')'))),
@@ -560,7 +559,8 @@ const tokens = {
   number: $ =>
     token(
       choice(
-        /\d[\d_]*\.\d[\d_]*(?:[eE][+-]?\d+)?/,
+        /\d[\d_]*(?:\.\d[\d_]*)?[eE][+-]?\d+/,
+        /\d[\d_]*\.\d[\d_]*/,
         /\d[\d_]*/
       )
     ),
@@ -595,9 +595,9 @@ module.exports = grammar({
 
   word: $ => $.identifier,
 
-  // `Self.fn ...` starts both a static method declaration and an ordinary
-  // expression whose field is named `fn`; GLR resolves it on the `fn` token.
   conflicts: $ => [
+    // `Self.` at the start of a line begins a static member (`Self.fn zero`) or an expression (`Self.of(1)`).
+    [$.static_fn_decl, $.self],
     [$.use_path],
     [$.cap_decl],
     [$.data_decl],

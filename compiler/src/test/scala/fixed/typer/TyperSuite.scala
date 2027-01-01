@@ -300,8 +300,7 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
       List((DiagCode.T002, at(0), "expected u64, got f64"), (DiagCode.T002, at(1), "expected u8, got f64"))
     )
 
-    /** `Numeric` has no `fromF64` yet: a float literal at a type parameter is accepted (`Unifier.isFloat`). */
-    assertEquals(typedUnit("fn b(x: N is Numeric) -> N with Arithmetic = x + 2.5\n").diags, Nil)
+    assertEquals(typedUnit("fn b(x: N is Numeric + FromDecimal) -> N with Arithmetic = x + 2.5\n").diags, Nil)
     assertEquals(typedUnit("fn d(x: f32) -> f32 with Rounding = x + 2.5 + 3\n").diags, Nil)
     val (s, t) = typedBody("fn f(x: N is Numeric) -> N with Arithmetic = N.fromI64(300).add(x)\n")
     assertEquals((s.diags, t), (Nil, "N"))
@@ -331,20 +330,11 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(codes(typedUnit(satisfied)), List(DiagCode.T010), "only the members the block does not write")
 
     /** A program capability's default restating a `checked…` member replaces the prelude's: no second body (`E068`). */
-    val members = List("add", "sub", "mul").map(n => s"    fn $n(other: M) -> M with Overflow = self\n").mkString +
-      List("div", "rem").map(n => s"    fn $n(other: M) -> M with Arithmetic = self\n").mkString +
-      "    fn negate -> M with Overflow = self\n" +
-      List("wrappingAdd", "wrappingSub", "wrappingMul", "saturatingAdd", "saturatingSub", "saturatingMul")
-        .map(n => s"    fn $n(other: M) -> M = self\n").mkString +
-      List("wrappingDiv", "wrappingRem", "saturatingDiv")
-        .map(n => s"    fn $n(other: M) -> M with DivideByZero = self\n").mkString +
-      List("wrappingNegate", "saturatingNegate").map(n => s"    fn $n -> M = self\n").mkString
     val fancy = "cap Fancy extends Numeric:\n    fn checkedAdd(other: Self) -> is Optional of Self = Maybe.Nothing\n\n"
-    val block = "M satisfies Fancy:\n    Self.fn fromI64(n: i64) -> M with Overflow = M.M(n)\n" + members
-    assertEquals(typedUnit(m + fancy + block).diags.filter(_.isError), Nil)
-    val mixed = "M satisfies Numeric:\n    Self.fn fromI64(n: i64) -> M with Overflow = M.M(n)\n" + members +
-      "    fn checkedSub(other: M) -> is Optional of M = Maybe.Nothing\n"
-    assertEquals(typedUnit(m + mixed).diags.filter(_.isError), Nil, "one written, five defaults")
+    val block = numericData.replace("satisfies Numeric", "satisfies Fancy")
+    assertEquals(typedUnit(fancy + block).diags.filter(_.isError), Nil)
+    val mixed = numericData + "    fn checkedSub(other: M) -> is Optional of M = Maybe.Nothing\n"
+    assertEquals(typedUnit(mixed).diags.filter(_.isError), Nil, "one written, five defaults")
     val missing = typedUnit(satisfied).diags.map(_.message).mkString
     assert(missing.contains("wrappingAdd") && !missing.contains("checked"), s"the defaults are not missing: $missing")
     val big = satisfied + "fn g() -> M with Arithmetic = 9223372036854775808 is M\n"

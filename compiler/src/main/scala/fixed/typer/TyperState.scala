@@ -129,6 +129,7 @@ final case class TyperState(
       ancestors = Members.ancestors(symbols, _),
       reshape = Members.reshaped(symbols, _, _, _),
       rowVars = symbols(_).kind == SymKind.TypeParam,
+      literals = Members.takesLiterals(this, _),
       inferredEffects = Resources.cleanupEffect(symbols).contains,
       rowParam = Rows.parameter(symbols, _, _),
       generic = OwnerReads.generic(this, _)
@@ -235,7 +236,9 @@ final case class TyperState(
     val bounded = boundChecks.reverse.foldLeft(checked.copy(boundChecks = Nil))(Typer.requireBound(_, _, last = true))
     val ranged =
       LiteralChecks.emptyLists(
-        TypeParamRefinements.checkTrusted(Ranges.checkFolded(LiteralChecks.literalRanges(bounded)))
+        TypeParamRefinements.checkTrusted(
+          Ranges.checkFolded(LiteralChecks.pointLiterals(LiteralChecks.literalRanges(bounded)))
+        )
       )
     ranged.copy(diags = ranged.diags.reverse)
 

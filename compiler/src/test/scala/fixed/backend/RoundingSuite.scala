@@ -1,7 +1,7 @@
 package fixed.backend
 
-import fixed.compileCode
 import fixed.diagnostics.DiagCode
+import fixed.{compileCode, numericOf}
 
 /** The effect `Rounding` (`spec/effects.md` Rule E3.6.k): what performs it, how a program marks a value and answers for
   * one, where the mark counts for nothing, that it costs nothing, and what it decides (`spec/type_system.md` Rule
@@ -19,13 +19,69 @@ class RoundingSuite extends munit.FunSuite, EmitHarness:
     "x: f64" ->
       List("x + 1.0", "x - x", "x * x", "x / 2.0", "x.add(x)", "x.div(x)", "x.sqrt()", "x.sin()", "x.toF32()"),
     "x: f32" -> List("x + 1.0", "x.exp()", "x.log()", "x.cos()", "x.checkedMul(x)"),
-    "x: Decimal64" -> List("x / x", "x.checkedAdd(x)", "Decimal64.fromU64(7)", "Decimal64.fromF64(0.5)"),
+    "x: Decimal64" -> List(
+      "x / x",
+      "x.checkedAdd(x)",
+      "x.roundTo(2)",
+      "Decimal64.fromF64(0.5)",
+      "Decimal64.fromI64(10000000000000001)",
+      "Decimal64.fromDecimal(1, -399)"
+    ),
     "x: String" -> List("f64.parse(x)", "Decimal64.parse(x)"),
-    "x: u64" -> List("x.toF64()", "f64.fromI64(x.toI64())"),
+    "x: u64" -> List(
+      "x.toF64()",
+      "x.toF32()",
+      "f64.fromI64(x.toI64())",
+      "Decimal64.fromU64(x)",
+      "(x % 9007199254740994).toF64()",
+      "f32.fromI64(16777217)"
+    ),
     "x: i32" -> List("x.toF32()"),
     "x: T is Numeric" -> List("x + x", "x.checkedDiv(x)", "x + 1"),
     "x: T is Decimal" -> List("T.fromU64(7)", "x.toF64()"),
-    "x: T is ToFloat" -> List("x.toF32()")
+    "x: T is ToFloat" -> List("x.toF32()"),
+    "a: u32, b: u32" -> List(
+      "a.toF64() * 0.1",
+      "a.toF64() / 3.0",
+      "if a % 3 == 1: a.toF64() / 3.0 else: 0.0",
+      "if a % 3 == 0: a.toF64() / 9.0 else: 0.0",
+      "a.toF64() / 0.0",
+      "(a.toF64() / 8.0).roundTo(2)",
+      "(a.toF64() / 8.0).roundTo(b.toU64())",
+      "Decimal64.fromDecimal(a.toI64(), -2).roundTo(1)",
+      "a.toF64() * b.toF64()",
+      "(a.toF64() / 2.0).toF32()",
+      "Decimal64.fromU64(a.toU64()) / 3.0",
+      "Decimal64.fromDecimal(a.toI64(), -399) * 10.0"
+    ),
+    "a: u16, b: i32" -> List("a.toF32() * a.toF32()", "b.toF32() * 2.0"),
+    "n: u64, m: u64" -> List(
+      "if n < 1000: n.toF64() * m.toF64() else: 0.0",
+      "if n < 1000000000 && m < 1000000000: n.toF64() * m.toF64() else: 0.0",
+      "if n < 1000: n.toF64() + m.toF64() * 2.0 else: 0.0",
+      "Decimal64.fromU64(n) * 1.05",
+      "n.toF64() * 0.5"
+    ),
+    "n: i64, m: i64" -> List("if n < 1000 && m < 1000: n.toF64() * m.toF64() else: 0.0"),
+    "x: f64, y: f64" -> List(
+      "x * 2.0",
+      "if x.ieeeLt(1000.0): x * 2.0 else: 0.0",
+      "if (1e19).ieeeLt(x): x * 2.0 else: 0.0",
+      "if x.ieeeLt(1000.0) && (-1000.0).ieeeLt(x): x * 3.0 else: 0.0",
+      "if x.ieeeLt(1000.0) && (-1000.0).ieeeLt(x): x / 2.0 else: 0.0",
+      "if x.ieeeLt(-0.5): x * 0.25 else: 0.0",
+      "0.1 + 0.2",
+      "9007199254740992.0 + 1.0",
+      "1e308 * 10.0",
+      "5e-324 / 2.0",
+      "(1e-398 is Decimal64) / 10.0",
+      "(9999999999999999.0 is Decimal64) + 2.0",
+      "(16777216.0 is f32) + 1.0",
+      "(0.1 is f32) + 0.2",
+      "x.roundTo(2)",
+      "f64.parse(\"0.1\")",
+      "Decimal64.parse(\"0.12345678901234567\")"
+    )
   )
 
   private val exact = List(
@@ -52,14 +108,119 @@ class RoundingSuite extends munit.FunSuite, EmitHarness:
     "x: BigDecimal" -> List("BigDecimal.fromU64(7)", "x.show()"),
     "x: u32" -> List("x.toF64()"),
     "x: u16" -> List("x.toF32()", "x.toF64()"),
-    "x: u64" -> List("x + x", "x / 3", "x.checkedMul(x)"),
-    "x: T is Numeric" -> List("-x", "x % x", "x.wrappingMul(x)")
+    "x: u64" -> List(
+      "x + x",
+      "x / 3",
+      "x.checkedMul(x)",
+      "(x % 9007199254740993).toF64()",
+      "if x < 16777217: x.toF32() else: 0.5",
+      "f32.fromI64(-16777216)",
+      "Decimal64.fromU64(x % 10000000000000001)",
+      "Decimal64.fromI64(-10000000000000000)",
+      "Decimal64.fromDecimal(1999, -2)"
+    ),
+    "x: T is Numeric" -> List("-x", "x % x", "x.wrappingMul(x)"),
+    "a: u32, b: u32" -> List(
+      "a.toF64() * 2.0",
+      "a.toF64() / 4.0 + b.toF64()",
+      "-a.toF64() * 0.5 - 1.0",
+      "(-a.toF64()).sub(b.toF64()).mul(0.25)",
+      "a.toF64() * 0.0",
+      "Decimal64.fromU64(a.toU64()) * 1.05",
+      "Decimal64.fromU64(a.toU64()) / 100.0 + Decimal64.fromI64(-1)",
+      "Decimal64.fromDecimal(a.toI64(), -2).add(0.01)",
+      "if a % 3 == 0: a.toF64() / 3.0 else: 0.0",
+      "if a % 3 == 0: a.toF64() / -12.0 else: 0.0",
+      "a.toF64() * 3.0 / 3.0",
+      "if a % 7 == 0: Decimal64.fromU64(a.toU64()) / 7.0 else: 0.0",
+      "a.toF64().roundTo(b.toU64())",
+      "(a.toF64() / 4.0).roundTo(2)",
+      "if a % 2 == 0: (a.toF64() / 8.0).roundTo(2) else: 0.0",
+      "if b >= 3: (a.toF64() / 8.0).roundTo(b.toU64()) else: 0.0",
+      "Decimal64.fromDecimal(a.toI64(), -2).roundTo(2) + 0.5"
+    ),
+    "a: u16, b: i32" -> List(
+      "a.toF32() + 0.5",
+      "1.0 / 8.0 * a.toF32().toF64()",
+      "(a.toF64() / 2.0).toF32()",
+      "a.toF64() * b.toF64()",
+      "f64.fromI64(b.toI64()) * 2.0",
+      "Decimal64.fromDecimal(b.toI64(), -2) * Decimal64.fromU64(a.toU64())"
+    ),
+    "n: u64, m: u64" -> List(
+      "if n < 1000 && m < 1000: n.toF64() + m.toF64() * 2.0 else: 0.0",
+      "if n < 1000: Decimal64.fromU64(n) * 1.05 else: 0.0",
+      "if n < 1000 && m < 1000: n.toF64() * m.toF64() else: 0.0",
+      "if n < 1000 && m % 3 == 0 && m < 1000: n.toF64() * m.toF64() else: 0.0"
+    ),
+    "n: i64, m: i64" -> List("if -1000 < n && n < 1000 && -1000 < m && m < 1000: n.toF64() * m.toF64() else: 0.0"),
+    "x: f64, y: f64" -> List(
+      "x * 1.0",
+      "x / -1.0",
+      "if x.ieeeLt(1000.0) && (-1000.0).ieeeLt(x): x * 2.0 else: 0.0",
+      "if x.ieeeLt(1000.0) && (-1000.0).ieeeLt(x): 2.0 * x else: 0.0",
+      "if x.ieeeLe(1000.0) && (0.0).ieeeLe(x): x.mul(1024.0) else: 0.0",
+      "if (1.0).ieeeLe(x): x / 2.0 else: 0.0",
+      "if x.ieeeLe(-1.0): x * 0.25 else: 0.0",
+      "0.1 * 4.0",
+      "9007199254740991.0 + 1.0",
+      "5e-324 * 2.0",
+      "(1e-398 is Decimal64) * 10.0",
+      "(0.1 is Decimal64) + 0.2",
+      "(1.0 is Decimal64) / 1024.0",
+      "(16777215.0 is f32) + 1.0",
+      "9.0 / 3.0",
+      "f64.parse(\"-0.5\")",
+      "Decimal64.parse(\"0.1\")"
+    )
   )
 
   test("Rule E3.6.k: what performs Rounding, and what does not"):
     for (all, performs) <- List(rounds -> true, exact -> false); (parameter, uses) <- all; use <- uses do
       val code = s"fn f($parameter) -> () =\n    let _ = $use\n    ()\n"
       assertEquals(missing(code).contains("Rounding"), performs, code)
+
+  test("Rule E3.6.k: what a let binds is read, and what integers decide is left to the callers"):
+    val half = "fn half(n: u64) -> f64 with Rounding =\n    let x = n.toF64()\n    let y = x * 0.5\n    y + x\n"
+    assertEquals(missing(half + "fn f(n: u32) -> f64 = half(n.toU64())\n"), Set.empty)
+    assertEquals(missing(half + "fn f(n: u64) -> f64 = half(n)\n"), Set("Rounding"))
+
+  test("Rule E3.6.k: what is exact at Decimal64 performs no Overflow and no DivideByZero"):
+    val exact = List("a + 0.01", "a * 1.05", "a / 4.0", "if n % 3 == 0: a / 3.0 else: a")
+    for (use, row) <- exact.map(_ -> Set.empty) :+ ("a / 3.0" -> Set("Overflow", "DivideByZero", "Rounding")) do
+      val code = s"fn f(n: u32) -> Decimal64 =\n    let a = Decimal64.fromU64(n.toU64())\n    $use\n"
+      assertEquals(missing(code), row, code)
+
+  /** A type of tenths, whose `add` performs `Overflow` above 100, and what it states of its numbers. */
+  private val tenths = "data Tenths:\n    Tenths(value: i64)\n\n" + numericOf("Tenths") {
+    case "fromI64" => "with Overflow = Tenths.Tenths(n * 10)"
+    case "add"     =>
+      "with Overflow = Tenths.Tenths(if self.value > 1000: Overflow.overflow() else: self.value + other.value)"
+    case "mul" => "with Overflow + Rounding = rounded(self)"
+    case "div" => "with Arithmetic = rounded(Tenths.Tenths(self.value * 10 / other.value))"
+  }
+  private val states =
+    "\nTenths satisfies Precision:\n    Self.fn radix = 10\n    Self.fn whole = 100000000000000000\n" +
+      "    Self.fn places = 1\n"
+
+  test("Rule S4.9.p: a program's own type states its numbers"):
+    def parts(n: Int) = s"\nfn f(n: i32) -> Tenths = Tenths.fromI64(n.toI64()) / $n\n"
+    assertEquals(missing(tenths + parts(2)), Set("Overflow", "DivideByZero", "Rounding"))
+    assertEquals(missing(tenths + states + parts(2)), Set.empty)
+    assertEquals(missing(tenths + states + parts(4)).contains("Rounding"), true, "a quarter has two places")
+    assertEquals(missing(tenths + states + parts(3)).contains("Rounding"), true)
+
+  test("Rule S4.9.p: where a type states more numbers than it has, an operation aborts as one that is in no row"):
+    val sum = "\nfn sum(n: i32) -> String =\n    (Tenths.fromI64(n.toI64()) + Tenths.fromI64(1)).value.show()\n"
+    val run = "\nfn main() -> () with Console =\n    Console.printLine(sum(5))\n    handle sum(500):\n" +
+      "        Overflow.overflow() => Console.printLine(\"handled\")\n        return(v) => Console.printLine(v)\n"
+    check("precision_wrong", s"use std.io.Console\n\n$tenths$states$sum$run", "60\nhandled\n")
+
+  test("Rule E3.6.k: a proof that a value is exact removes the Rounding of a program's own type"):
+    val cents = "data Cents:\n    Cents(value: i64)\n\nfn half(c: Cents) -> Cents with Rounding =\n" +
+      "    if c.value % 2 == 0: Cents.Cents(c.value / 2) else: rounded(Cents.Cents(c.value / 2))\n\n"
+    assertEquals(missing(cents + "fn f(c: Cents) -> Cents = if c.value % 2 == 0: half(c) else: c\n"), Set.empty)
+    assertEquals(missing(cents + "fn f(c: Cents) -> Cents = half(c)\n"), Set("Rounding"))
 
   test("Rule E3.6.k, items 1 to 3: a requirement without it admits no body that rounds; rounded, nearest"):
     val celsius = "data Celsius:\n    Celsius(value: f64)\n\nCelsius satisfies Show:\n    fn show -> String = "

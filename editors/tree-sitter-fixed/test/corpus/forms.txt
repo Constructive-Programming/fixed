@@ -721,3 +721,49 @@ fn codata(codata: u64) -> u64 = codata
     (block_tail
       (postfix_expression
         (identifier)))))
+
+==================
+A body line that starts with Self
+==================
+
+cap A:
+    Self.fn of(n: i64) -> Self
+    Self.fn twice(n: i64) -> Self =
+        Self.of(n)
+    Self.fn zero -> Self
+
+---
+
+(source_file
+  (cap_decl
+    (type_identifier)
+    (decl_block
+      (block
+        (static_fn_decl
+          (identifier)
+          (fn_params
+            (fn_param
+              (identifier)
+              (primitive_type
+                (identifier))))
+          (self))
+        (static_fn_decl
+          (identifier)
+          (fn_params
+            (fn_param
+              (identifier)
+              (primitive_type
+                (identifier))))
+          (self)
+          (block_tail
+            (block
+              (postfix_expression
+                (self)
+                (field_access
+                  (identifier)
+                  (call_suffix
+                    (postfix_expression
+                      (identifier))))))))
+        (static_fn_decl
+          (identifier)
+          (self))))))

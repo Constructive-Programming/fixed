@@ -3,6 +3,7 @@ package fixed.qtt
 import fixed.ast.{ResumptionKind, Tree, Trees}
 import fixed.core.*
 import fixed.diagnostics.*
+import fixed.prover.VarType
 import fixed.source.Span
 import fixed.typer.{
   ClauseInfo, MemberBodies, Members, OperationCall, Ranges, Resolution, Satisfaction, Stdlib, TyperPhase, TyperState,
@@ -164,39 +165,25 @@ final private class LinearChecker(unit: Quantified, symbols: SymbolTable, typing
 
   private def safeNoResume(t: Tree, ctx: Ctx): List[Issue] = safeExpr(t, ctx)
 
+  /** The issues of the prelude's member `cap.member`, called at `at` on a value of type `tpe`. */
+  private def memberIssues(cap: String, member: String, tpe: Type, at: Span, ctx: Ctx): List[Issue] =
+    symbols.preludeMember(cap, member).toList.flatMap(m =>
+      typeRow(m.info, at, ctx) ++ methodBodyIssues(tpe, m.owner, m.id, Nil, ctx, at)
+    )
+
   private def safeExpr(t: Tree, ctx: Ctx): List[Issue] =
     t match
-      case l: Trees.IntLit =>
-        val tpe = zonk(unit.typeOf(l).getOrElse(Type.UnitType))
-        if isInt(tpe, zonk) then
-          tpe match
-            case Type.PrimType(n) =>
-              val (bits, signed) = n match
-                case "i8"  => (8, true)
-                case "i16" => (16, true)
-                case "i32" => (32, true)
-                case "i64" => (64, true)
-                case "u8"  => (8, false)
-                case "u16" => (16, false)
-                case "u32" => (32, false)
-                case _     => (64, false)
-              val fits = if signed then l.value >= -(BigInt(1) << (bits - 1)) && l.value < (BigInt(1) << (bits - 1))
-              else l.value >= 0 && l.value < (BigInt(1) << bits)
-              checkedIssues(l, ctx, overflow = !fits, zero = false)
-            case _ => Nil
-        else if tpe == Type.UnitType || tpe == Type.NeverType then Nil
-        else if isFloat(tpe) then Nil
-        else
-          val numeric = symbols.prelude.get("FromInteger")
-          val member = numeric.flatMap(c => symbols.membersOf(c).find(_.name == "fromI64"))
-          val row = member.toList.flatMap(m => typeRow(symbols(m.id).info, l.span, ctx))
-          val body = member.toList.flatMap(m => methodBodyIssues(tpe, numeric.get, m.id, Nil, ctx, l.span))
-          row ++ body
-      case _: (Trees.FloatLit | Trees.StringLit | Trees.CharLit | Trees.BoolLit | Trees.UnitLit) => Nil
-      case _: Trees.Ident                                                                        => Nil
-      case Trees.Ascribed(e, _, _)                                                               => safeExpr(e, ctx)
-      case Trees.TupleExpr(es, _)    => es.flatMap(safeExpr(_, ctx))
-      case Trees.ListExpr(es, _)     => es.flatMap(safeExpr(_, ctx))
+      case l: (Trees.IntLit | Trees.FloatLit) =>
+        (l, zonk(unit.typeOf(l).getOrElse(Type.UnitType))) match
+          case (_, Type.UnitType | Type.NeverType | Type.PrimType("f32" | "f64")) => Nil
+          case (Trees.IntLit(v, _), Type.PrimType(n))                             =>
+            checkedIssues(l, ctx, overflow = !VarType.integer(n).exists(_.contains(v)), zero = false)
+          case (_, tpe) => MemberBodies.literal(l).toList.flatMap(c => memberIssues(c.cap, c.member, tpe, l.span, ctx))
+      case _: (Trees.StringLit | Trees.CharLit | Trees.BoolLit | Trees.UnitLit) => Nil
+      case _: Trees.Ident                                                       => Nil
+      case Trees.Ascribed(e, _, _)                                              => safeExpr(e, ctx)
+      case Trees.TupleExpr(es, _)                                               => es.flatMap(safeExpr(_, ctx))
+      case Trees.ListExpr(es, _)                                                => es.flatMap(safeExpr(_, ctx))
       case Trees.StructLit(_, fs, _) => fs.flatMap((_, e) => safeExpr(e, ctx))
       case Trees.Block(stmts, _)     =>
         val (here, _) = stmtEnv(stmts, ctx)
@@ -250,15 +237,11 @@ final private class LinearChecker(unit: Quantified, symbols: SymbolTable, typing
           checkedIssues(b, ctx, overflow, zero)
         else if isFloat(tpe) then Nil
         else
-          method.toList.flatMap { (capName, memberName) =>
-            val cap = symbols.prelude(capName)
-            val mid = symbols.membersOf(cap).find(_.name == memberName).map(_.id)
-            mid.toList.flatMap { m =>
-              val row = typeRow(symbols(m).info, b.span, ctx)
-              val body = operatorBodyIssues(tpe, cap, m, capName, memberName, ctx, b.span)
-              row ++ body
-            }
-          }
+          for
+            (cap, name) <- method.toList
+            m <- symbols.preludeMember(cap, name).toList
+            issue <- typeRow(m.info, b.span, ctx) ++ operatorBodyIssues(tpe, m.owner, m.id, cap, name, ctx, b.span)
+          yield issue
       operands ++ checks
 
   private def safeUnaryOp(u: Trees.UnaryOp, ctx: Ctx): List[Issue] =
@@ -270,12 +253,8 @@ final private class LinearChecker(unit: Quantified, symbols: SymbolTable, typing
         case Some(Resolution.Arith(o, _)) => o
         case _                            => true
       operand ++ checkedIssues(u, ctx, overflow, zero = false)
-    else
-      val cap = symbols.prelude("Numeric")
-      val mid = symbols.membersOf(cap).find(_.name == "negate").map(_.id)
-      val row = mid.toList.flatMap(m => typeRow(symbols(m).info, u.span, ctx))
-      val body = mid.toList.flatMap(m => methodBodyIssues(tpe, cap, m, Nil, ctx, u.span))
-      operand ++ row ++ body
+    else if MemberBodies.literal(u).isDefined then operand
+    else operand ++ memberIssues("Numeric", "negate", tpe, u.span, ctx)
 
   private def checkedIssues(t: Tree, ctx: Ctx, overflow: Boolean, zero: Boolean): List[Issue] =
     if pathExcluded(t) then Nil
@@ -568,12 +547,6 @@ final private class LinearChecker(unit: Quantified, symbols: SymbolTable, typing
         val key = StateKey(summaries.treeId(fn), ctx.evidence, ctx.abortive, ctx.prelude)
         summarize(key, bindings0.toList, body, body.span, ctx, captures = false)
 
-  private def preludeMember(capName: String, memberName: String): Option[(SymbolId, SymbolId)] =
-    for
-      cap <- symbols.prelude.get(capName)
-      m <- symbols.membersOf(cap).find(_.name == memberName)
-    yield (cap, m.id)
-
   private def isBuiltinType(t: Type): Boolean = zonk(t) match
     case Type.PrimType(n)       => Satisfaction.primitives(n)
     case Type.TypeRef(id, args) => args.isEmpty && symbols.builtinData(id)
@@ -702,20 +675,20 @@ final private class LinearChecker(unit: Quantified, symbols: SymbolTable, typing
     def direct(member: SymbolId, actuals: List[Set[Target]]): Option[List[Issue]] =
       bodyFor(tz, member).filterNot(_.prelude).map(b => analyzeMethodFn(b.fn, actuals, ctx))
     def anyBody(memberName: String): Option[List[Issue]] =
-      preludeMember(capName, memberName).flatMap((_, m) => direct(m, Nil))
+      symbols.preludeMember(capName, memberName).flatMap(m => direct(m.id, Nil))
     def derived(): List[Issue] =
       tz match
         case Type.TypeRef(id, _) if symbols(id).kind == SymKind.Data =>
           fallbackMethodIssues(tz, capId, memberId, ctx, at)
         case Type.TupleType(_) => fallbackMethodIssues(tz, capId, memberId, ctx, at)
         case _                 => Nil
-    val byOrd = preludeMember("Ord", "compare").flatMap((_, m) => direct(m, Nil))
+    val byOrd = symbols.preludeMember("Ord", "compare").flatMap(m => direct(m.id, Nil))
     memberName match
       case "eq" => anyBody("eq").getOrElse(derived())
       case "lt" => anyBody("lt").orElse(byOrd).getOrElse(derived())
       case "le" =>
         anyBody("le")
-          .orElse(preludeMember("StrictPartialOrd", "lt").flatMap((_, m) => direct(m, Nil)))
+          .orElse(symbols.preludeMember("StrictPartialOrd", "lt").flatMap(m => direct(m.id, Nil)))
           .orElse(byOrd)
           .getOrElse(derived())
       case _ => methodBodyIssues(tz, capId, memberId, Nil, ctx, at)

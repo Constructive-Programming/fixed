@@ -37,7 +37,7 @@ Each is a known gap, to be closed by the phase named.
 | The prelude's `Numeric` gains `add`, `sub`, `mul`, `div`, `rem`, `negate` | `spec/stdlib.md` §4.9 has them, the shipped prelude does not | this phase (4.1.M6) |
 | A clone is produced by lowering the typed tree again with the types substituted | Rule CM5.1 allows it; substitution on Core is checked against it in tests | when the body tier ships Core |
 | Witness records with a type-parameter argument are built only where an example needs one; otherwise `B005` | no example needs one yet | on demand |
-| A float literal in a `Numeric` position has no baseline compilation | `from_f64` does not exist | the standard library |
+| ~~A float literal in a `Numeric` position has no baseline compilation~~ | `from_f64` does not exist | **closed 2027-01-01**: the literal is a `fromDecimal`, which the table of `FromDecimal` holds (`docs/plans/implementation-plan.md`, item 62) |
 
 ## 3. What success means, and what failure looks like
 
