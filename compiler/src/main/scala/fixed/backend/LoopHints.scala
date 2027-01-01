@@ -8,16 +8,26 @@ private[backend] object LoopHints:
   /** ponytail: a fixed count of steps, whatever a step costs; weigh the body if code size suffers. */
   private val most = 8
 
-  /** What LLVM is told of a loop: to unroll it whole, or to leave it as it is. */
+  /** What LLVM is told of a loop: to unroll it whole, to leave it as it is, or not to unroll it. That is for the later
+    * rounds of [[FirstStep]]: copies of a chain of remainders wait for each other, so they are more code and slower.
+    */
   enum Hint(val text: String):
     case Unrolled extends Hint("!{!\"llvm.loop.unroll.full\"}")
     case Scalar extends Hint("!{!\"llvm.loop.vectorize.enable\", i1 false}")
+    case Rolled extends Hint("!{!\"llvm.loop.unroll.disable\"}")
 
-  /** The loops of `fns` that have a hint, each with the number of its node. */
+  /** The loops of `fns` that have a hint, each with the number of its node. The last hint of a loop is the one it gets. */
   def apply(fns: List[Fn]): Map[String, (Hint, Int)] =
-    val unrolled = short(fns)
-    val hinted = unrolled.toList.map(_ -> Hint.Unrolled) ++ searches(fns).filterNot(unrolled).map(_ -> Hint.Scalar)
-    hinted.sortBy(_._1).zip(LazyList.from(Hint.values.length)).map { case ((f, h), n) => f -> (h, n) }.toMap
+    val later = fns.map(_.name).filter(FirstStep.isLater)
+    val hinted = later.map(_ -> Hint.Rolled) ++ searches(fns).map(_ -> Hint.Scalar) ++
+      short(fns).map(_ -> Hint.Unrolled)
+    hinted.toMap.toList.sortBy(_._1).zip(LazyList.from(Hint.values.length)).map { case ((f, h), n) =>
+      f -> (h, n)
+    }.toMap
+
+  /** The loops of `hinted` whose rounds are not to be split over rows: all but the later rounds of a loop. */
+  def whole(hinted: Iterable[(String, (Hint, Int))]): Iterable[String] =
+    hinted.collect { case (f, (hint, _)) if hint != Hint.Rolled => f }
 
   /** The metadata nodes of `loops`, one each, last in the module. */
   def nodes(loops: Iterable[(Hint, Int)]): String =

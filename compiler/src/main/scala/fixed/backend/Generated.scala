@@ -127,7 +127,9 @@ private[backend] trait Generated:
     val member = if para then "para" else "fold"
     val (down, up) =
       (generatedName(data, args, s"${member}Down", shown(r)), generatedName(data, args, s"${member}Up", shown(r)))
-    if member == "fold" && args.forall(typeParamsIn(_).isEmpty) then mandatoryDerived ++= List(down, up)
+    if member == "fold" then
+      foldLoops ++= List(down, up)
+      if args.forall(typeParamsIn(_).isEmpty) then mandatoryDerived ++= List(down, up)
     val bottom = emptyTag(data)
 
     /** A frame's tag differs from that of the empty cell `enterLoop` passes, the bottom of the

@@ -1172,6 +1172,36 @@ fx_string *fx_str_concat(fx_string *a, fx_string *b) {
     return s;
 }
 
+fx_string *fx_str_append(fx_string *a, fx_string *b);
+
+/* A text of at most ten digits outside the heap. Its count is that of a cell in use, so that no function takes it for a
+   static one and keeps it. */
+typedef union {
+    fx_string text;
+    char room[sizeof(fx_string) + 11];
+} digits_text;
+
+static fx_string *digits_of(digits_text *d, uint32_t v) {
+    int n = 1;
+    for (uint32_t w = v; w >= 10; w /= 10) n++;
+    d->text.h.rc = 1;
+    d->text.len = n;
+    do d->text.bytes[--n] = (char)('0' + v % 10);
+    while (v /= 10);
+    return &d->text;
+}
+
+/* `fx_str_concat` and `fx_str_append` of the decimal text of `v`, which gets no cell (`Digits.scala`). */
+fx_string *fx_str_concat_u32(fx_string *a, uint32_t v) {
+    digits_text d;
+    return fx_str_concat(a, digits_of(&d, v));
+}
+
+fx_string *fx_str_append_u32(fx_string *a, uint32_t v) {
+    digits_text d;
+    return fx_str_append(a, digits_of(&d, v));
+}
+
 bool fx_str_eq(fx_string *a, fx_string *b) {
     return a->len == b->len && bytes_cmp(a->bytes, b->bytes, a->len) == 0;
 }

@@ -89,7 +89,7 @@ final class EmitLLVM(
   def program(fns: List[Fn]): String =
     hinted ++= LoopHints(fns)
     entries ++= Core.indirectEntries(fns)
-    val counted = Rows(fns, entries.toSet ++ exports.keySet ++ hinted.keySet)
+    val counted = Rows(fns, entries.toSet ++ exports.keySet ++ LoopHints.whole(hinted))
     if counted.loops.nonEmpty then declared("rows") = Rows.declarations
     rows.withValue(counted)(module(counted.fns))
 

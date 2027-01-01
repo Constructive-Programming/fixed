@@ -43,6 +43,25 @@ library, that proves properties of small models of Fixed.
   and local `fx_kframe` theorems below, all 15 continuation theorems are
   audited for custom axioms in `formal/Fixed/Audit.lean`.
 
+- **Handlers without a saved continuation.** Where each operation is
+  followed by the rest of the subject as a function, as the compiler builds
+  a handler whose rest it knows, a `handle` and a copy
+  of its subject that runs the clause at the operation, with a call of the
+  rest for each `resume`, reach the same outcomes on every stack
+  (`local_clause_equiv` in `formal/Fixed/LocalClause.lean`). This covers
+  any number of resumptions, also none, a failure that the `handle` catches
+  in one of them, and a clause that fails after some. The copy finds the
+  handlers that the subject found, except at a border (`uninstalled`,
+  `uninstalled_needs_no_border`). Runs without an end are not covered.
+
+- **A fold of a list in sight.** Where a function writes out a list and
+  folds it, the compiler may run the loops of the `fold` itself and leave
+  only the calls of its functions. For a small core language, what is left
+  does the same operations in the same order, with the same value or failure
+  (`read_eval` in `formal/Fixed/Spines.lean`). For any such list no loop and
+  no cell is left (`fold_unfolds`), and the result is that of the recursive
+  definition (`fold_correct`). Reference counts are not part of this model.
+
 - **The runtime heap.** A model of the compiler's C runtime, function by
   function: moved fields, static and frame cells, fields filled after their
   cell is built, cells rebuilt in place. Whatever a program does within the
@@ -135,7 +154,8 @@ library, that proves properties of small models of Fixed.
   with deterministic pure and trapping operations and fueled evaluation
   (`formal/Fixed/RecursiveInline.lean`): ANF splicing (`splice_equiv`),
   continuation splitting across `if` (`split_equiv`), once-only self-inlining
-  (`inline_call_equiv`), and replacing a later self-call with the result of a
+  (`inline_call_equiv`), the body of a helper in place of its call
+  (`helper_equiv`), and replacing a later self-call with the result of a
   dominating pure deterministic call on the same argument
   (`share_dominating_equiv`) preserve values, traps, and divergence identically
   for duplicable values. Modular `BitVec w` affine identities
@@ -146,6 +166,15 @@ library, that proves properties of small models of Fixed.
   linear/affine resources, and trap reordering are excluded. As with the other
   proofs, this verifies the modeled ANF rewrites rather than a verified
   translation of the Scala compiler or LLVM code generation.
+
+- **First round of a loop apart.** Where every state that a round makes passes a
+  check, the later rounds may leave it out (`formal/Fixed/FirstStep.lean`,
+  `peel_equiv`). The loop gives the same result or fails in the same round, and
+  one of no rounds gives what it was given (`peel_zero`). The ranges that the
+  compiler computes for `+`, `-`, `*`, `/` and `%` hold (`mul_range`,
+  `div_range`, `rem_range`). A counterexample (`unproved_start_differs`) shows
+  why the first round keeps its checks. This is the model of the change, not of
+  the Scala code or of LLVM.
 
 - **Fixed-width bit manipulation.** Over `BitVec w` (`formal/Fixed/BitOps.lean`):
   poison-free safe-count LLVM shift lowering agrees with total `u64`-distance

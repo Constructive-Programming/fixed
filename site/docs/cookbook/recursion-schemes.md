@@ -193,6 +193,10 @@ measurement):
   adding `Diverge` of its own (while preserving any effects `step`
   performs). A right fold of a list, `para`, and effectful steps are
   not fused.
+- A `fold` with a function for each variant, or a `foldRight`, of a short
+  list that the same function writes out may build no list: only the calls
+  of its functions are left (`spec/compilation_model.md` Rule CM5.5). This
+  is no guarantee, and a left fold of such a list stays a loop.
 - The fold may be in another function the structure is passed to (a
   consumer, `fn total(xs: List of N is Numeric, z: N) -> N`), and the
   `map`s in functions between (transformers, `fn twice(xs) =
@@ -316,9 +320,11 @@ has them where its fields do. The elements of an array are its fields, so an
 is `Array(1, 2, 3)`, and an array comes before a longer one that it begins.
 
 Text that grows at its end is cheap: `s.concat(x)` adds to `s` in place when
-nothing else holds `s`, so a loop that hands on `s.concat(x)` is linear. A step
-that puts text *before* `rest()`, as `Print` does above, copies what `rest()`
-gave once for each field. The derived `show` does not.
+nothing else holds `s`, so a loop that hands on `s.concat(x)` is linear. The
+digits of a `u32` in `s.concat(n.show())` go there directly, with no text for
+`n.show()` alone. A step that puts text *before* `rest()`, as `Print` does
+above, copies what `rest()` gave once for each field. The derived `show` does
+not.
 
 ## Folding over the parts
 

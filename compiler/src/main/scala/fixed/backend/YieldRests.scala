@@ -35,7 +35,7 @@ private[backend] object YieldRests:
     case _                         => false
   }
 
-  private def plain(t: CType): Boolean = t match
+  private[backend] def plain(t: CType): Boolean = t match
     case _: CType.Slot | CType.Witness | CType.Table | CType.Position | CType.Hole => false
     case CType.Words(ts)                                                           => ts.forall(plain)
     case _                                                                         => true
@@ -50,13 +50,84 @@ private[backend] object YieldRests:
 
   /** How many returns of `e` a rest of type `t` follows: a unit of another type stands for dead code after an abort. */
   private def returns(e: Expr, t: CType): Int = e match
-    case LastBranch(rhs) => Core.branches(rhs).map(returns(_, t)).sum
-    case Let(_, _, b)    => returns(b, t)
-    case Ret(a)          => if dead(a, t) then 0 else 1
-    case Dup(_, b)       => returns(b, t)
-    case Drop(_, b)      => returns(b, t)
+    case _ if Aborts.fails(e) => 0
+    case LastBranch(rhs)      => Core.branches(rhs).map(returns(_, t)).sum
+    case Let(_, _, b)         => returns(b, t)
+    case Ret(a)               => if dead(a, t) then 0 else 1
+    case Dup(_, b)            => returns(b, t)
+    case Drop(_, b)           => returns(b, t)
 
-  private def dead(a: Atom, t: CType): Boolean = a == Atom.UnitC && t != CType.Unit
+  private[backend] def dead(a: Atom, t: CType): Boolean = a == Atom.UnitC && t != CType.Unit
+
+  /** How many `let`s may still be added to a function and its copies. */
+  final class Room(lets: Int):
+    private val left = AtomicInteger(lets)
+
+    /** Whether `lets` more may be added, which are then. */
+    def take(lets: Int): Boolean = lets <= left.get && left.addAndGet(-lets) >= 0
+
+  /** Code of `fns` put in another place, with new names for what it binds. They end in `mark`, which is of one pass, and
+    * a number: the names of two passes differ, though each counts from 1.
+    */
+  abstract class Moving(fns: List[Fn], tracked: String => Boolean, onFresh: (Var, Var) => Unit, mark: Char):
+    protected val byName: Map[String, Fn] = fns.map(f => f.name -> f).toMap
+    private val ids = Iterator.from(1)
+    protected def next(): Int = ids.next()
+
+    /** `now`, less the functions that ran in `fns` and that no call or value needs any more. One that never ran keeps
+      * what it calls, as later passes read its code.
+      */
+    protected def needed(now: List[Fn], running: List[Fn] => Set[String]): List[Fn] =
+      val after = now.map(f => f.name -> f).toMap
+      val stay = Core.reach(running(now) ++ (after.keySet -- running(fns)), after)
+      now.filter(f => stay(f.name))
+
+    protected def fresh(v: Var): Var = fresh(v, v.ctype)
+
+    protected def fresh(v: Var, t: CType): Var =
+      val to: Var = Var(s"${v.name}$$$mark${next()}", t)
+      onFresh(v, to)
+      to
+
+    protected def instead(a: Atom, sub: Map[String, Atom]): Atom = a match
+      case v: Var => sub.getOrElse(v.name, v)
+      case other  => other
+
+    /** `e` with its free variables replaced as `sub` says, and every variable it binds a new one. */
+    protected def renamed(e: Expr, sub: Map[String, Atom]): Expr = Needs.copied(renaming(e, sub, _))
+
+    private def renaming(e: Expr, sub: Map[String, Atom], named: (Var, Var) => Unit): Expr =
+      def atom(a: Atom): Atom = instead(a, sub)
+      e match
+        case Ret(a)         => Ret(atom(a))
+        case Dup(x, b)      => Dup(x, renaming(b, sub, named))
+        case Drop(x, b)     => Drop(x, renaming(b, sub, named))
+        case Let(x, rhs, b) =>
+          val to = x.ctype match
+            case CType.Slot(w) =>
+              fresh(
+                x,
+                sub.get(w).fold(x.ctype) {
+                  case v: Var => CType.Slot(v.name)
+                  case _      => x.ctype
+                }
+              )
+            case _ => fresh(x)
+          named(x, to)
+          Let(to, rhs.mapAtoms(atom).mapBranches(renaming(_, sub, named)), renaming(b, sub.updated(x.name, to), named))
+
+    /** Whether `e`, which reads `params`, may be moved. A slot may be bound in it, as the payload of a failure, if its
+      * witness is too.
+      */
+    protected def movable(e: Expr, params: List[Var]): Boolean =
+      val (outer, bound) = (params ++ e.freeVars, Core.lets(e).map(_._1))
+      val witnesses = bound.filter(_.ctype == CType.Witness).map(_.name).toSet
+      def local(t: CType) = t match
+        case CType.Slot(w) => witnesses(w)
+        case CType.Witness => true
+        case _             => plain(t)
+      !handles(e) && outer.forall(v => plain(v.ctype)) && bound.forall(v => local(v.ctype)) &&
+      !(outer ++ bound).exists(v => tracked(v.name))
 
   /** @param yields  the functions that may yield
     * @param skip    functions left as they are, by name
@@ -69,9 +140,7 @@ private[backend] object YieldRests:
       skip: String => Boolean,
       tracked: String => Boolean,
       onFresh: (Var, Var) => Unit
-  ):
-    private val byName = fns.map(f => f.name -> f).toMap
-    private val ids = Iterator.from(1)
+  ) extends Moving(fns, tracked, onFresh, 'r'):
     private val copies = scala.collection.mutable.ListBuffer.empty[Fn]
 
     /** `fns` with rests moved, if any of them yields. */
@@ -80,48 +149,6 @@ private[backend] object YieldRests:
         if !yields(f.name) || skip(f.name) || !plain(f.ret) then f else f.copy(body = Walk(f.name).walk(f.body, f.ret))
       }
       moved ++ copies
-
-    private def fresh(v: Var): Var = fresh(v, v.ctype)
-
-    private def fresh(v: Var, t: CType): Var =
-      val to: Var = Var(s"${v.name}$$r${ids.next()}", t)
-      onFresh(v, to)
-      to
-
-    /** `e` with its free variables replaced as `sub` says, and every variable it binds a new one. */
-    private def renamed(e: Expr, sub: Map[String, Atom]): Expr =
-      def atom(a: Atom): Atom = a match
-        case v: Var => sub.getOrElse(v.name, v)
-        case other  => other
-      e match
-        case Ret(a)         => Ret(atom(a))
-        case Dup(x, b)      => Dup(x, renamed(b, sub))
-        case Drop(x, b)     => Drop(x, renamed(b, sub))
-        case Let(x, rhs, b) =>
-          val to = x.ctype match
-            case CType.Slot(w) =>
-              fresh(
-                x,
-                sub.get(w).fold(x.ctype) {
-                  case v: Var => CType.Slot(v.name)
-                  case _      => x.ctype
-                }
-              )
-            case _ => fresh(x)
-          Let(to, rhs.mapAtoms(atom).mapBranches(renamed(_, sub)), renamed(b, sub.updated(x.name, to)))
-
-    /** Whether `e`, which reads `params`, may be moved. A slot may be bound in it, as the payload of a failure, if its
-      * witness is too.
-      */
-    private def movable(e: Expr, params: List[Var]): Boolean =
-      val (outer, bound) = (params ++ e.freeVars, Core.lets(e).map(_._1))
-      val witnesses = bound.filter(_.ctype == CType.Witness).map(_.name).toSet
-      def local(t: CType) = t match
-        case CType.Slot(w) => witnesses(w)
-        case CType.Witness => true
-        case _             => plain(t)
-      !handles(e) && outer.forall(v => plain(v.ctype)) && bound.forall(v => local(v.ctype)) &&
-      !(outer ++ bound).exists(v => tracked(v.name))
 
     private def reaches(from: Set[String], to: String): Boolean = Core.reach(from, byName).contains(to)
 
@@ -138,10 +165,7 @@ private[backend] object YieldRests:
       case Ret(_)     => true
 
     /** The rests moved within `self`, a function or a copy of one, with `left` `let`s still to add. */
-    final private class Walk(self: String, left: AtomicInteger = AtomicInteger(maxAdded)):
-
-      private def afford(lets: Int): Boolean =
-        lets <= left.get && left.addAndGet(-lets) >= 0
+    final private class Walk(self: String, left: Room = Room(maxAdded)):
 
       def walk(e: Expr, rt: CType): Expr = e match
         case Let(x, rhs, code) if code != Ret(x) && mayYield(rhs) =>
@@ -165,7 +189,7 @@ private[backend] object YieldRests:
             case _                        =>
               val cases = Core.branches(rhs)
               Option.when(cases.forall(!handles(_)) &&
-                afford(cases.map(returns(_, rest.x.ctype)).sum * size(rest.code)))(
+                left.take(cases.map(returns(_, rest.x.ctype)).sum * size(rest.code)))(
                 branched(rhs, rest, rt)(followed(_, rest, rt))
               )
 
@@ -174,17 +198,17 @@ private[backend] object YieldRests:
         val added = size(g.body) + returns(g.body, rest.x.ctype) * size(rest.code)
         if size(g.body) > maxLets || !movable(g.body, g.params) || reaches(callees - g.name, g.name) then None
         else if !callees(g.name) then
-          Option.when(afford(added))(
+          Option.when(left.take(added))(
             followed(renamed(g.body, g.params.map(_.name).zip(args).toMap), rest, rt)
           )
         else
           val back = Core.callees(rest.code)
           Option.when(
-            !back(self) && !reaches(back, self) && loops(g.name, g.body, tail = true) && afford(added)
+            !back(self) && !reaches(back, self) && loops(g.name, g.body, tail = true) && left.take(added)
           )(copied(g, args, rest, rt))
 
       private def copied(g: Fn, args: List[Atom], rest: Rest, rt: CType): Expr =
-        val name = s"${g.name}@rest:${ids.next()}"
+        val name = s"${g.name}@rest:${next()}"
         val params = g.params.map(fresh)
         val live = rest.live
         val carried = live.map(fresh)
@@ -198,7 +222,7 @@ private[backend] object YieldRests:
       private def result(rest: Rest, rt: CType): Var =
         Core.result(rest.code) match
           case v: Var if v.ctype == rt => fresh(v)
-          case _                       => Var(s"rest.${ids.next()}", rt)
+          case _                       => Var(s"rest.${next()}", rt)
 
       private def branched(rhs: Rhs, rest: Rest, rt: CType)(f: Expr => Expr): Expr =
         val out = result(rest, rt)
@@ -211,6 +235,7 @@ private[backend] object YieldRests:
           rt: CType,
           loop: Option[(String, String, List[Var])] = None
       ): Expr = e match
+        case _ if Aborts.fails(e)            => e
         case Ret(a) if dead(a, rest.x.ctype) => e
         case Ret(a)                          =>
           val x = fresh(rest.x)
