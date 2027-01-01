@@ -240,7 +240,6 @@ final private[qtt] class Walk(
             }
       case Trees.Ascribed(e, _, _)  => expr(e, pos, env)
       case Trees.Block(stmts, _)    => block(t, stmts, pos, env)
-      case Trees.DoExpr(stmts, _)   => block(t, stmts, pos, env)
       case Trees.IfExpr(c, a, b, _) =>
         expr(c, Pos.Borrow, env)
         alternatives(List(a, b).map(branch => (branch, () => expr(branch, pos, env))))
@@ -294,10 +293,7 @@ final private[qtt] class Walk(
     stmts.zipWithIndex.foldLeft(env0) { case (env, (s, i)) =>
       s match
         case Trees.LetExpr(p, init, _) => provenance(p, init, env).getOrElse(let(s, p, init, env, introduced))
-        case Trees.DoBind(p, e, _)     =>
-          expr(e, Pos.Move, env)
-          patternBinders(p, typeOf(p)).foldLeft(env)((inner, b) => inner + (nameOf(b._1) -> Bound.Plain))
-        case f: Trees.FnDecl =>
+        case f: Trees.FnDecl           =>
           val sym = unit.resolutionOf(f).collect { case Resolution.NestedFn(id) => id }
           val inner = env + (f.name -> Bound.LocalFn(f, sym))
           localFn(f, inner)

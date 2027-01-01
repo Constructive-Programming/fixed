@@ -3,9 +3,18 @@
    spec/syntax_grammar.ebnf
    ============================================================
 
-   Status:        DRAFT v0.4.37
+   Status:        DRAFT v0.4.38
    Extracted from: examples/01_basics.fixed .. examples/11_properties.fixed
-   Last revised:  2026-12-31
+   Last revised:  2027-01-01
+
+   Refinements in v0.4.38
+   ----------------------
+   `DoExpr` (`do: ...`) and `DoBindStmt` (`pat <- expr`) removed
+   (owner's decision of 2027-01-01): algebraic effects provide direct-
+   style sequencing with ordinary `let` bindings and effect-polymorphic
+   `map`/`fold`, replacing `Monad` and `do`-notation. `do` is no longer
+   a reserved word and `<-` is no longer a token. Multi-line `handle`
+   subjects use a helper function or handler combinator (`withX(() -> …)`).
 
    Refinements in v0.4.37
    ----------------------
@@ -510,7 +519,7 @@
    **Trailing continuation.** If the line ends with one of the following
    tokens, the next physical line continues the same logical line:
      `+`, `-`, `*`, `/`, `%`, `&&`, `||`, `==`, `!=`, `<`, `>`, `<=`,
-     `>=`, `|>`, `->`, `=>`, `=`, `<-`, `.`, `is`, `extends`, `implies`.
+     `>=`, `|>`, `->`, `=>`, `=`, `.`, `is`, `extends`, `implies`.
 
    The dual-mode tokens `=`, `->`, `=>`, `:` are block-introducers
    that re-engage the off-side rule even inside parens. After one of
@@ -598,14 +607,15 @@ INDENT          = (* synthetic token: opening of a more-indented block *) ;
 DEDENT          = (* synthetic token: closing of an indented block *) ;
 
    (* KEYWORDS:
-     affine  as          cap         data        do          effect
-     else    extends     false       fip         fn          forall
-     handle  if          implies     impossible  in          is
-     let     linear      match       mod         multishot   of
-     par     Part        prop        pub         resume      return
-     satisfies Self      self        suchThat    true        type
-     unreachable use     using       with                                 *)
+     affine  as          cap         data        effect      else
+     extends false       fip         fn          forall      handle
+     if      implies     impossible  in          is          let
+     linear  match       mod         multishot   of          par
+     Part    prop        pub         resume      return      satisfies
+     Self    self        suchThat    true        type        unreachable
+     use     using       with                                             *)
    (* `phantom` removed in v0.4.1 — phantom-ness is now inferred from usage.
+   `do` removed in v0.4.38 — algebraic effects replace monadic `do`-notation.
    `linear` added in v0.4.2 — modifier on `effect` declarations and operations.
    `affine` and `multishot` added in v0.4.29 — the other two resumption
    contracts on `effect` declarations and operations.
@@ -1469,7 +1479,6 @@ AtomExpr
     | IfExpr
     | MatchExpr
     | HandleExpr
-    | DoExpr
     | StructLiteralExpr
     ;
 
@@ -1564,7 +1573,8 @@ MatchGuard
     ;
 
 (* HandleExpr: `handle SUBJECT: clauses`. SUBJECT is a single Expr; for
-   multi-line subjects, wrap a do-block: `handle (do: …): …`. *)
+   multi-line subjects, use a local helper function or a handler
+   combinator (`withX(() -> …)`). *)
 HandleExpr
     = "handle" Expr ":" HandlerClauseList
     ;
@@ -1589,25 +1599,6 @@ HandlerParamList
 
 HandlerParam
     = Pattern ( ":" TypeExpr )?
-    ;
-
-(* DoExpr: `do: BIND* FINAL`. Final form must be a non-bind expression. *)
-DoExpr
-    = "do" ":" DoBody
-    ;
-
-DoBody
-    = DoFinalExpr                                                  (* inline single-expr *)
-    | NEWLINE INDENT ( DoBindStmt NEWLINE )* DoFinalExpr NEWLINE? DEDENT
-    ;
-
-(* As built, the parser takes a Pattern before `<-`, held irrefutable (`spec/pattern_matching.md` Rule M10.1). *)
-DoBindStmt
-    = LOWER_IDENT "<-" Expr
-    ;
-
-DoFinalExpr
-    = Expr
     ;
 
 (* StructLiteralExpr keeps brace syntax — it is a record/struct
@@ -1672,10 +1663,10 @@ Whitespace       = (* space; tab is a v0.3 error *) ;
         off-side rule is re-enabled within the body even inside
         brackets.
 
-   N5 — Multi-line handle subjects (accepted)
-        The canonical form is `handle (do: …): …`. If the parens-
-        around-do pattern proves verbose at scale, revisit with a two-
-        block syntax such as `handle: SUBJECT  with: CLAUSES`.
+   N5 — Multi-line handle subjects (resolved in v0.4.38)
+        `do:` was removed in v0.4.38. Multi-line `handle` subjects use a
+        local helper function (`handle inner(): ...`) or a handler
+        combinator (`withX(() -> ...)`), matching `arithmeticOrNone`.
 
    N6 — Tab handling (accepted)
         v0.3 errors on tab indentation. Revisit before bootstrap if

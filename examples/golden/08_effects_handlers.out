@@ -1,0 +1,12 @@
+[info] Starting server...
+Server running on localhost:8080
+[debug] Debug mode enabled
+[DEBUG] Verbose output on
+Alice joined the chat
+Bob joined the chat
+Alice left the chat
+[Alice]: Hello everyone!
+Bob left the chat
+[Alice]: How is it going?
+[Bob]: Hi Alice!
+[Bob]: All good here.

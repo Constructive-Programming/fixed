@@ -63,7 +63,6 @@ object FixedSyntax extends SyntaxHighlighter {
         "else",
         "match",
         "handle",
-        "do",
         "let",
         "resume",
         "return",

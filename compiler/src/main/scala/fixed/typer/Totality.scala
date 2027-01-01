@@ -865,7 +865,6 @@ object Totality:
             case other => applied(other, List(lhs), Some(t))
           go(lhs)
         case Trees.Block(stmts, _)                => sequence(stmts, c, locals, env, nested)
-        case Trees.DoExpr(stmts, _)               => sequence(stmts, c, locals, env, nested)
         case l: Trees.LambdaExpr                  => lambda(l, Map.empty)
         case Trees.MatchExpr(scrutinee, cases, _) =>
           go(scrutinee)
@@ -949,9 +948,6 @@ object Totality:
                 inference.possible(c, init, lt, e.keySet).filter(_.nonEmpty).fold(lt - name)(ts => lt + (name -> ts))
               case _ => lt -- names
             (e ++ patternEnv(p), n, lt1)
-          case Trees.DoBind(p, x, _) =>
-            walk(x, c, e, n, lt)
-            (e ++ patternEnv(p), n, lt -- inference.patternNames(p))
           case f: Trees.FnDecl =>
             s.types.resolution(f) match
               case Some(Resolution.NestedFn(id)) =>

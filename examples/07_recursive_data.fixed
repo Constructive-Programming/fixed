@@ -13,9 +13,7 @@
 //   - Building a binary search tree (insert, search, traversals)
 //   - match for data types (Tree, Expr, Nat, Ordering) — all concrete
 //
-// This example does not compile yet: the compiler reports errors on names
-// the prelude does not provide yet (`max`, `concat`, `foldLeft`, `toF64`
-// of `u64`; T001) (README, "Status").
+// This example compiles and runs end to end.
 
 use std.io.Console
 
@@ -79,11 +77,17 @@ fn countNodes(expr: Expr) -> u64 with Overflow =
         (inner) -> 1 + inner,
     )
 
+fn maxU64(a: u64, b: u64) -> u64 =
+    if a > b: a else: b
+
+fn appendList(left: List of A, right: List of A) -> List of A =
+    left.foldRight(right, (x, acc) -> List.Cons(x, acc))
+
 fn exprDepth(expr: Expr) -> u64 with Overflow =
     expr.fold(
         (_) -> 1,
-        (l, r) -> 1 + max(l, r),
-        (l, r) -> 1 + max(l, r),
+        (l, r) -> 1 + maxU64(l, r),
+        (l, r) -> 1 + maxU64(l, r),
         (inner) -> 1 + inner,
     )
 
@@ -99,7 +103,7 @@ fn inOrder(tree: Tree of A) -> List of A =
     tree.fold(
         (v) -> List.Cons(v, List.Nil),                          // Leaf
         (leftList, v, rightList) ->                            // Branch
-            concat(leftList, List.Cons(v, rightList)),
+            appendList(leftList, List.Cons(v, rightList)),
         () -> List.Nil,                                          // Empty
     )
 
@@ -108,7 +112,7 @@ fn preOrder(tree: Tree of A) -> List of A =
     tree.fold(
         (v) -> List.Cons(v, List.Nil),                          // Leaf
         (leftList, v, rightList) ->                            // Branch
-            List.Cons(v, concat(leftList, rightList)),
+            List.Cons(v, appendList(leftList, rightList)),
         () -> List.Nil,                                          // Empty
     )
 
@@ -171,7 +175,7 @@ fn search(tree: Tree of (A is Ord), target: A) -> bool =
     )
 
 fn fromList(items: List of (A is Ord)) -> Tree of A =
-    foldLeft(items, Tree.Empty, (tree, item) -> insert(tree, item))
+    items.fold(Tree.Empty, (tree, item) -> insert(tree, item))
 
 // =========================================================================
 // Anamorphism (unfold): build a recursive structure from a seed
@@ -274,18 +278,18 @@ fn optimize(expr: Expr) -> Expr =
         (_, leftOpt, _, rightOpt) ->
             let (left, right) = (leftOpt(), rightOpt())
             match (left, right):
-                (Expr.Lit(0.0), _) => right
-                (_, Expr.Lit(0.0)) => left
+                (Expr.Lit(v), _) if v.ieeeEq(0.0) => right
+                (_, Expr.Lit(v)) if v.ieeeEq(0.0) => left
                 _ => Expr.Add(left, right),
 
         // Mul: check for x * 0, x * 1, 0 * x, 1 * x
         (_, leftOpt, _, rightOpt) ->
             let (left, right) = (leftOpt(), rightOpt())
             match (left, right):
-                (Expr.Lit(0.0), _) => Expr.Lit(0.0)
-                (_, Expr.Lit(0.0)) => Expr.Lit(0.0)
-                (Expr.Lit(1.0), _) => right
-                (_, Expr.Lit(1.0)) => left
+                (Expr.Lit(v), _) if v.ieeeEq(0.0) => Expr.Lit(0.0)
+                (_, Expr.Lit(v)) if v.ieeeEq(0.0) => Expr.Lit(0.0)
+                (Expr.Lit(v), _) if v.ieeeEq(1.0) => right
+                (_, Expr.Lit(v)) if v.ieeeEq(1.0) => left
                 _ => Expr.Mul(left, right),
 
         // Neg: check for double negation using the ORIGINAL subtree
@@ -305,16 +309,17 @@ fn mapTree(tree: Tree of A, f: A -> B) -> Tree of B =
     )
 
 fn showTree(tree: Tree of (A is Show)) -> String =
-    match tree:
-        Tree.Empty => "."
-        Tree.Leaf(v) => v.show()
-        Tree.Branch(left, v, right) =>
-            "(".concat(showTree(left))
+    tree.fold(
+        (v) -> v.show(),
+        (left, v, right) ->
+            "(".concat(left)
                .concat(" ")
                .concat(v.show())
                .concat(" ")
-               .concat(showTree(right))
-               .concat(")")
+               .concat(right)
+               .concat(")"),
+        () -> ".",
+    )
 
 // =========================================================================
 // Main

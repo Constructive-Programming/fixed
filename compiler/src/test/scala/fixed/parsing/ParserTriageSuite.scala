@@ -110,14 +110,14 @@ class ParserTriageSuite extends FunSuite with ParserTestSupport:
           ) => ()
       case other => fail(s"expected call with two lambdas, the first holding target.fold(…), got $other")
 
-  test("triage: multi-line do-block inside an arg list closes at the outer comma"):
-    /** The `do:` opens on the lambda's line; its block ends at the `,` after `step2(x)`, so `call` gets two
-      * lambda arguments. (Example 06 writes the `do:` on the line below the lambda's `->`.)
+  test("triage: multi-line lambda block inside an arg list closes at the outer comma"):
+    /** The indented lambda body opens below `->`; its block ends at the `,` after `step2(x)`, so `call` gets two
+      * lambda arguments.
       */
     val src =
       """fn f() -> u64 = call(
-        |    (head) -> do:
-        |        x <- step1
+        |    (head) ->
+        |        let x = step1
         |        step2(x),
         |    () -> c,
         |)
@@ -128,9 +128,9 @@ class ParserTriageSuite extends FunSuite with ParserTestSupport:
             List(
               Trees.LambdaExpr(
                 List(Trees.LambdaParam("head", None, None, _)),
-                Trees.DoExpr(
+                Trees.Block(
                   List(
-                    Trees.DoBind(Trees.BinderPat("x", _), Trees.Ident("step1", _), _),
+                    Trees.LetExpr(Trees.BinderPat("x", _), Trees.Ident("step1", _), _),
                     Trees.Apply(Trees.Ident("step2", _), List(Trees.Ident("x", _)), _)
                   ),
                   _
@@ -141,7 +141,7 @@ class ParserTriageSuite extends FunSuite with ParserTestSupport:
             ),
             _
           ) => ()
-      case other => fail(s"expected call with a do-lambda and () -> c, got $other")
+      case other => fail(s"expected call with a multi-line lambda and () -> c, got $other")
 
   test("triage: nested `fn` declaration in a block"):
     onlyFnBody(parseClean("fn outer(x: u64) -> u64 =\n    fn inner(y: u64) -> u64 = y + 1\n    inner(x)\n")) match

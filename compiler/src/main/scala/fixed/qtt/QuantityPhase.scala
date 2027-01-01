@@ -259,7 +259,6 @@ final private class Quantities(unit: Program, contracts: Map[(SymbolId, String),
       case Trees.Pipe(l, f, _)                     => application(f, List(l), env)
       case m: Trees.MethodCall                     => methodCall(m, env)
       case s: Trees.StaticCall                     => staticCall(s, env)
-      case Trees.DoExpr(stmts, _)                  => doBlock(stmts, env)
       case _: Trees.ForallExpr | _: Trees.Implies  => Usage.none
       case other                                   => Usage.sum(Trees.children(other).map(expr(_, env)))
 
@@ -280,14 +279,6 @@ final private class Quantities(unit: Program, contracts: Map[(SymbolId, String),
         val inner = env + (f.name -> Bound.LocalFn(f))
         fn(f, inner).scale(Many) + block(rest, inner)
       case e :: rest => expr(e, env) + block(rest, env)
-
-  /** `do` binds run the rest once per value the monad yields, so the rest scales by ω. */
-  private def doBlock(stmts: List[Tree], env: Env): Usage =
-    stmts match
-      case Trees.DoBind(p, e, _) :: rest =>
-        val bs = binderPats(p)
-        expr(e, env) + record(bs, doBlock(rest, env ++ locals(bs))).scale(Many)
-      case other => block(other, env)
 
   /** A lambda's use of enclosing binders, once per call. */
   private def lambda(l: Trees.LambdaExpr, env: Env): Usage =
@@ -413,7 +404,6 @@ final private class Quantities(unit: Program, contracts: Map[(SymbolId, String),
       case Trees.IfExpr(c, a, b, _) => flow(c, env, direct) + (flow(a, env, direct) join flow(b, env, direct))
       case m: Trees.MatchExpr       => flow(m.scrutinee, env, direct) + casesFlow(m.cases, env, direct)
       case h: Trees.HandleExpr      => flow(h.subject, env, direct) + nestedFlow(h, env)
-      case Trees.DoExpr(stmts, _)   => doFlow(stmts, env, direct)
       case m: Trees.MethodCall      => flow(m.receiver, env, direct) + sumFlow(m.args.getOrElse(Nil), env, direct)
       case s: Trees.StaticCall      => sumFlow(s.args.getOrElse(Nil), env, direct)
       case Trees.Ascribed(e, _, _)  => flow(e, env, direct)
@@ -477,12 +467,6 @@ final private class Quantities(unit: Program, contracts: Map[(SymbolId, String),
       val next = Cap(body.uses, body.escapes)
       if next == cap || left <= 0 then next else step(next, left - 1)
     step(Cap(Zero, false), 8)
-
-  private def doFlow(stmts: List[Tree], env: CapEnv, direct: Boolean): ContinuationFlow =
-    stmts match
-      case Trees.DoBind(p, e, _) :: rest =>
-        flow(e, env, direct) + blockFlow(rest, env -- binderPats(p).flatMap(name), direct).many
-      case other => blockFlow(other, env, direct)
 
   /** What the cases `cs` do, from the first on: a miss runs the suffix; a hit runs the guard and
     * then the body or, when the guard is false, the suffix (Rule Q5.9.a); an unguarded hit runs

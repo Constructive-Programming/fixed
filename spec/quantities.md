@@ -354,7 +354,7 @@ fn g(x: i64) -> i64 with Overflow =
 // x's quantity = 1 + 1 = ω
 ```
 
-**Rule Q5.10.a (A dropped value).** An expression of a block that is not its last and whose type is neither `()` nor `!` gives a value that nothing uses. It is `warning[W070]: the value of this expression is dropped` at the expression (owner's decision of 2026-12-22), whether or not evaluating it performs an effect *(author's choice)*. `let _ = e` drops a value without the warning. A `prop` is a statement and has no value to drop. A `do:` block with a bind (`pat <- m`) sequences its statements and gives no warning.
+**Rule Q5.10.a (A dropped value).** An expression of a block that is not its last and whose type is neither `()` nor `!` gives a value that nothing uses. It is `warning[W070]: the value of this expression is dropped` at the expression (owner's decision of 2026-12-22), whether or not evaluating it performs an effect *(author's choice)*. `let _ = e` drops a value without the warning. A `prop` is a statement and has no value to drop.
 
 ```fixed
 fn f(a: i64) -> i64 with Overflow =

@@ -36,11 +36,9 @@ class CompilerSuite extends munit.FunSuite:
     "M4/M5: examples 01 through 06 compile with no error; their only warnings are W060 for the prelude names they take"
   ):
     val hidden = Map(
-      2 -> List("Sequencing", "Folding", "Filtering", "Empty", "Optional", "Sized", "RandomAccess"),
       3 -> List("Optional", "Fail"),
       4 -> List("Json"),
-      5 -> List("inspect"),
-      6 -> List("Optional")
+      5 -> List("inspect")
     )
     (1 to 6).foreach { i =>
       val f = new java.io.File("examples").listFiles(_.getName.startsWith(f"$i%02d_")).head
@@ -49,10 +47,11 @@ class CompilerSuite extends munit.FunSuite:
       assertEquals(ds.map(_.message.drop(1).takeWhile(_ != '`')), hidden.getOrElse(i, Nil), f.getName)
     }
 
-  test("item 46: examples 09 and 10 have no typer error; the only warning of 10 is T005, of a feature not built"):
-    List("09_" -> Nil, "10_" -> List(DiagCode.T005)).foreach { (prefix, codes) =>
-      val f = new java.io.File("examples").listFiles(_.getName.startsWith(prefix)).head
-      assertEquals(compileFile(f.getPath).diagnostics.map(_.code).distinct, codes, f.getName)
+  test("examples 07 through 11 compile with no typer error"):
+    List("07_" -> List(DiagCode.W060), "08_" -> Nil, "09_" -> Nil, "10_" -> Nil, "11_" -> Nil).foreach {
+      (prefix, codes) =>
+        val f = new java.io.File("examples").listFiles(_.getName.startsWith(prefix)).head
+        assertEquals(compileFile(f.getPath).diagnostics.map(_.code).distinct, codes, f.getName)
     }
 
   test("4.0.M1: the typer hands its recorded types to later phases"):

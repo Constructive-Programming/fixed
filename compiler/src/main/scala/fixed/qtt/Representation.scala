@@ -37,19 +37,28 @@ final class Representation(
     * clause are no part of what represents it: the typer has put each where it is read (Rule 7.3.b), so types that differ
     * in them share their code.
     */
-  def apply(t: Type): Type =
+  def apply(t: Type): Type = applyInner(t, useSolved = true)
+
+  private def applyInner(t: Type, useSolved: Boolean): Type =
     t match
-      case Type.IsBound(bs)                                   => caps(bs).getOrElse(t)
-      case c: Type.CapRef                                     => caps(List(c)).getOrElse(t)
-      case Type.TypeVar(id) if id >= 0 && selections.nonEmpty =>
-        val bs = unit.typing.map(_.unifier.boundsOf(id)).getOrElse(Nil)
-        if bs.nonEmpty then caps(bs).getOrElse(t) else t
-      case Type.ArrowType(l, r, fx) => Type.ArrowType(apply(l), apply(r), fx)
-      case g: Type.Generic          => g.copy(fn = apply(g.fn))
+      case Type.IsBound(bs)                        => caps(bs).getOrElse(t)
+      case c: Type.CapRef                          => caps(List(c)).getOrElse(t)
+      case Type.TypeRef(p, Nil) if isFieldParam(p) =>
+        placedParams.get(p).map(_.toList) match
+          case Some(List(only))  => applyInner(only, useSolved)
+          case Some(_ :: _ :: _) => t
+          case _                 => caps(Members.boundsOf(symbols, p)).getOrElse(t)
+      case Type.TypeVar(id) if id >= 0          => varRep(id, useSolved).getOrElse(t)
+      case Type.AppliedVar(id, args) if id >= 0 =>
+        varRep(id, useSolved) match
+          case Some(Type.TypeRef(d, _)) => Type.TypeRef(d, valuesOf(d) ++ args.map(applyInner(_, useSolved)))
+          case _                        => t.mapChildren(applyInner(_, useSolved))
+      case Type.ArrowType(l, r, fx) => Type.ArrowType(applyInner(l, useSolved), applyInner(r, useSolved), fx)
+      case g: Type.Generic          => g.copy(fn = applyInner(g.fn, useSolved))
       case Type.TypeRef(d, args)    =>
         val values = valuesOf(d)
-        Type.TypeRef(d, values ++ args.drop(values.size).map(apply))
-      case other => other.mapChildren(apply)
+        Type.TypeRef(d, values ++ args.drop(values.size).map(applyInner(_, useSolved)))
+      case other => other.mapChildren(applyInner(_, useSolved))
 
   /** The values of `d`'s `of` clause, each left open. */
   private def valuesOf(d: SymbolId): List[Type] =
@@ -68,26 +77,86 @@ final class Representation(
     val bounds = Representation.bounds(t)
     represented.getOrElseUpdate(bounds, satisfying(bounds)).left.getOrElse(Nil)
 
+  /** Solutions of choice-point type variables and any type variables constrained by their bounds once a data
+    * representation is chosen for them.
+    */
+  private lazy val solvedVars: Map[Int, Type] =
+    unit.typing.fold(Map.empty[Int, Type]) { s =>
+      val chosen = mutable.HashMap.empty[Int, Type]
+      val extra = mutable.HashMap.empty[Int, Type]
+      s.unifier.varBounds.foreach { case (id, bs) =>
+        if bs.nonEmpty && s.unifier.resolve(Type.TypeVar(id)) == Type.TypeVar(id) then
+          caps(bs).foreach { rep =>
+            chosen(id) = rep
+            rep match
+              case tr: Type.TypeRef =>
+                Members.expandAliases(symbols, bs).foreach {
+                  case Type.CapRef(c, cargs, _) if cargs.nonEmpty =>
+                    Satisfaction.holds(s, tr, c, cargs).foreach { s1 =>
+                      cargs.foreach {
+                        case Type.TypeVar(aid) =>
+                          val r = s1.unifier.zonk(Type.TypeVar(aid))
+                          if Members.settled(r) then extra(aid) = r
+                        case _ => ()
+                      }
+                    }
+                  case _ => ()
+                }
+              case _ => ()
+          }
+      }
+      extra.toMap ++ chosen.toMap
+    }
+
+  private def varRep(id: Int, useSolved: Boolean): Option[Type] =
+    (if useSolved then solvedVars.get(id) else None).orElse {
+      val bs = unit.typing.map(_.unifier.boundsOf(id)).getOrElse(Nil)
+      if bs.nonEmpty then caps(bs) else None
+    }
+
+  private def isFieldParam(p: SymbolId): Boolean =
+    val d = symbols(p)
+    d.kind == SymKind.TypeParam && d.owner.toInt >= 0 && symbols(d.owner).kind == SymKind.Variant
+
+  /** `(argumentType, field)` pairs across every variant constructor call in the unit. */
+  private lazy val placedArgs: List[(Type, Denotation)] =
+    for
+      case s: Trees.StaticCall <- unit.items.flatMap(Trees.subtrees)
+      case Type.TypeRef(data, _) <- unit.typeOf(s).toList
+      variant <- symbols.variantsOf(data).find(_.name == s.method).toList
+      (arg, field) <- s.args.toList.flatten.zip(symbols.fieldsOf(variant.id))
+      held <- unit.typeOf(arg).toList
+    yield held -> field
+
+  /** Concrete types (data or primitive) passed to a variant's field-local choice-point type variable (Rule 4.1.a). */
+  private lazy val placedParams: Map[SymbolId, Set[Type]] =
+    def concretePlaced(t: Type): Boolean = t match
+      case _: Type.PrimType      => true
+      case Type.TypeRef(d, args) => symbols(d).kind == SymKind.Data && args.forall(Members.settled)
+      case _                     => false
+    placedArgs.flatMap { (held, field) =>
+      field.info match
+        case Type.TypeRef(p, Nil) if isFieldParam(p) && concretePlaced(held) => Some(p -> held)
+        case _                                                               => None
+    }.groupMap(_._1)(_._2).view.mapValues(_.toSet).toMap
+
   /** The data types of the values the program gives a field whose type is a bound, by the field's
     * [[Representation.closedBounds]]: each restricts that choice point to its type (`spec/type_system.md` Rule 5.1.2).
     */
   private lazy val placed: Map[List[SymbolId], Set[SymbolId]] =
-    val pairs =
-      for
-        case s: Trees.StaticCall <- unit.items.flatMap(Trees.subtrees)
-        case Type.TypeRef(data, _) <- unit.typeOf(s).toList
-        variant <- symbols.variantsOf(data).find(_.name == s.method).toList
-        (arg, field) <- s.args.toList.flatten.zip(symbols.fieldsOf(variant.id))
-        bound = Members.expandAliases(symbols, Representation.bounds(field.info)).collect { case c: Type.CapRef =>
+    placedArgs.collect {
+      case (Type.TypeRef(held, _), field) if symbols(held).kind == SymKind.Data =>
+        val bound = Members.expandAliases(symbols, Representation.bounds(field.info)).collect { case c: Type.CapRef =>
           c.sym
         }
-        if bound.nonEmpty
-        case Type.TypeRef(held, _) <- unit.typeOf(arg).toList if symbols(held).kind == SymKind.Data
-      yield Representation.closedBounds(unit, bound) -> held
-    pairs.groupMap(_._1)(_._2).view.mapValues(_.toSet).toMap
+        Option.when(bound.nonEmpty)(Representation.closedBounds(unit, bound) -> held)
+    }.flatten.groupMap(_._1)(_._2).view.mapValues(_.toSet).toMap
 
   private def satisfying(bounds: List[Type]): Either[List[Denotation], Type] =
-    val wanted = Members.expandAliases(symbols, bounds).collect { case Type.CapRef(c, args, _) => (c, args.map(apply)) }
+    val wanted =
+      Members.expandAliases(symbols, bounds).collect { case Type.CapRef(c, args, _) =>
+        (c, args.map(applyInner(_, useSolved = false)))
+      }
 
     /** `d` at the arguments its satisfactions bind from the bounds' ([[bound]]), else at the arguments the bounds give
       * its rightmost parameters.
@@ -95,11 +164,17 @@ final class Representation(
     def at(d: Denotation): Type.TypeRef =
       val params = symbols.typeParamsOf(d.id)
       val bySatisfaction =
-        wanted.flatMap((c, args) => bound(d, params, c, args)).foldLeft(Map.empty[SymbolId, Type])(_ ++ _)
+        wanted.flatMap((c, args) => bound(d, params, c, args)).foldLeft(Map.empty[SymbolId, Type]) { (acc, m) =>
+          m.foldLeft(acc) { case (a, (k, v)) =>
+            if a.get(k).exists(Members.settled) && !Members.settled(v) then a else a.updated(k, v)
+          }
+        }
       val types =
         if params.nonEmpty && params.forall(bySatisfaction.contains) then params.map(bySatisfaction)
         else
-          val args = wanted.map(_._2).find(_.nonEmpty).getOrElse(Nil).takeRight(params.size)
+          val nonEmpty = wanted.map(_._2).filter(_.nonEmpty)
+          val args =
+            nonEmpty.find(_.forall(Members.settled)).orElse(nonEmpty.headOption).getOrElse(Nil).takeRight(params.size)
           List.fill(params.size - args.size)(Type.UnitType) ++ args
       Type.TypeRef(d.id, valuesOf(d.id) ++ types)
     val found = topLevelData.filter(d =>
@@ -117,9 +192,15 @@ final class Representation(
             !fallback(other.id)
           )
         )
+        val primitiveSatisfies =
+          wanted.nonEmpty && Satisfaction.primitives.exists { p =>
+            val pt = Type.PrimType(p)
+            wanted.forall((c, args) => unit.typing.exists(Satisfaction.holds(_, pt, c, args).isDefined))
+          }
         preferred match
-          case List(d) => Right(at(d))
-          case Nil     =>
+          case List(d) if !primitiveSatisfies => Right(at(d))
+          case List(_)                        => Left(Nil)
+          case Nil                            =>
             wanted match
               case List((c, args)) if constructor(c).isDefined => Right(Type.CapRef(c, args))
               case _                                           => Left(Nil)

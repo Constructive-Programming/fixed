@@ -74,7 +74,7 @@ object Parser:
     /** True iff `k` is `,` / `)` / `]` / `}` AND an *outer* anchor
       * frame (any frame except the innermost) is waiting for it. Used
       * by indented-block productions (parseBlock, parseMatchCases,
-      * parseDoStmts, parseHandlerClauses) to terminate an
+      * parseHandlerClauses) to terminate an
       * implicitly-opened off-side body when the enclosing bracketed
       * production would otherwise see noise after an item. See
       * `spec/syntax_grammar.ebnf` "Re-enabling the off-side rule
@@ -308,7 +308,7 @@ object Parser:
   /** Drive an `INDENT item* DEDENT` body: `parseStep` folds each item into the accumulator
     * (returning `acc` unchanged records a recovered, dropped item). Ends on DEDENT, EOF or an
     * outer-bracket waiter (an implicit off-side body inside an argument list); NEWLINEs between items
-    * are skipped and owed DEDENTs drained. Item dispatch and per-item diagnostics (P011, P018) live in
+    * are skipped and owed DEDENTs drained. Item dispatch and per-item diagnostics (P011) live in
     * the callers' `parseStep`.
     */
   private[parsing] def parseIndentedBody[A](

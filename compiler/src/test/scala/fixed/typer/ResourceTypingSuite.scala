@@ -122,23 +122,23 @@ class ResourceTypingSuite extends munit.FunSuite, TyperTestSupport:
 
     /** controls */
     assertEquals(errors(sat("Log", "Log.log(\"x\")")), Nil)
-    assertEquals(errors(sat("(Log + Audit)", "do:\n        Log.log(\"x\")\n        Audit.audit()")), Nil)
+    assertEquals(errors(sat("(Log + Audit)", "\n        Log.log(\"x\")\n        Audit.audit()")), Nil)
 
   test("Rule E8.4.a: an empty row and parameterized effects are rows"):
     val empty = sat("()")
     assertEquals(errors(empty + discard + "fn f() -> () = discard(H.H(1))\n"), Nil)
     assertEquals(errors(empty + "fn f() -> () = H.H(1).release()\n"), Nil)
     val state = "effect State of S:\n    fn get -> S\n"
-    val one = state + sat("(State of u64)", "do:\n        let _s = State.get()\n        ()")
+    val one = state + sat("(State of u64)", "\n        let _s = State.get()\n        ()")
     assertEquals(errors(one + "fn f() -> () with State of u64 = H.H(1).release()\n"), Nil)
     assertEquals(errors(one + "fn f() -> () = H.H(1).release()\n"), List(DiagCode.E080))
-    val mixed = state + sat("(Log + State of u64)", "do:\n        let _s = State.get()\n        Log.log(\"x\")")
+    val mixed = state + sat("(Log + State of u64)", "\n        let _s = State.get()\n        Log.log(\"x\")")
     assertEquals(errors(mixed + discard + "fn f() -> () with Log + State of u64 = discard(H.H(1))\n"), Nil)
     assertEquals(errors(mixed + discard + "fn f() -> () with Log = discard(H.H(1))\n"), List(DiagCode.E080))
 
   test("Rule E8.4.a: an effect alias as the row argument is its effects"):
     val alias = "type IOs = Log + Audit\n"
-    val h = alias + sat("IOs", "do:\n        Log.log(\"x\")\n        Audit.audit()")
+    val h = alias + sat("IOs", "\n        Log.log(\"x\")\n        Audit.audit()")
     assertEquals(errors(h + "fn f() -> () with Log + Audit = H.H(1).release()\n"), Nil)
     assertEquals(errors(h + "fn f() -> () with Log = H.H(1).release()\n"), List(DiagCode.E080))
     assertEquals(errors("type N = u64\n" + sat("N")), List(DiagCode.T010))

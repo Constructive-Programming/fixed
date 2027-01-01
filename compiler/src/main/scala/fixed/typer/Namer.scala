@@ -334,11 +334,16 @@ object Namer:
           val (ci1, _) = Traverse[List].mapAccumulate(ci, valueParams)(valueParam(_, _))
 
           /** An alias names a refined type without establishing it: `E107` is for the places a value meets it. */
-          rhs match
+          val (ci2, t) = rhs match
             case Trees.IsBound(caps, _)                                                        => bound(ci1, caps)
             case a: Trees.AdaptedCap                                                           => bound(ci1, List(a))
             case r: Trees.CapRef if ci1.lookup(r.name).flatMap(ci1.table.capability).isDefined => bound(ci1, List(r))
             case _                                                                             => typeOf(ci1, rhs)
+          val from = t match
+            case Type.IsBound(bs)       => bs.collect { case r: Type.RefinementType => r }
+            case r: Type.RefinementType => List(r)
+            case _                      => Nil
+          (if from.isEmpty then ci2 else ci2.copy(table = ci2.table.generator(id, from)), t)
         case _ => (ci, Type.UnitType)
     }
     if id == SymbolId.Root then c1 else c1.copy(table = c1.table.refine(id, info))

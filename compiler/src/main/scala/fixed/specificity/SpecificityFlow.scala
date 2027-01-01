@@ -193,7 +193,6 @@ private[specificity] object SpecificityFlow:
           val (u1, n) = walk(e, env, uf)
           (u1.pin(n), n)
         case b: Trees.Block                => walkStmts(b.stmts, env, uf)
-        case d: Trees.DoExpr               => walkStmts(d.stmts, env, uf)
         case Trees.IfExpr(cond, th, el, _) =>
           val (u1, cn) = walk(cond, env, uf)
           val (u2, tn) = walk(th, env, u1.pin(cn))
@@ -254,9 +253,6 @@ private[specificity] object SpecificityFlow:
             case Trees.BinderPat(name, _) => (u1, env.updated(name, initNode))
             case other                    => (u1.pin(initNode), env -- ParameterSpecificity.patternBinders(other))
           walkStmts(rest, nextEnv, u2)
-        case (d: Trees.DoBind) :: rest =>
-          val (u1, eNode) = walk(d.expr, env, uf)
-          walkStmts(rest, env -- ParameterSpecificity.patternBinders(d.pattern), u1.pin(eNode))
         case (f: Trees.FnDecl) :: rest =>
           val innerEnv = env -- f.params.map(_.name) - f.name
           val u1 = f.body.fold(uf) { b =>

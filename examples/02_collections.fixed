@@ -13,78 +13,29 @@
 //   - Capability composition with `+` bounds
 //   - `type` aliases for naming common capability bundles
 //   - `data` declarations for when concrete algebraic types are strictly needed
-//   - Standard library capabilities vs user-defined ones
-//   - Functor comes from the prelude (see 06_functor_monad.fixed); used here
-//
-// Representation selection is specified (spec/type_system.md §6.5) and not
-// built. This example type-checks; the backend does not compile it yet.
+//   - Standard library capabilities from the prelude (`Sequencing`,
+//     `Folding`, `Filtering`, `Optional`, `Sized`, `RandomAccess`, `Functor`)
 
 use std.io.Console
 
 // =========================================================================
-// These capabilities would live in the standard library (std.collections).
-// We define them here for illustration.
+// The collection capabilities (`Sequencing`, `Folding`, `Filtering`,
+// `Optional`, `Sized`, `RandomAccess`, `Functor`) live in the standard
+// prelude (`std.prelude`), with `List`, `Array`, and `Maybe` as candidates.
 // =========================================================================
-
-// --- Sequencing: ordered construction and deconstruction ---
-// Any collection that can be built element-by-element and taken apart.
-// The compiler provides cons to all types implementing Sequencing
-cap Sequencing:
-    fn head -> is Optional of Part
-    fn init -> Self
-    fn tail -> Self
-    fn last -> is Optional of Part
-    Self.fn cons(h: Part, t: Self) -> Self
-
-// Functor comes from the prelude (see 06_functor_monad.fixed), so this
-// example uses it without declaring it.
-
-// --- Folding: structural reduction ---
-cap Folding:
-    fn fold(init: R, f: (R, Part) -> R) -> R
-    fn foldRight(init: R, f: (Part, R) -> R) -> R
-
-// --- Filtering: selection by predicate ---
-cap Filtering:
-    fn filter(pred: Part -> bool) -> Self
-
-// --- Empty: a capability used to provide the 'empty' value
-cap Empty:
-    Self.fn empty -> Self
-
-// --- Optional: a value that may or may not exist ---
-// This is a simplified, collection-oriented Optional (extends Functor + Folding).
-// The canonical sum-type Optional (with some/none/fold) is in 03_option_result.fixed.
-cap Optional extends Functor + Folding:
-    Self.fn some(value: Part) -> Self
-    Self.fn none -> Self
-    fn fold(onSome: Part -> R, onNone: () -> R) -> R
-    fn isDefined -> Boolean
-    fn orElse(e: Self) -> Self
-
-// --- Sized: the number of elements ---
-// What `size` costs is up to the representation. It is not a request for a
-// contiguous array: that is RandomAccess.
-cap Sized of (Part, Size is Numeric):
-    fn size -> Size
-
-// --- RandomAccess: indexing by position ---
-// This is the strongest hint to the compiler: if you need RandomAccess,
-// the backing store *must* support direct indexing (contiguous array,
-// chunked array, etc.) — heuristics should attempt to avoid linked lists.
-cap RandomAccess of (Part, Index is Numeric):
-    fn get(index: Index) -> is Optional of Part
 
 // =========================================================================
 // Type aliases: naming common capability bundles.
 //
 // `type` creates an alias for a set of capabilities. It does NOT create
 // a new type — it's purely a shorthand. Anywhere you write `is ArrayLike`
-// the compiler sees `is Sequencing + RandomAccess + Sized + Empty`.
+// the compiler sees `is Sequencing + RandomAccess` (where `RandomAccess`
+// extends `DenseIndexed`, which extends `Indexed + Sized`, and `Sequencing`
+// provides `empty` and `cons`).
 // =========================================================================
 
-type ArrayLike = Sequencing + RandomAccess + Sized + Empty
-type Collection = Sequencing + Functor + Folding + Filtering + Empty
+type ArrayLike = Sequencing + RandomAccess
+type Collection = Sequencing + Functor + Folding + Filtering
 
 // =========================================================================
 // Data declarations: concrete algebraic types for when capabilities
@@ -156,10 +107,10 @@ fn evenDoubled(numbers: C is Filtering of (N is Numeric + Eq) + Functor of N) ->
     numbers.filter((x) -> x % 2 == 0).map((x) -> x * 2)
 
 // --- Needs Sequencing + Folding: build and reduce ---
-fn reverse(collection: C is Sequencing + Folding + Empty) -> C =
+fn reverse(collection: C is Sequencing of A + Folding of A) -> C =
     collection.fold(C.empty, (acc, x) -> C.cons(x, acc))
 
-fn concat(left: C is Sequencing + Folding, right: C) -> C =
+fn concat(left: C is Sequencing of A + Folding of A, right: C) -> C =
     // foldRight preserves order: [1,2,3] ++ [4,5] → cons each from right
     left.foldRight(right, (x, acc) -> C.cons(x, acc))
 
@@ -174,14 +125,14 @@ data Search of R:
     Search(result: R, low: u64, high: u64)
 
 fn binarySearch(
-    sorted: C is ArrayLike of (A is Ord),
+    sorted: C is ArrayLike of (A is Ord, u64),
     target: A,
-) -> R is Optional of u64 + Empty with Overflow =
+) -> R is Optional of u64 with Overflow =
     Nat.unfold(sorted.size, (k, build) ->
         if k == 0: Nat.Zero
         else: Nat.Succ(build(k - 1))
     ).fold(
-        () -> Search.Search(R.empty, 0, sorted.size),
+        () -> Search.Search(R.none, 0, sorted.size),
         (acc) ->
             if acc.result.isDefined || acc.low >= acc.high:
                 acc
@@ -202,7 +153,7 @@ fn binarySearch(
 //
 // Build a sub-collection of the first n elements by right-folding the
 // index list [0, 1, ..., n-1] and consing successful lookups.
-fn take(collection: C is ArrayLike, n: u64) -> C =
+fn take(collection: C is ArrayLike of (A, u64), n: u64) -> C =
     range(0, n).foldRight(C.empty, (i, acc) ->
         collection.get(i).fold(
             (value) -> C.cons(value, acc),
@@ -214,7 +165,7 @@ fn take(collection: C is ArrayLike, n: u64) -> C =
 //
 // Anamorphism on List: unfold the index counter into a List of u64,
 // then fold-right into the target representation R.
-fn range(start: u64, end: u64) -> R is Sequencing + Folding + Empty + Show =
+fn range(start: u64, end: u64) -> R is Sequencing of u64 + Folding of u64 + Show =
     List.unfold(start, (i, build) ->
         if i >= end: List.Nil
         else: List.Cons(i, build(i + 1))

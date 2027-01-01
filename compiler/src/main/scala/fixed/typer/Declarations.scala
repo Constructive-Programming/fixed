@@ -19,8 +19,19 @@ object Declarations:
         Merges.stated(PropTyper.satisfiesProps(twoBodies(satisfiesBodies(satisfies(si, d), d), d, items), d), d)
       case (si, d: Trees.CapDecl) =>
         PropTyper.capProps(si.symbols.scope.get(d.name).fold(si)(cap => capBodies(restating(si, cap), cap, d)), d)
-      case (si, d: Trees.DataDecl) => PropTyper.dataProps(si, d)
+      case (si, d: Trees.DataDecl) => PropTyper.dataProps(dataDefaults(si, d), d)
       case (si, _)                 => si
+    }
+
+  /** Type each default expression of a `data` variant's fields against the field's declared type (Rule 8.1.a). */
+  private def dataDefaults(s: TyperState, d: Trees.DataDecl): TyperState =
+    s.symbols.scope.get(d.name).filter(s.symbols(_).kind == SymKind.Data).fold(s) { data =>
+      val ctx = Context(s.symbols.typeParamsOf(data).map(p => s.symbols(p).name -> p).toMap, s.symbols.scope, data)
+      d.variants.zip(s.symbols.variantsOf(data)).foldLeft(s) { case (si, (v, vsym)) =>
+        v.fields.zip(s.symbols.fieldsOf(vsym.id)).foldLeft(si) { case (sj, (f, fsym)) =>
+          f.default.fold(sj)(expr => Typer.typedExpr(sj, expr, Proto.ExpectedType(fsym.info))(using ctx)._1)
+        }
+      }
     }
 
   /** The items of a block written on capability reference `t` (Rule 6.2.f): each names a member of
@@ -381,7 +392,7 @@ object Declarations:
                   Satisfaction.typeArgs(args).lastOption
                 )
               )
-            val (s3, fields) = Members.fieldTypes(s2, data, args, v.id)
+            val (s3, fields) = Members.fieldTypes(s2, data, args, v.id, freshVariant = true)
             val params = Members.paramTypes(sig)
 
             /** Rule 8.1.a: trailing fields with a default may be absent from the requirement. */

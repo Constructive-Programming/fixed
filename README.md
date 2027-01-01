@@ -17,11 +17,11 @@ target/fixed ship examples/01_basics.fixed -o 01
 ./01
 ```
 
-`examples/01_basics.fixed` prompts for your name and prints the first 20 Fibonacci numbers. Examples `01`, `03`, `04` and `05` compile and run end to end; the [cookbook](https://fixed.constructive.dev/cookbook/) walks through the language, and [Running the compiler](#running-the-compiler) lists every command.
+`examples/01_basics.fixed` prompts for your name and prints the first 20 Fibonacci numbers. All eleven examples (`01` through `11`) compile and run end to end; the [cookbook](https://fixed.constructive.dev/cookbook/) walks through the language, and [Running the compiler](#running-the-compiler) lists every command.
 
 ## Status
 
-**Built today.** The compiler checks files, emits LLVM IR, compiles multi-file packages, links compiled packages (`fixed link`), and builds native, WebAssembly through WASI and AMD GPU targets (`fixed ship`). It implements algebraic effects with handlers that abort, resume once or resume several times, runs the static prover over a small fragment, and reports memory, effects, cardinality and representation selection. Examples `01`, `03`, `04` and `05` compile and run end to end; the other examples exercise specified or partially built features.
+**Built today.** The compiler checks files, emits LLVM IR, compiles multi-file packages, links compiled packages (`fixed link`), and builds native, WebAssembly through WASI and AMD GPU targets (`fixed ship`). It implements algebraic effects with handlers that abort, resume once or resume several times, `std.io.Console` and `std.io.FileSystem`, runs the static prover over bounded integers/booleans and refinements (`fn -> cap`, `cap Name(params)` sugar, parameterized refinement aliases), and reports memory, effects, cardinality and representation selection. All eleven examples (`01` through `11`) compile and run end to end against pinned golden outputs.
 
 **Specified or planned, not built today.** Representation selection beyond source lowering and package linking (full rebinding in precompiled packages, link-time type tables, release clones, source-level cost inference), named satisfactions and `using`, refinements outside the built sites, properties outside the prover fragment, `fixed release`, `fixed falsify`, `fixed test`, `fixed bench`, and composed commands (`a + b`). The samples under [Specified, not built](#specified-not-built) follow the grammar and cited rules but are not implemented.
 
@@ -36,7 +36,7 @@ The language design is explored through 11 example programs covering:
 - Optional/Result, error handling, the `Fail` effect, `satisfies` bridge
 - JSON parsing with recursive data types and deep pattern matching
 - Phantom-typed state machines and unit-safe arithmetic
-- Higher-kinded types, Monad, do-notation
+- Higher-kinded types (`Functor`, `Self of B`) and algebraic effects replacing `Monad`/`do`-notation
 - Recursive data types, BST operations, recursion schemes (catamorphism, anamorphism, hylomorphism, paramorphism)
 - Multiple effect composition, handler nesting, channel-based concurrency as effects
 - A mini interpreter with fold-based eval on capabilities
@@ -183,7 +183,7 @@ This is the tagless final encoding applied to an entire language: programs are w
 
 ## Quick tour
 
-Every sample below was compiled and run with the compiler in this repository and the output shown is what it printed, unless it is marked **Specified, not built** or **Built in part**. Samples with no built implementation are grouped under [Specified, not built](#specified-not-built). Longer working programs are in `examples/`; examples `01`, `03`, `04` and `05` compile and run.
+Every sample below was compiled and run with the compiler in this repository and the output shown is what it printed, unless it is marked **Specified, not built** or **Built in part**. Samples with no built implementation are grouped under [Specified, not built](#specified-not-built). Longer working programs are in `examples/`; all eleven examples (`01`–`11`) compile and run.
 
 The compiled samples use no integer arithmetic. An integer operation that is not proved to stay in range performs the effect `Overflow` (`spec/effects.md` §3.6), and a function that does such arithmetic declares it. Arithmetic on `f64` follows IEEE 754 and performs `Rounding`, which says that the result is the nearest `f64` and may not be the exact one.
 
