@@ -7,14 +7,14 @@ laika.excludeFromNavigation = false
 <div class="fx-hero">
   <p class="fx-hero-kicker">Purely functional &middot; Native LLVM &middot; No garbage collector</p>
   <p class="fx-hero-lead">
+    Write simple, pure functional code that frees memory without a garbage
+    collector, runs automatically on all cores, <strong>proves its own invariants</strong>,
+    and runs <strong>faster than C</strong> across CPUs, WebAssembly, and GPUs.
+  </p>
+  <p class="fx-hero-sub">
     You say what the code can do. The compiler chooses how to store it, proves away
     impossible checks, updates unique values in place, and splits independent work
     across cores.
-  </p>
-  <p class="fx-hero-sub">
-    Write simple, pure functional code that <strong>proves its own invariants</strong>,
-    frees memory without a garbage collector, and runs at <strong>C speed</strong>
-    across CPUs, WebAssembly, and GPUs.
   </p>
   <div class="fx-cta-row">
     <a class="fx-btn fx-btn-primary" href="playground.html">Try in Browser</a>

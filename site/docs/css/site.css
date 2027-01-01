@@ -1,3 +1,23 @@
+/* Right-nav constructive.dev favicon link (mirrors eo.constructive.dev):
+ * On narrow screens Helium copies the nav links into `#sidebar .row`, where the
+ * SVG stretches to the drawer width unless explicitly sized to match the icons. */
+#top-bar .row.links .image-link {
+  display: inline-flex;
+  align-items: center;
+  height: var(--top-bar-height);
+}
+
+#sidebar .row .image-link {
+  display: inline-flex;
+  align-items: center;
+}
+
+#top-bar .row.links .image-link img,
+#sidebar .row .image-link img {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
 /* Previous/next links appended to every page by FixedSpecSplit. */
 .prev-next {
   display: flex;

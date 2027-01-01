@@ -24,7 +24,17 @@ private[packages] object EarlyCodec:
       )),
       "failures" -> Value.Obj(e.failures.toList.sorted.map((id, key) => id.toString -> Value.Str(key))),
       "arithmetic" -> Value.Bool(e.arithmetic),
-      "laws" -> Value.Obj(e.laws.toList.sorted.map((f, z) => f -> Value.Str(z)))
+      "laws" -> Value.Obj(e.laws.toList.sorted.map((f, z) => f -> Value.Str(z))),
+      "structures" ->
+        Value.Obj(e.members.values.map(_.of).toList.distinct.sortBy(_.name).map(s => s.name -> strArr(s.variants))),
+      "members" -> Value.Obj(e.members.toList.sortBy(_._1).map((f, m) =>
+        f -> obj(
+          "kind" -> Value.Str(m.kind.toString),
+          "of" -> Value.Str(m.of.name),
+          "skips" -> Value.Bool(m.skips),
+          "holeless" -> Value.Bool(m.holeless)
+        )
+      ))
     )
 
   def decode(pkg: String, v: Value): Option[Early] =
@@ -43,7 +53,20 @@ private[packages] object EarlyCodec:
       ids <- traverse(failures.toList)((id, key) => scala.util.Try(BigInt(id)).toOption.map(_ -> key))
       arithmetic <- bool(fs, "arithmetic")
       laws <- mapField(fs, "laws")(text)
-    yield Early(pkg, fns, names, marks.toMap, ids.toMap, arithmetic, laws)
+      structures <- mapField(fs, "structures") { case Value.Arr(vs) => traverse(vs.toList)(text); case _ => None }
+      members <- mapField(fs, "members")(decodeMember(_, structures))
+    yield Early(pkg, fns, names, marks.toMap, ids.toMap, arithmetic, laws, members)
+
+  private def decodeMember(v: Value, structures: Map[String, List[String]]): Option[LinkFusion.Member] =
+    for
+      fs <- asObj(v)
+      k <- str(fs, "kind")
+      kind <- Fusion.Kind.values.find(_.toString == k)
+      name <- str(fs, "of")
+      variants <- structures.get(name)
+      skips <- bool(fs, "skips")
+      holeless <- bool(fs, "holeless")
+    yield LinkFusion.Member(kind, LinkFusion.Structure(name, variants), skips, holeless)
 
   /** The names of types, each written once, and the type of each variable by its number among them. */
   private def encodeNames(names: Shape.Names): Value =
