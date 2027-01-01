@@ -33,15 +33,9 @@ private[backend] trait Arrays:
   protected def arrayAccess(t: Type, span: Span): Option[Access] =
     arrayElement(t).flatMap { e =>
       val access = ctype(e, span) match
-        case CType.Int(b, _) if Set(8, 16, 32, 64)(b) => Some(Access(b.toString, Right(b / 8)))
-        case CType.Float(b)                           => Some(Access(s"f$b", Right(b / 8)))
-        case CType.Bool                               => Some(Access("bool", Right(1)))
-        case CType.Imm(w, _) if !singular(e)          => Some(Access((8 * w).toString, Right(w)))
-        case _ if singular(e)                         => None
-        case CType.Slot(w)                            => Some(Access(Arrays.slot, Left(Atom.Var(w, CType.Witness))))
-        case t: CType.Flat                            => Some(Access(Arrays.flat, Right(Arrays.element(t))))
-        case CType.Boxed                              => Some(Access("ref", Right(Arrays.element(CType.Boxed))))
-        case _                                        => None
+        case _ if singular(e) => None
+        case CType.Slot(w)    => Some(Access(Arrays.slot, Left(Atom.Var(w, CType.Witness))))
+        case known            => Arrays.access(known).map((sfx, width) => Access(sfx, Right(width)))
       access match
         case Some(Access(_, width)) =>
           arrayLayouts(symbols.render(t)) = "header 16 bytes, len at 16, packed data at offset 24, element width " +
@@ -286,6 +280,16 @@ private[backend] object Arrays:
     * among them. An immediate is its bytes alone.
     */
   def element(t: CType): Int = 8 * t.words.size | Layout.refs(t.words).toInt << 8
+
+  /** The suffix of the access functions for an element of type `t`, which is known, and what such an element is. */
+  def access(t: CType): Option[(String, Int)] = t match
+    case CType.Int(b, _) if Set(8, 16, 32, 64)(b) => Some(b.toString -> b / 8)
+    case CType.Float(b)                           => Some(s"f$b" -> b / 8)
+    case CType.Bool                               => Some("bool" -> 1)
+    case CType.Imm(w, _)                          => Some((8 * w).toString -> w)
+    case _: CType.Flat                            => Some(flat -> element(t))
+    case CType.Boxed                              => Some("ref" -> element(t))
+    case _                                        => None
 
   /** Gives the bytes of an array that a little-endian read may read. */
   val Storage: String = "fx_array_storage"

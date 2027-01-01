@@ -101,3 +101,23 @@ class FlatValuesSuite extends munit.FunSuite, EmitHarness:
     test(s"Rule CM3.8: a record of unknown size $where"):
       check(s"flat_open_$i", "use std.io.Console\n\n" + chain + src, s"$out\n", "", List(flat, flat.copy(budget = 0)))
   }
+
+  /** At the second budget `taken` has a clone and `kept` has none. */
+  test("Rule PR5.6.a: a closure in a record that only its maker does not know the type of reaches its call"):
+    val src = """use std.io.Console
+                |
+                |data Held of A:
+                |    Full(value: A)
+                |    Empty
+                |
+                |fn kept(a: A, b: bool) -> Held of A = if b: Held.Full(a) else: Held.Empty
+                |fn taken(s: Held of A, other: A) -> A = match s:
+                |    Held.Full(a) => a
+                |    Held.Empty => other
+                |
+                |fn main() -> () with Console + Overflow =
+                |    let full = taken(kept((x) -> x % 51, true), (x) -> x % 52)
+                |    let empty = taken(kept((x) -> x % 53, false), (x) -> x % 54)
+                |    Console.printLine((full(100) * 100 + empty(100)).show())
+                |""".stripMargin
+    check("flat_held_closure", src, "4946\n", "", List(flat, flat.copy(budget = 3), flat.copy(budget = 0)))

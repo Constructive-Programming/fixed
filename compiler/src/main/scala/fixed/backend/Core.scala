@@ -1,5 +1,7 @@
 package fixed.backend
 
+import fixed.core.Type
+
 /** Core: the backend's IR (`docs/plans/phase-4.0-backend-slice.md` §4.2). First order, in A-normal form: every value has a
   * name ([[Atom.Var]]); one of parameter type is a [[CType.Slot]] with a witness. Later passes are Core to Core.
   */
@@ -74,8 +76,10 @@ enum Atom:
   case UnitC
   case StrC(value: String)
 
-  /** The runtime's value witness `fx_w_<name>`, `imm` or `ref`. */
-  case StaticWitness(name: String)
+  /** The runtime's value witness `fx_w_<name>`, `imm` or `ref`; `of` and `source`, the Core type and the type it was made
+    * for, if lowering made it for one, are no part of what it is: several types have one witness. Only [[Early]] asks.
+    */
+  case StaticWitness(name: String)(val of: Option[CType] = None, val source: Option[Type] = None)
 
   /** Table `key`: per entry its shared and exclusive code (or `""`); stored exclusive first (Rule CM4.2). */
   case StaticTable(key: String, entries: List[(String, String)])

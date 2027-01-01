@@ -437,7 +437,9 @@ calls itself; it now covers functions that call each other (Rule PR8.2). The sam
 
 **Found while building the link step.** A branch on the tag costs more than a load of a code pointer where nothing can be
 inlined. Two packages that call each other's closures 60,000,000 times ran 16 % more instructions with the packages compiled
-one by one, as the link did. The link now compiles the packages and the runtime as one module, as a program is:
+one by one, as the link did. The link then compiled the packages and the runtime as one module, as a program is (since
+2027-01-01 a release link compiles them in units, which costs less still,
+[step 7 of incremental compilation](incremental-compilation.md#step-7-a-release-link-that-uses-its-work-again)):
 
 | Two packages | Code pointers | Tags, modules apart | Tags, one module |
 |---|---|---|---|

@@ -36,6 +36,7 @@ object ArtifactJson:
 
   def str(fs: Fields, k: String): Option[String] = fs.get(k).collect { case Value.Str(s) => s }
   def num(fs: Fields, k: String): Option[Long] = fs.get(k).collect { case Value.Num(n) => n }
+  def int(fs: Fields, k: String): Option[Int] = num(fs, k).filter(_.isValidInt).map(_.toInt)
   def bool(fs: Fields, k: String): Option[Boolean] = fs.get(k).collect { case Value.Bool(b) => b }
   def arr(fs: Fields, k: String): Option[List[Value]] = fs.get(k).collect { case Value.Arr(xs) => xs }
 

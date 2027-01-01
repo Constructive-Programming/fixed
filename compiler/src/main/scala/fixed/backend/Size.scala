@@ -75,6 +75,31 @@ object Size:
     val used = ((limit - 1) / BigInt(256).pow(bytes - 1)).toInt + 1
     Packed(bytes, Spare(bytes - 1, used, 256 - used))
 
+  /** The runtime's own witnesses of primitive types whose size says more than their bytes. */
+  private val named =
+    List("unit" -> primitive(1, 1), "bool" -> primitive(1, 2), "char" -> primitive(4, 0x110000), "ref" -> reference)
+
+  /** The name of the static witness of a type of `size`: the runtime's of a primitive type or of a reference, else the
+    * numbers of its size, in the order of the runtime's record.
+    */
+  def witness(size: Size): String =
+    size match
+      case Packed(bytes, Spare(_, _, 0)) => s"imm$bytes"
+      case _                             => named.collectFirst { case (name, `size`) => name }.getOrElse(size.name)
+
+  /** The size that [[witness]] gives `name`. */
+  def of(name: String): Option[Size] =
+    named.toMap.get(name).orElse(name match
+      case s"imm$n"                          => n.toIntOption.map(b => primitive(b, BigInt(256).pow(b)))
+      case s"flat:$b.$n.$m.$at.$first.$free" =>
+        val numbers = List(b, n, m, at, first, free).flatMap(_.toIntOption)
+        Option.when(numbers.sizeIs == 6) {
+          val spare = Spare(numbers(3), numbers(4), numbers(5))
+          if numbers.head > 0 then Packed(numbers.head, spare)
+          else Words(List.tabulate(numbers(1))(i => (numbers(2) >> i & 1) == 1), spare)
+        }
+      case _ => None)
+
   private def fit(bytes: Int): Int = List(1, 2, 4).find(_ >= bytes).getOrElse(8)
 
   /** The bytes `fields` take together, if each is an immediate. */

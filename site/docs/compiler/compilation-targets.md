@@ -55,7 +55,7 @@ What it gains depends on the program, so measure it. The
   and a call branches on the tag, between the closures that can reach it
   (`spec/memory_management.md` Rule PR5.6.a). In a package the tag
   is a symbol, `fx.tag.<closure>`, and a call goes to `fx.fn.<kinds>`; `fixed link` gives the tags
-  numbers and writes these functions (`spec/compilation_model.md` Rule CM8.8.a). A capability table is an array of `ptr` pairs. A value witness is the record
+  numbers and writes these functions once, in a module of their own (`spec/compilation_model.md` Rule CM8.8.a). A capability table is an array of `ptr` pairs. A value witness is the record
   `{i64, ptr, ptr, ptr, i64, ptr, [6 x i64]}` (`kind`, `dup`, `drop`, `copy`, `width`, the printer
   and the numbers of the size), which the runtime's C struct matches on every target.
 - Emitted code reaches a table entry or a witness field by its index, never by a byte offset, so

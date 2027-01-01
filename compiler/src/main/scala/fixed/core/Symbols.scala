@@ -346,6 +346,14 @@ final case class SymbolTable(
   /** Replace a symbol's name. */
   def rename(id: SymbolId, name: String): SymbolTable = update(id, _.copy(name = name))
 
+  /** This table with the package of each data type that is of one before its name; `pkg` is the one being compiled. */
+  def qualified(pkg: String): SymbolTable = copy(entries =
+    entries.map(d =>
+      ownerPackage(d.id).orElse(Option.when(d.owner == SymbolId.Root)(pkg)).filter(_ => d.kind == SymKind.Data)
+        .fold(d)(p => d.copy(name = s"$p::${d.name}"))
+    )
+  )
+
   /** Replace a symbol's signature type. */
   def refine(id: SymbolId, info: Type): SymbolTable = update(id, _.copy(info = info))
 
