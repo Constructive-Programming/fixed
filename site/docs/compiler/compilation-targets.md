@@ -154,7 +154,9 @@ fixed ship hello.fixed -o hello.gpu --target=amdgcn --gpu-arch=gfx1151
   after the kernel; `Console.readLine` reads standard input, which the host copied to the device.
   Writes keep their order.
 - The device runtime (`runtime/fixed_rt_gpu.cpp`) defines every function the host runtime
-  exports, so every program that builds natively builds here and prints the same. Numbers are read
+  exports but those of `std.io.FileSystem`: the device has no file system, and a program that reads or
+  writes a file is refused with `error[B004]`. Every other program that builds natively builds here and
+  prints the same. Numbers are read
   and shown by the prelude, in Fixed, on every target. A panic prints the output so far, then
   `fixed: panic: arithmetic overflow at <file>:<line>:<column>`, and exits with status 101, as
   natively. `--stats` and checked builds are refused with `error[B004]`.

@@ -123,7 +123,10 @@ class GpuSuite extends munit.FunSuite, MatrixTests:
     ) ++
       List("param_imm_reuse", "hole_aborts", "hole_total", "poly_recursion", "growing_tables")
 
-  test("every function and global the host runtime exports, the device runtime defines"):
+  /** What the device has no counterpart of: it has no file system (Rule MM16.4). */
+  private val hostOnly = Set("fx_read_file", "fx_write_file")
+
+  test("every function and global the host runtime exports, the device runtime defines, but for the file system"):
     val host = Gpu.exports(Backend.runtimeText("fixed_rt.c"))
     val emitted =
       for
@@ -137,7 +140,7 @@ class GpuSuite extends munit.FunSuite, MatrixTests:
       yield n.group(1)
     assertEquals(emitted.toSet -- host, Set.empty[String], "a runtime name the IR uses that the host does not export")
     assert(emitted.toSet.size > 25, emitted.toSet)
-    assertEquals(host -- Gpu.runtime, Set.empty[String])
+    assertEquals(host -- Gpu.runtime, hostOnly)
 
   test("a program that names a runtime function the device runtime lacks is refused with B004, before any tool"):
     val ir = "declare void @fx_nope()\ndefine i8 @\"fx_u_main\"() {\n  call void @fx_nope()\n  ret i8 0\n}\n"
@@ -145,6 +148,12 @@ class GpuSuite extends munit.FunSuite, MatrixTests:
     Gpu.ship(ir, dir.resolve("nope.gpu"), tools) match
       case Left(d)  => assertEquals(d.message, "the amdgcn device runtime does not define `fx_nope`")
       case Right(_) => fail("expected a refusal")
+
+  test("a program that reads a file is refused for amdgcn with B004, before any tool"):
+    val src = "use std.io.{Console, FileSystem}\n\n" +
+      "fn main() -> () with Console + FileSystem = Console.printLine(FileSystem.readFile(\"a\"))\n"
+    val built = ir(SourceFile.fromString("t.fixed", src), Mode.Default.on(target))
+    assertEquals(Gpu.unsupported(built), Some("the amdgcn device runtime does not define `fx_read_file`"))
 
   test("a build for amdgcn has no lanes, and one for the host has"):
     val src =

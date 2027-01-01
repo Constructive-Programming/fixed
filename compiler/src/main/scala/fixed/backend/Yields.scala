@@ -486,6 +486,14 @@ object Yields:
           Let(chunk, Layout.read(cell, at), go(chunk, placed(children), () => go(cell, rest, cont)))
       go(cell, placed(rootTree(live)), () => k(innerVar))
 
+    /** `built`, a cell of a result's words, unless an abort is pending: the words are zeros then, and nobody would free
+      * the cell.
+      */
+    private def unlessAborting(wRet: Var)(built: Expr): Expr =
+      val (ab, result) = (fresh("ab", CType.Bool), fresh("res", CType.Slot(wRet.name)))
+      val either = Let(result, Rhs.If(ab, Ret(Atom.UnitC), built), Ret(result))
+      Let(ab, Rhs.Call(Aborts.test, Nil, runtime = true), either)
+
     /** Convert the value `a` of type `rt` to the frame's `Slot(wRet.name)` result. A generic `Slot(w)` value keeps
       * its runtime witness: where the caller asks for fewer words (a reference slot for a flat multi-word value),
       * `fx_slot_fit` boxes its words into a counted cell, as `Accessors.fit` does for an abort payload. */
@@ -498,22 +506,17 @@ object Yields:
             val from = a.tpe match
               case CType.Slot(wa) => Var(wa, CType.Witness)
               case t              => atomWitness(t)
-            Let(
-              out,
-              Rhs.Call("fx_slot_fit", List(a, from, wRet), runtime = true),
-              Ret(out)
-            )
+            unlessAborting(wRet)(Let(out, Rhs.Call("fx_slot_fit", List(a, from, wRet), runtime = true), Ret(out)))
           case _ =>
             words(rt) match
               case Some(ts) =>
                 val (ws, box) = boxedWords(ts)
                 val out = fresh("out", CType.Slot(wRet.name))
-                val body = Let(box, Rhs.Con(0, ws.map(_._1)), Let(out, Rhs.Move(box), Ret(out)))
-                letWords(
+                unlessAborting(wRet)(letWords(
                   ws,
                   (_, j) => Rhs.Call(FlatValues.word, List(a, Atom.IntC(j, CType.Int(32, signed = false))), true),
-                  body
-                )
+                  Let(box, Rhs.Con(0, ws.map(_._1)), Let(out, Rhs.Move(box), Ret(out)))
+                ))
               case None =>
                 val out = fresh("out", CType.Slot(wRet.name))
                 Let(out, Rhs.Move(a), Ret(out))
