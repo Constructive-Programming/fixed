@@ -173,13 +173,15 @@ object PackageCompiler:
     * where each has one for that, made with the LLVM IR it has now. Core that is there and not valid is an error.
     */
   def relinked(dirs: List[Path], internal: Boolean): Either[PackageError, Option[String]] =
-    Deep.run {
-      dirs.foldLeft[Either[PackageError, Option[List[Relink.Part]]]](Right(Some(Nil))) { (acc, dir) =>
-        for
-          parts <- acc
-          p <- PackageCodec.readPackage(dir)
-        yield
-          for ps <- parts; b <- p.body; l <- b.link; ir <- p.llvmIr if ArtifactJson.sha256(ir) == l.llvmHash
-          yield ps :+ Relink.Part(b.pkg, b.bodies.map(f => f.symbol -> f.fn), l.origins)
-      }.map(_.flatMap(Backend.relinked(_, internal)))
-    }
+    if dirs.exists(PackageCodec.plainBody) then Right(None)
+    else
+      Deep.run {
+        dirs.foldLeft[Either[PackageError, Option[List[Relink.Part]]]](Right(Some(Nil))) { (acc, dir) =>
+          for
+            parts <- acc
+            p <- PackageCodec.readPackage(dir)
+          yield
+            for ps <- parts; b <- p.body; l <- b.link; ir <- p.llvmIr if ArtifactJson.sha256(ir) == l.llvmHash
+            yield ps :+ Relink.Part(b.pkg, b.bodies.map(f => f.symbol -> f.fn), l.origins)
+        }.map(_.flatMap(Backend.relinked(_, internal)))
+      }
