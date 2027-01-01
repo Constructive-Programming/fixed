@@ -111,6 +111,9 @@ object InterfaceLoader:
           Right(imports ++ items)
         case other => Right(List(other))
 
+  /** The names that the declarations of `iface` use. */
+  private[packages] def names(iface: InterfaceTier): Set[String] = "(?U)\\w+".r.findAllIn(renderStubs(iface)).toSet
+
   private def renderStubs(iface: InterfaceTier): String =
     val sb = new StringBuilder
     def emit(line: String): Unit = { sb.append(line).append('\n'); () }

@@ -114,6 +114,14 @@ class RelinkSuite extends fixed.SlowTests:
     val (out, counts) = ran(at, List("app", "mid", "lib"))
     assertEquals((out, counts("dups"), counts("frame_allocs")), ("2400\n", 0L, 400L))
 
+  dir.test("Rule CM7.1: a type of a third package in a signature is that type, not a type parameter"): at =>
+    val main = "use lib.{Two, sum}\nuse mid.{more}\nuse std.io.Console\n\n" +
+      "fn main() -> () with Console = Console.printLine(sum(more(more(Two.End))).show())\n"
+    compile(at, "lib", lib.replace("rec fn sum", "pub rec fn sum"))()
+    compile(at, "mid", "use lib.{Two}\n\npub fn more(t: Two) -> Two = Two.More(\"a\", 1, t)\n", List("lib"))()
+    compile(at, "app", main, List("lib", "mid"))()
+    List(Nil, List("--dev")).foreach(flags => assertEquals(ran(at, List("app", "mid", "lib"), flags*)._1, "6\n"))
+
   dir.test("Rule CM8.7: a closure that a copy of its caller does without is no hindrance"): at =>
     compile(at, "lib", lib)()
     val twice = app.replace("fn main", "fn twice(f: u64 -> u64, x: u64) -> u64 = f(f(x))\n\nfn main")
