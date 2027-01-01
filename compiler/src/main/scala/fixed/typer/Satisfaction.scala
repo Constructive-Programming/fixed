@@ -465,20 +465,20 @@ object Satisfaction:
     }
 
   /** `cap of args` by one of the bounds `bs`, which gives `args` what it writes, through an alias or an inherited bound
-    * too: a type (`Updating of (Cell, u64)`), or a rigid row that a forwarding parameter has, a fixed prefix included.
-    * `Part` in a bound, the element of a `Self` not known there, gives nothing; where `unread`, no type does.
+    * too ([[Members.ancestors]]): a type (`Updating of (Cell, u64)`), or a rigid row that a forwarding parameter has, a
+    * fixed prefix included. `Part` in a bound, the element of a `Self` not known there, gives nothing; where `unread`,
+    * no type does.
     */
   private def throughBounds(s: TyperState, bs: List[Type], cap: SymbolId, args: List[Type], unread: Boolean = false)
       : Option[TyperState] =
-    if args.isEmpty || unread && Resources.rowParams(s.symbols, cap).isEmpty then
-      Option.when(boundsReach(s, bs, cap))(s)
+    if !boundsReach(s, bs, cap) then None
+    else if args.isEmpty || unread && Resources.rowParams(s.symbols, cap).isEmpty then Some(s)
     else
-      Members.expandAliases(s.symbols, bs).iterator.flatMap {
-        case Type.CapRef(c, as, _) => MemberTables.reached(s.symbols, c, Some(as), BitSet.empty)
-        case _                     => Nil
-      }.collect { case (`cap`, as) => as.filterNot(_.exists(_.contains(Type.PartType))).getOrElse(Nil) }.flatMap(
-        withArgs(s, _, args, Some(cap))
-      ).nextOption()
+      bs.flatMap(Members.ancestors(s.symbols, _)).collect {
+        case Type.CapRef(`cap`, as, _) if !as.exists(_.contains(Type.PartType)) => as
+      } match
+        case Nil  => Some(s)
+        case ways => ways.iterator.flatMap(withArgs(s, _, args, Some(cap))).nextOption()
 
   /** The fixed entries of a row must all occur in the provided row. The open tail receives the set difference,
     * including the empty row. A type variable inside an effect argument is not a row tail.

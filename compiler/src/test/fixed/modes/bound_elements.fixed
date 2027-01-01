@@ -1,0 +1,27 @@
+// `A` stands in a bound alone (`C is Folding of A`). What fixes it is the value's own bound, through a capability
+// without an `of` clause too (`Optional of u64` is a `Folding of u64`), or the type that an instance is built at.
+use std.io.Console
+
+fn count(c: C is Folding of A) -> u64 = c.fold(0, (n, _) -> n.wrappingAdd(1))
+fn last(c: C is Folding of A, d: A) -> A = c.fold(d, (_, x) -> x)
+fn total(c: C is Folding of u64) -> u64 = c.fold(0, (n, x) -> n.wrappingAdd(x))
+
+// The element type has a name, `B`.
+fn named(d: D is Optional of B) -> u64 = count(d)
+
+// It has none here.
+fn opaque(d: D is Folding) -> u64 = count(d)
+fn anonymous(d: is Folding) -> u64 = count(d)
+cap Counted extends Folding:
+    fn amount -> u64 = count(self)
+List satisfies Counted
+
+fn main() -> () with Console =
+    Console.printLine(count(Optional.some(1 is u64)).show())
+    Console.printLine(last(Optional.some(5 is u64), 7).show())
+    Console.printLine(last(Optional.none(), 7 is u64).show())
+    Console.printLine(total(Optional.some(9)).show())
+    Console.printLine(named(Optional.some("a")).show())
+    Console.printLine(opaque([1 is u64, 2]).show())
+    Console.printLine(anonymous(["a", "b", "c"]).show())
+    Console.printLine([1 is u64, 2, 3, 4].amount().show())

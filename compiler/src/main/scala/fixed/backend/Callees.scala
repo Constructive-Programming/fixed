@@ -3,7 +3,7 @@ package fixed.backend
 import fixed.ast.{Tree, Trees}
 import fixed.core.{EffectBound, SymKind, SymbolId, Type, render}
 import fixed.source.Span
-import fixed.typer.{Members, ReadEntry, Resources}
+import fixed.typer.{Members, ReadEntry, Resources, Satisfaction}
 
 /** Calls to top-level functions and through capability tables ([[Lower]]): the callee a call resolves to, an instance
   * or a clone built at its types, or the baseline version (Rule CM3.1, [[baselineOf]]) with its witnesses and tables;
@@ -233,12 +233,15 @@ private[backend] trait Callees:
           s"$callText, which chooses the type of its result"
         )
 
-  /** Each type parameter of function `id` at the type its reference `ref` has here; `()` where that does not fix it. */
+  /** Each type parameter of function `id` at the type its reference `ref` has here: what the typer solved, else what the
+    * types here fix, as the element type of a `D is Folding` does; `()` where nothing fixes it.
+    */
   private[backend] def solvedAt(id: SymbolId, ref: Tree, sc: Scope): Map[SymbolId, Type] =
-    val solved = unit.typing.fold(Map.empty)(_.solvedAt(id, ref))
-    symbols.typeParamsOf(id).map(p =>
-      p -> solved.get(p).fold(Type.UnitType)(t => performed(p, typeAt(t, sc)))
-    ).toMap
+    val params = symbols.typeParamsOf(id)
+    val typed = unit.typing.fold(Map.empty)(_.solvedAt(id, ref)).view.mapValues(typeAt(_, sc)).toMap
+    val solved =
+      TypeOps.solve(params.toSet, symbols(id).info, typeOf(ref, sc), typed, Members.boundsOf(symbols, _), boundArgs)
+    params.map(p => p -> solved.get(p).fold(Type.UnitType)(performed(p, _))).toMap
 
   /** `t`, which type parameter `p` stands for; if `p` is a row, without the variables that the typer leaves for effects
     * still to come: a call that hands on its own `E` has `E` and such a variable, and that is `E`.
@@ -259,6 +262,12 @@ private[backend] trait Callees:
         case Nil     => Type.UnitType
         case List(e) => e
         case es      => Type.TupleType(es)
+
+  /** The arguments of `cap` that each declared satisfaction of `t` that writes them all gives. */
+  private def boundArgs(t: Type, cap: SymbolId): List[List[Type]] =
+    unit.typing.toList.flatMap(s =>
+      Satisfaction.provided(s, t, cap).map((si, as) => as.map(si.unifier.zonk)).filter(_.forall(Members.settled))
+    )
 
   /** The frame for a call of a function with type parameters `params` and signature `info`, whose type in
     * its caller is `written`, and whether the call recurses polymorphically, which would lower an endless chain of
