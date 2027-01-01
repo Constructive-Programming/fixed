@@ -1,4 +1,4 @@
-// What the prelude's `Decimal64` converts to and from (spec/stdlib.md §4.19): floats, integers and its encoding; and Json
+// What the prelude's `Decimal64` converts to and from (spec/stdlib.md §4.20): floats, integers and its encoding; and Json
 // numbers that are `Decimal64`s, since the program builds them from it (spec/type_system.md Rule 6.5.5.a).
 use std.io.Console
 

@@ -1,4 +1,4 @@
-// The arithmetic of the prelude's `Decimal64` (spec/stdlib.md §4.19): rounded to sixteen digits, with `Overflow` and
+// The arithmetic of the prelude's `Decimal64` (spec/stdlib.md §4.20): rounded to sixteen digits, with `Overflow` and
 // `DivideByZero` in place of infinities; its members without effects; and generic code over `Numeric`.
 use std.io.Console
 

@@ -1155,8 +1155,8 @@ fn $nearest(negative: bool, n: u64, digit: (u64) -> u8, places: u64, m: u64, dow
 fn $real(text: String, bits: u64, least: i64) -> Parsed of f64 with Rounding =
     $number(text, false, (negative, n, digit, places, m, down) -> Parsed.Ok($nearest(negative, n, digit, places, m, down, bits, least)))
 
-// IEEE 754-2008 decimal64 (spec/stdlib.md §4.19): sixteen significant digits and exponents from -398 to 369, in the
-// interchange encoding whose coefficient is a binary integer (BID). Each value has one encoding (Rule S4.19.a): there is
+// IEEE 754-2008 decimal64 (spec/stdlib.md §4.20): sixteen significant digits and exponents from -398 to 369, in the
+// interchange encoding whose coefficient is a binary integer (BID). Each value has one encoding (Rule S4.20.a): there is
 // no NaN, infinity or negative zero, and the coefficient has no zero at its end below the greatest exponent, so the
 // derived `Eq` is equality of values. The bits below: 2^63 the sign, 3584865303386914816 zero, 8646911284551352320
 // infinity (the result of an operation that overflows, never a value), 9999999999999999 the greatest coefficient.
@@ -1165,7 +1165,7 @@ data Decimal64:
 
     prop canonical: forall (d: Self) -> decimal64Canonical(d.bits)
 
-// Whether `bits` encode a decimal64 as Rule S4.19.a has it: finite, a coefficient of at most sixteen digits, zero only
+// Whether `bits` encode a decimal64 as Rule S4.20.a has it: finite, a coefficient of at most sixteen digits, zero only
 // as 0 times ten to 0, and a last digit that is not 0 below the greatest exponent. A coefficient in the low 53 bits is
 // below 2^53, so of at most sixteen digits, and the encoding finite; the test of the last digit is that of `$d64Strip`.
 fn decimal64Canonical(bits: u64) -> bool =
@@ -1248,7 +1248,7 @@ fn $d64Digits(c: u64) -> u64 =
     if c >= $d64Ten(t): t.wrappingAdd(1) else: t
 
 // The decimal64 nearest to `c` times ten to `e`, with the sign `sign` (0 or 2^63), of two as near the one whose last
-// digit is even (Rule S4.19.b); where `sticky`, the value is a little more, by less than a unit of the last digit of
+// digit is even (Rule S4.20.b); where `sticky`, the value is a little more, by less than a unit of the last digit of
 // `c`, which then has more than sixteen digits. One rounding gives sixteen digits and an exponent of at least -398:
 // zero below half the least value, infinity with the sign beyond the greatest.
 fn $d64Near(sign: u64, c: u64, e: i64, sticky: bool) -> u64 =
@@ -1373,7 +1373,7 @@ rec fn $d64Long(sign: u64, q: u64, r: u64, cy: u64, step: u64, e: i64, left: u64
         let d = if cy == 0: 0 else: w / cy
         $d64Long(sign, q.wrappingMul(p).wrappingAdd(d), w.wrappingSub(d.wrappingMul(cy)), cy, step, e.wrappingSub($toSigned(s)), left - 1)
 
-// `x % y`, the sign of `x`: `x` less `y` times the quotient cut to an integer, exact (Rule S4.19.c).
+// `x % y`, the sign of `x`: `x` less `y` times the quotient cut to an integer, exact (Rule S4.20.c).
 fn $d64Remainder(x: u64, y: u64) -> u64 with DivideByZero =
     let cx = $d64Coefficient(x)
     let cy = $d64Coefficient(y)
@@ -1446,7 +1446,7 @@ fn $d64Whole(b: u64, limit: u64) -> Maybe of u64 =
         let p = $d64Ten(e - 398)
         if p == 0: Maybe.Nothing else: if c > limit / p: Maybe.Nothing else: Maybe.Just(c.wrappingMul(p))
 
-// The float nearest to a decimal64, whose significand has `bits` bits (Rule S4.19.e): where the coefficient and the
+// The float nearest to a decimal64, whose significand has `bits` bits (Rule S4.20.e): where the coefficient and the
 // power of ten are exact doubles, one operation rounds as it should.
 fn $d64Float(b: u64, bits: u64, least: i64) -> f64 with Rounding =
     let c = $d64Coefficient(b)
@@ -1670,9 +1670,9 @@ BigDecimal satisfies Ord:
     fn compare(other: BigDecimal) =
         let (a, b) = ($sign(self), $sign(other))
         if a != b || a == 0: a.compare(b) else: if a < 0: $order(other, self) else: $order(self, other)
-// Decimal64 (spec/stdlib.md §4.19): the arithmetic of IEEE 754 rounded to the nearest, of two as near the even, with
+// Decimal64 (spec/stdlib.md §4.20): the arithmetic of IEEE 754 rounded to the nearest, of two as near the even, with
 // `Overflow` in place of an infinity and `DivideByZero` in place of a division by zero. A decimal has no modulus, so
-// its `wrapping…` members are its `saturating…` ones (Rule S4.19.c).
+// its `wrapping…` members are its `saturating…` ones (Rule S4.20.c).
 Decimal64 satisfies Eq
 Decimal64 satisfies Substitutive
 Decimal64 satisfies Ord:

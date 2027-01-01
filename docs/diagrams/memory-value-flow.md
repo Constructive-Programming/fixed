@@ -340,7 +340,7 @@ flowchart TD
     subgraph Evacuation["Evacuation (Rule MM5.5): not built"]
         InnerVal["Value placed in a frame"]
         EscapeAttempt["A path lets it leave the scope"]
-        CopiedVal["Copied to the longer-lived class on that path.\nDecided (F4): only a flat cell, until profile data (Phase 6)"]
+        CopiedVal["Copied to the longer-lived class on that path.\nDecided (F4): only a flat cell, until profile data (Phase 6).\nPotentially replaced by flat values"]
         InnerVal --> EscapeAttempt
         EscapeAttempt --> CopiedVal
     end

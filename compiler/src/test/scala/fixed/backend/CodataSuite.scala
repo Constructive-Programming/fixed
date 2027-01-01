@@ -48,11 +48,31 @@ class CodataSuite extends munit.FunSuite, EmitHarness:
       s"$odds |> flat((x) -> range(2) |> mapped((k) -> x.wrappingAdd(k)))"
     ).zipWithIndex.foreach((s, i) => assert(cells(s"search$i", printed(s), from = search) <= text, s))
 
+  test("the stages of `std.stream` make no cell, each in one loop"):
+    val from =
+      "use std.io.Console\nuse std.stream.{range, iterate, emits, filter, map, take, takeWhile, drop, dropWhile, scan}\n" +
+        "use std.stream.{zipWith, append, flatMap, fold}\n"
+    val odds = "range(0, n) |> filter((x) -> x.and(1) == 1)"
+    List(
+      s"$odds |> map((x) -> x.wrappingMul(3)) |> takeWhile((x) -> x < n)",
+      s"$odds |> flatMap((x) -> range(x, x.wrappingAdd(2)))",
+      s"$odds |> drop(3) |> append(range(0, 5))",
+      s"$odds |> dropWhile((x) -> x < 9) |> scan(0, (a, x) -> a.wrappingAdd(x))",
+      s"iterate(1, (x) -> x.wrappingAdd(1)) |> take(n) |> zipWith($odds, (x, y) -> x.wrappingMul(y))"
+    ).zipWithIndex.foreach { (s, i) =>
+      val body = s"    Console.printLine(fold($s, 0, (a, x) -> a.wrappingMul(31).wrappingAdd(x)).show())\n"
+      assert(cells(s"std$i", body, from = from) <= text, s)
+    }
+    val sum = s"    Console.printLine(fold($odds, 0, (a, x) -> a.wrappingMul(31).wrappingAdd(x)).show())\n"
+    val loop = definition(ir("oneLoop", program(sum, from), Mode.Default), "\\$sought")
+    assert(loop.contains("again:") && !loop.contains(" call "), loop)
+
   test("a loop over a stream has one jump back, and one that looks for an element is not made of vectors"):
     val odds = "range(n) |> filtered((x) -> odd(x))"
     val taken = ir("taken", program(printed(odds)), Mode.Default)
     assertEquals(definition(taken, "total").linesIterator.count(_.contains("br label %loop")), 2, taken)
-    val sought = ir("sought", program(printed(odds), search), Mode.Default)
+    val firsts = s"    Console.printLine(firsts($odds, 100, 0).show())\n"
+    val sought = ir("sought", program(firsts, search), Mode.Default)
     assert(sought.contains("llvm.loop.vectorize.enable"), sought)
     assert(definition(sought, "sought").contains("br label %loop, !llvm.loop"), sought)
 

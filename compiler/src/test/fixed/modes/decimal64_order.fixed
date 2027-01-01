@@ -1,4 +1,4 @@
-// The order of the prelude's `Decimal64` (spec/stdlib.md §4.19): its laws, which the prelude assumes, over every triple of
+// The order of the prelude's `Decimal64` (spec/stdlib.md §4.20): its laws, which the prelude assumes, over every triple of
 // hostile values.
 use std.io.Console
 
@@ -6,7 +6,7 @@ fn d(text: String) -> Decimal64 with Rounding = match Decimal64.parse(text):
     Parsed.Ok(v) => v
     Parsed.Err(_) => Decimal64.fromI64(0)
 
-// Whether `a`, `b` and `c` break a law of the order (Rule S4.19.d): one of `<`, `==` and `>` exactly, `compare`
+// Whether `a`, `b` and `c` break a law of the order (Rule S4.20.d): one of `<`, `==` and `>` exactly, `compare`
 // agreeing with them, `<=` as not `>`, and transitivity.
 fn lawless(a: Decimal64, b: Decimal64, c: Decimal64) -> bool =
     let one = if a < b: !(a == b) && !(b < a) else: (a == b) != (b < a)

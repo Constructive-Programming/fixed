@@ -1,4 +1,4 @@
-// The text of the prelude's `Decimal64` (spec/stdlib.md §4.19): read as an ECMA-404 number and shown, rounded to sixteen
+// The text of the prelude's `Decimal64` (spec/stdlib.md §4.20): read as an ECMA-404 number and shown, rounded to sixteen
 // digits, the even of two as near; and generic code over `Decimal`, beside `BigDecimal`.
 use std.io.Console
 

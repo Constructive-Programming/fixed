@@ -1,0 +1,147 @@
+// std.stream: streams of values made one at a time, in scope through `use std.stream.<Name>` (spec/stdlib.md §4.19).
+// `E` is what a read of the stream performs. Stages that a program knows fuse to one loop (spec/type_system.md Rule 7.7.d).
+
+// What a stream gives next.
+data Step of (E, A):
+    Done
+    Emit(head: A, rest: Stream of (E, A))
+
+codata Stream of (E, A):
+    step: Step of (E, A) with E + Diverge
+
+// Sources.
+
+fn empty() -> Stream of (E, A) = Stream.unfold((), (_, _) -> Step.Done)
+// `from`, `from + 1` and so on, below `until`.
+fn range(from: u64, until: u64) -> Stream of (E, u64) =
+    Stream.unfold(from, (i, build) -> if i >= until: Step.Done else: Step.Emit(i, build(i.wrappingAdd(1))))
+// `x`, `f(x)`, `f(f(x))` and so on, without an end.
+fn iterate(x: A, f: A -> A with E) -> Stream of (E, A) =
+    Stream.unfold(x, (a, build) -> Step.Emit(a, build(f(a))))
+// What `f` gives each time it is asked, without an end.
+fn repeatEval(f: () -> A with E) -> Stream of (E, A) = Stream.unfold((), (_, build) -> Step.Emit(f(), build(())))
+fn emits(xs: List of A) -> Stream of (E, A) =
+    Stream.unfold(xs, (left, build) ->
+        match left:
+            List.Nil => Step.Done
+            List.Cons(x, more) => Step.Emit(x, build(more)))
+
+// Stages.
+
+fn map(s: Stream of (E, A), f: A -> B with E) -> Stream of (E, B) =
+    Stream.unfold(s, (t, build) ->
+        match t.step:
+            Step.Done => Step.Done
+            Step.Emit(a, r) => Step.Emit(f(a), build(r)))
+rec fn $sought(s: Stream of (E, A), keep: A -> bool with E) -> Step of (E, A) with E + Diverge =
+    match s.step:
+        Step.Done => Step.Done
+        Step.Emit(a, r) => if keep(a): Step.Emit(a, r) else: $sought(r, keep)
+fn filter(s: Stream of (E, A), keep: A -> bool with E) -> Stream of (E, A) =
+    Stream.unfold(s, (t, build) ->
+        match $sought(t, keep):
+            Step.Done => Step.Done
+            Step.Emit(a, r) => Step.Emit(a, build(r)))
+fn take(s: Stream of (E, A), n: u64) -> Stream of (E, A) =
+    Stream.unfold((n, s), (p, build) ->
+        let (left, t) = p
+        if left == 0: Step.Done
+        else:
+            match t.step:
+                Step.Done => Step.Done
+                Step.Emit(a, r) => Step.Emit(a, build((left.wrappingSub(1), r))))
+fn takeWhile(s: Stream of (E, A), keep: A -> bool with E) -> Stream of (E, A) =
+    Stream.unfold(s, (t, build) ->
+        match t.step:
+            Step.Done => Step.Done
+            Step.Emit(a, r) => if keep(a): Step.Emit(a, build(r)) else: Step.Done)
+rec fn $after(s: Stream of (E, A), n: u64) -> Step of (E, A) with E + Diverge =
+    if n == 0: s.step
+    else:
+        match s.step:
+            Step.Done => Step.Done
+            Step.Emit(_, r) => $after(r, n.wrappingSub(1))
+fn drop(s: Stream of (E, A), n: u64) -> Stream of (E, A) =
+    Stream.unfold((n, s), (p, build) ->
+        let (left, t) = p
+        match $after(t, left):
+            Step.Done => Step.Done
+            Step.Emit(a, r) => Step.Emit(a, build((0, r))))
+fn dropWhile(s: Stream of (E, A), skip: A -> bool with E) -> Stream of (E, A) =
+    Stream.unfold((true, s), (p, build) ->
+        let (first, t) = p
+        match if first: $sought(t, (a) -> !skip(a)) else: t.step:
+            Step.Done => Step.Done
+            Step.Emit(a, r) => Step.Emit(a, build((false, r))))
+// `z`, then each state that `f` makes of the last one and an element.
+fn scan(s: Stream of (E, A), z: B, f: (B, A) -> B with E) -> Stream of (E, B) =
+    Stream.unfold(((true, z), s), (p, build) ->
+        let (state, t) = p
+        let (first, acc) = state
+        if first: Step.Emit(acc, build(((false, acc), t)))
+        else:
+            match t.step:
+                Step.Done => Step.Done
+                Step.Emit(a, r) =>
+                    let next = f(acc, a)
+                    Step.Emit(next, build(((false, next), r))))
+fn zipWith(s: Stream of (E, A), t: Stream of (E, B), f: (A, B) -> C with E) -> Stream of (E, C) =
+    Stream.unfold((s, t), (p, build) ->
+        let (l, r) = p
+        match l.step:
+            Step.Done => Step.Done
+            Step.Emit(a, more) =>
+                match r.step:
+                    Step.Done => Step.Done
+                    Step.Emit(b, rest) => Step.Emit(f(a, b), build((more, rest))))
+fn append(s: Stream of (E, A), t: Stream of (E, A)) -> Stream of (E, A) =
+    Stream.unfold((s, Maybe.Just(t)), (p, build) ->
+        let (now, next) = p
+        match now.step:
+            Step.Emit(a, r) => Step.Emit(a, build((r, next)))
+            Step.Done =>
+                match next:
+                    Maybe.Nothing => Step.Done
+                    Maybe.Just(u) =>
+                        match u.step:
+                            Step.Done => Step.Done
+                            Step.Emit(a, r) => Step.Emit(a, build((r, Maybe.Nothing))))
+// The next element of `inner`, the stream now read, else of the streams that `f` makes of `outer`, and what is left.
+rec fn $opened(inner: Maybe of (Stream of (E, B)), outer: Stream of (E, A), f: A -> Stream of (E, B) with E) -> Maybe of (Tuple of (B, Tuple of (Stream of (E, B), Stream of (E, A)))) with E + Diverge =
+    match inner:
+        Maybe.Just(s) =>
+            match s.step:
+                Step.Done => $opened(Maybe.Nothing, outer, f)
+                Step.Emit(b, r) => Maybe.Just((b, (r, outer)))
+        Maybe.Nothing =>
+            match outer.step:
+                Step.Done => Maybe.Nothing
+                Step.Emit(a, r) => $opened(Maybe.Just(f(a)), r, f)
+fn flatMap(s: Stream of (E, A), f: A -> Stream of (E, B) with E) -> Stream of (E, B) =
+    Stream.unfold((Maybe.Nothing, s), (p, build) ->
+        let (inner, outer) = p
+        match $opened(inner, outer, f):
+            Maybe.Nothing => Step.Done
+            Maybe.Just(q) =>
+                let (b, left) = q
+                let (r, rest) = left
+                Step.Emit(b, build((Maybe.Just(r), rest))))
+
+// Consumers. All but `head` read the stream to its end, which may not come: `Diverge`.
+
+rec fn fold(s: Stream of (E, A), z: B, f: (B, A) -> B with E) -> B with E + Diverge =
+    match s.step:
+        Step.Done => z
+        Step.Emit(a, r) => fold(r, f(z, a), f)
+rec fn foreach(s: Stream of (E, A), f: A -> () with E) -> () with E + Diverge =
+    match s.step:
+        Step.Done => ()
+        Step.Emit(a, r) =>
+            f(a)
+            foreach(r, f)
+fn toList(s: Stream of (E, A)) -> List of A with E + Diverge =
+    fold(s, List.Nil, (xs, a) -> List.Cons(a, xs)).fold(List.Nil, (xs, a) -> List.Cons(a, xs))
+fn head(s: Stream of (E, A)) -> Maybe of A with E + Diverge =
+    match s.step:
+        Step.Done => Maybe.Nothing
+        Step.Emit(a, _) => Maybe.Just(a)

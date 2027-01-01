@@ -2,7 +2,7 @@
 
 **Status:** Built on 2026-12-31. The owner decided §2. Sections 3 to 6 are the author's design.
 **Specified in:** `spec/effects.md` Rules E3.6.k and E4.5.f, `spec/type_system.md` Rule 6.5.5.a, `spec/stdlib.md` §4.9,
-§4.13, §4.15 and §4.19.
+§4.13, §4.15 and §4.20.
 
 ## 1. Problem
 

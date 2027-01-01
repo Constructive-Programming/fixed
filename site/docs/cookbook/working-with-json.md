@@ -156,7 +156,7 @@ Numbers compare too: `BigDecimal` satisfies `Ord` (`<`, `<=`) and
 ## Fixed-size decimals
 
 Where sixteen digits are enough, as for prices, rates and amounts, the
-prelude's `Decimal64` ([`stdlib.md` §4.19](../stdlib.md)) is IEEE
+prelude's `Decimal64` ([`stdlib.md` §4.20](../stdlib.md)) is IEEE
 754 decimal64 in one `u64`: no allocation, and arithmetic in tens of
 cycles. `0.1 + 0.2 == 0.3` holds, results round to the nearest, the
 even digit on a tie, and an overflow performs `Overflow` rather than
