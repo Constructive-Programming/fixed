@@ -45,6 +45,9 @@ final private[qtt] class Walk(
     exposures(pbs.zip(checked).collect {
       case (Some(x), s) if s.mode == ParamMode.Borrow || s.mode == ParamMode.Duplicate => x.tree
     }.toSet)
+    unnamed(declares) { p =>
+      s"`${decl.name}` cleans up values of type `${symbols(p).name}` of `${symbols(symbols(p).owner).name}`, and no bound here names that type; write it in the bound, as in `D is Folding of A`"
+    }
     if decl.body.isEmpty then bodyless(checked) else finish(checked)
 
   private def parameterSummaries(ps: List[Trees.FnParam], pbs: List[Option[Binder]]): List[ParamSummary] =
@@ -132,7 +135,7 @@ final private[qtt] class Walk(
 
   private def finish(params: List[ParamSummary]): FnSummary =
     val mine = (cleanupParams ++ writtenCleanup).toSet
-    outer.foreach(o => cleanupParams.filterNot(tparams.contains).foreach(o.needParam))
+    outer.foreach(o => cleanupParams.filterNot(tparams.contains).filter(o.declares).foreach(o.needParam))
     FnSummary(
       decl.name,
       params,
@@ -197,14 +200,21 @@ final private[qtt] class Walk(
     /** A value of `T` that comes out of a duplicated parameter carries no obligation: a call with one is refused. */
     val plain = modes.zip(bs).collect { case (m, Some(b)) if m.mode == ParamMode.Duplicate => b.tpe }
     def known(p: SymbolId) = tparams.contains(p) || plain.exists(_.contains(Type.TypeRef(p, Nil)))
-    cleanupParams.find(p => types.anyRelease && !known(p)).foreach { p =>
-      report(
-        DiagCode.E080,
-        decl.span,
-        s"`${decl.name}` cleans up a `${symbols(p).name}`, and a capability's member is given `Cleanup` only for the type parameters of its own; return the value, or take it to a `fn`"
-      )
+    unnamed(known) { p =>
+      s"`${decl.name}` cleans up a `${symbols(p).name}`, and a capability's member is given `Cleanup` only for the type parameters of its own; return the value, or take it to a `fn`"
     }
     finish(modes)
+
+  /** Whether `p` is a type parameter of this function or of one around it. */
+  private def declares(p: SymbolId): Boolean = tparams.contains(p) || outer.exists(_.declares(p))
+
+  /** `E080` for a cleanup of a type parameter that is not `known`: no caller can give its evidence. A call of a function
+    * value gives that of the parameters its type owns (`spec/type_system.md` Rule 5.1.4).
+    */
+  private def unnamed(known: SymbolId => Boolean)(message: SymbolId => String): Unit =
+    def owned(p: SymbolId) = symbols(symbols(p).owner).kind == SymKind.Local
+    cleanupParams.find(p => types.anyRelease && !known(p) && !owned(p))
+      .foreach(p => report(DiagCode.E080, decl.span, message(p)))
 
   /** A value in a taking position hands its obligation on (the backend protects it until the receiver has it). */
   private def expr(t: Tree, pos: Pos, env: Env): Unit =
@@ -590,11 +600,11 @@ final private[qtt] class Walk(
       case Some((sym, s)) =>
         varFn(f, env).flatMap(kept.get).foreach(readable(_, f))
         val inst = typeOf(Trees.bare(f))
-        projectingCall(sym, s, inst, t)
-        noteCallee(sym, s, inst)
+        val by = instantiationAt(sym, f)
+        projectingCall(s, by, t)
+        noteCallee(s, by)
         val instParams = paramTypes(args.size, inst)
         operands(args)((a, i) => argument(s, s.params.lift(i), instParams.lift(i).flatten, a, env)) {
-          val by = instantiationAt(sym, inst)
           checkCalleeRowVars(s, inst, by, t)
           if s.cleanupTypeParams.nonEmpty then
             val ev = s.cleanupTypeParams.map { tp =>
@@ -653,13 +663,13 @@ final private[qtt] class Walk(
     */
   private def fnValue(sym: Option[SymbolId], s: FnSummary, at: Tree): Unit =
     val inst = typeOf(at)
-    projectingCall(sym, s, inst, at)
-    noteCallee(sym, s, inst)
+    val by = instantiationAt(sym, at)
+    projectingCall(s, by, at)
+    noteCallee(s, by)
     s.params.zip(paramTypes(s.params.size, inst)).foreach { (p, t) =>
       t.toList.flatMap(valueMisuses(s.name, p, _)).foreach(report(DiagCode.E072, at.span, _))
     }
     val shown = sym.toList.flatMap(x => rowCleanups(symbols(x).info)).toSet
-    val by = instantiationAt(sym, inst)
     s.cleanupTypeParams.filterNot(shown).foreach { tp =>
       val it = by.getOrElse(tp, Type.TypeRef(tp, Nil))
       if types.cleanup(it) != TypeCleanup.NoCleanup then
@@ -762,7 +772,7 @@ final private[qtt] class Walk(
       case Resolution.DerivedFold(data, form) =>
         typeOf(m).filter(_ => form != Paras.Form.Lazy && aborting(m) && analysis.holding.fold(data)).toList
       case Resolution.CapMember(_, member) =>
-        val by = instantiationAt(Some(member), signature(m))
+        val by = instantiation(member, signature(m))
         cleanedBy(m, member, of).map(p => by.getOrElse(p, Type.TypeRef(p, Nil)))
       case _ => Nil
     }

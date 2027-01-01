@@ -25,14 +25,14 @@ object Typer:
   /** Type an expression against prototype `pt`. */
   def typedExpr(s: TyperState, tree: Tree, pt: Proto)(using ctx: Context): (TyperState, Type) =
     val (s1, t) = tree match
-      case _: Trees.IntLit             => literal(s, i64)
-      case _: Trees.FloatLit           => literal(s, f64)
-      case _: Trees.StringLit          => (s, Type.TypeRef(s.symbols.prelude("String"), Nil))
-      case _: Trees.CharLit            => (s, Type.PrimType("char"))
-      case _: Trees.BoolLit            => (s, bool)
-      case _: Trees.UnitLit            => (s, Type.UnitType)
-      case t @ Trees.Ident(name, span) =>
-        val (s1, ty) = typedIdent(s, name, span)
+      case _: Trees.IntLit    => literal(s, i64)
+      case _: Trees.FloatLit  => literal(s, f64)
+      case _: Trees.StringLit => (s, Type.TypeRef(s.symbols.prelude("String"), Nil))
+      case _: Trees.CharLit   => (s, Type.PrimType("char"))
+      case _: Trees.BoolLit   => (s, bool)
+      case _: Trees.UnitLit   => (s, Type.UnitType)
+      case t: Trees.Ident     =>
+        val (s1, ty) = typedIdent(s, t)
         (Ranges.ident(s1, t), ty)
       case Trees.TupleExpr(elems, _) =>
         val (s2, ts) = typedAll(s, elems)
@@ -168,17 +168,16 @@ object Typer:
     val (u, v) = s.unifier.fresh(numeric = true, default = Some(default))
     (s.copy(unifier = u), v)
 
-  private def typedIdent(s: TyperState, name: String, span: Span)(using ctx: Context): (TyperState, Type) =
-    ctx.lookup(name) match
-      case None     => (s.error(DiagCode.T001, span, s"not found: $name"), Type.NeverType)
+  private def typedIdent(s: TyperState, t: Trees.Ident)(using ctx: Context): (TyperState, Type) =
+    ctx.lookup(t.name) match
+      case None     => (s.error(DiagCode.T001, t.span, s"not found: ${t.name}"), Type.NeverType)
       case Some(id) =>
         val d = s.symbols(id)
-        val used = Ranges.reference(s, id, span)
+        val used = Ranges.reference(s, id, t.span)
         d.kind match
           case SymKind.ValueParam | SymKind.Local => (used, d.info)
-          case SymKind.Fn                         =>
-            Members.instantiate(used, d.info, Members.Subst(IntMap.empty, Set(id)))
-          case _ => (s.error(DiagCode.T008, span, s"$name is not a value"), Type.NeverType)
+          case SymKind.Fn                         => Members.reference(used, id, t)
+          case _ => (s.error(DiagCode.T008, t.span, s"${t.name} is not a value"), Type.NeverType)
 
   private def typedAll(s: TyperState, trees: List[Tree])(using Context): (TyperState, List[Type]) =
     Traverse[List].mapAccumulate(s, trees)(typedExpr(_, _, Proto.Wildcard))

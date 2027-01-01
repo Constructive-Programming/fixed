@@ -146,6 +146,13 @@ final case class TyperState(
   /** The recorded type of `tree`, with every solved variable substituted. */
   def typeOf(tree: Tree): Option[Type] = types.get(tree).map(unifier.zonk)
 
+  /** Each type parameter of function `f` at the type that its use `ref` gives it, if one does: the element type of a
+    * `D is Folding` has no name.
+    */
+  def solvedAt(f: SymbolId, ref: Tree): Map[SymbolId, Type] =
+    symbols.typeParamsOf(f).zip(types.instanceOf(Trees.bare(ref)).getOrElse(Nil).map(unifier.zonk))
+      .filter { case (_, _: Type.TypeVar) => false; case _ => true }.toMap
+
   def contextOf(tree: Tree): Option[Context] = types.contextOf(tree)
 
   /** What `t`, the name of a `let` in `scope`, is bound to, and the names there. */

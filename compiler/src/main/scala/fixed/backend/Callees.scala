@@ -233,11 +233,14 @@ private[backend] trait Callees:
           s"$callText, which chooses the type of its result"
         )
 
-  /** Each type parameter of function `id` at the type its reference `ref` has here; `()` where that does not fix it. */
+  /** Each type parameter of function `id` at the type its reference `ref` has here: what the typer solved, else what the
+    * types here fix, as the element type of a `D is Folding` does; `()` where nothing fixes it.
+    */
   private[backend] def solvedAt(id: SymbolId, ref: Tree, sc: Scope): Map[SymbolId, Type] =
     val params = symbols.typeParamsOf(id)
+    val typed = unit.typing.fold(Map.empty)(_.solvedAt(id, ref)).view.mapValues(typeAt(_, sc)).toMap
     val solved =
-      TypeOps.solve(params.toSet, symbols(id).info, typeOf(ref, sc), Map.empty, Members.boundsOf(symbols, _), boundArgs)
+      TypeOps.solve(params.toSet, symbols(id).info, typeOf(ref, sc), typed, Members.boundsOf(symbols, _), boundArgs)
     params.map(p => p -> solved.get(p).fold(Type.UnitType)(performed(p, _))).toMap
 
   /** `t`, which type parameter `p` stands for; if `p` is a row, without the variables that the typer leaves for effects

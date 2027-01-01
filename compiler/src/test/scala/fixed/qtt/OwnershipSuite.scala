@@ -853,3 +853,14 @@ class OwnershipSuite extends munit.FunSuite:
         "    fn release =\n        let _ = self.x\n        ()\n" +
         "fn f() -> () with Console =\n    let _g = G.G(1)\n"
     assertEquals(errors(compile(src)), List(DiagCode.E080))
+
+  test("a cleanup of an element that no bound names is `E080`, in a nested function too"):
+    val count = "fn count(c: C is Folding of A) -> u64 = c.fold(0, (n, _) -> n.wrappingAdd(1))\n"
+    def found(bound: String) =
+      val via = s"fn via(d: D is $bound) -> u64 = count(d)\n"
+      List(via, s"fn f() -> u64 =\n    ${via}    1\n").map(code => compile(count + code).diagnostics.filter(_.isError))
+    found("Folding").foreach { ds =>
+      assertEquals(ds.map(_.code), List(DiagCode.E080))
+      assert(ds.head.message.startsWith("`via` cleans up values of type `A` of `count`"), ds)
+    }
+    found("Folding of B").foreach(ds => assertEquals(ds, Nil))
