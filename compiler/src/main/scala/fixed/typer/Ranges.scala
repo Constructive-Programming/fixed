@@ -84,7 +84,17 @@ object Ranges:
     * `f64` nothing, `div` and `rem` on an unsigned type no `Overflow`.
     */
   def member(s: TyperState, member: SymbolId, recv: Type, t: Trees.MethodCall)(using Context): TyperState =
-    asOperator(memberRow(s, member, recv, t), member, recv, t)
+    val name = s.symbols(member).name
+    val free = (s.symbols.preludeName(s.symbols(member).owner), recv) match
+      case ("Numeric", Type.PrimType("f32" | "f64"))                                => List("Overflow", "DivideByZero")
+      case ("Numeric" | "ToInteger", ty) if OpenTypes.waits(s, t.receiver.span, ty) => List("Overflow", "DivideByZero")
+      case ("Numeric", Type.PrimType(u)) if u.startsWith("u") && Set("div", "rem")(name) => List("Overflow")
+      case ("ToInteger", Type.PrimType(n)) if bounded(n).exists(from => VarType.target(name).exists(_.holds(from))) =>
+        List("Overflow")
+      case _ => Nil
+    val open = OpenTypes.waits(s, t.receiver.span, recv)
+    val row = dropped(s, t.span, if open then "Rounding" :: free else free)
+    asOperator(exact(row, t, recv, s.symbols(member)), member, recv, t)
 
   /** In a prop body, a call of `Numeric`'s `add`, `sub`, `mul`, `div`, `rem`, `negate`, `wrappingDiv`, `wrappingRem`
     * or `saturatingDiv` on a bounded integer type: the range goals of the operator it stands for, whose proof removes
@@ -134,19 +144,6 @@ object Ranges:
   private[typer] def dropped(s: TyperState, at: Span, names: List[String]): TyperState =
     val gone = names.flatMap(s.symbols.prelude.get)
     if gone.isEmpty then s else s.copy(row = s.row.filterNot((e, sp) => sp == at && gone.contains(e.sym)))
-
-  /** The row of `t`, a call of capability member `member` (by its own name, whatever name the call uses). */
-  private def memberRow(s: TyperState, member: SymbolId, recv: Type, t: Trees.MethodCall): TyperState =
-    val name = s.symbols(member).name
-    val free = (s.symbols.preludeName(s.symbols(member).owner), recv) match
-      case ("Numeric", Type.PrimType("f32" | "f64"))                                => List("Overflow", "DivideByZero")
-      case ("Numeric" | "ToInteger", ty) if OpenTypes.waits(s, t.receiver.span, ty) => List("Overflow", "DivideByZero")
-      case ("Numeric", Type.PrimType(u)) if u.startsWith("u") && Set("div", "rem")(name) => List("Overflow")
-      case ("ToInteger", Type.PrimType(n)) if bounded(n).exists(from => VarType.target(name).exists(_.holds(from))) =>
-        List("Overflow")
-      case _ => Nil
-    val open = OpenTypes.waits(s, t.receiver.span, recv)
-    exact(dropped(s, t.span, if open then "Rounding" :: free else free), t, recv, s.symbols(member))
 
   /** `let name = init`: a constant binding is an operand of constant arithmetic (Rule 6.3.3, v0);
     * a binding of a list whose elements are known has them; an integer binding equals its initialiser's term
@@ -384,7 +381,7 @@ object Ranges:
     val s = Invariants.site(s0, owner, t)
     val byName = EffectTables.arithmetic.exists(s.symbols.prelude.get(_).contains(owner))
     (t.method, t.args) match
-      case _ if byName => EffectTables.enter(s, t.span, owner, unreachable(RangeGoal(s, ctx, t.span)).toList)
+      case _ if byName => EffectTables.enter(s, t.span, owner, unreached(s, t.span))
       case ("fromUtf8", _) if s.symbols.prelude.get("String").contains(owner) => Elements.text(s, t)
       case ("tabulate", Some(List(_, f))) if s.types.isTabulate(t)            => has(s, t, s.types.elementsOf(f))
       case _ if !s.symbols.prelude.get("List").contains(owner)                => s
@@ -470,7 +467,7 @@ object Ranges:
         known = taken.fold(s.known)(sm => s.known.copy(summaries = s.known.summaries + (id -> sm)))
       )
       val site = table.map(EffectTables.Call(t.span, _, args))
-      val called = EffectTables.call(noted, site)
+      val called = if fits then EffectTables.call(noted, t.span, site) else noted
       ReadTables.call(called, t, site)
       has(called, t, taken.map(_ => Elem(t, ctx, args, Some(id))))
     }
@@ -769,22 +766,43 @@ object Ranges:
     case _ => Effects.perform(s, EffectRow(effect(s, "Rounding").toList), t.span)
 
   /** [[exact]] of a typed call `t` of the member that `origin` names, if it names one. */
-  def exactly(typed: (TyperState, Type), t: Tree, on: Type, origin: Resolution): (TyperState, Type) = origin match
-    case Resolution.CapMember(_, m) => (exact(typed._1, t, on, typed._1.symbols(m)), typed._2)
-    case _                          => typed
+  def exactly(typed: (TyperState, Type), t: Tree, on: Type, origin: Resolution)(using Context): (TyperState, Type) =
+    origin match
+      case Resolution.CapMember(_, m) => (exact(typed._1, t, on, typed._1.symbols(m)), typed._2)
+      case _                          => typed
 
   /** `s` without the `Rounding` of `t`, a call of a prelude member on the primitive type `on` whose result every such
-    * value has: all of an integer type's, and a conversion to a float type whose significand holds each value.
+    * value has: all of an integer type's, and a conversion to a float type whose significand holds each value, or this
+    * one, which the prover shows ([[held]]).
     */
-  private def exact(s: TyperState, t: Tree, on: Type, member: Denotation): TyperState = s.unifier.resolve(on) match
-    case Type.PrimType(n) =>
-      val bits = if member.name == "toF32" then 24 else 53
-      val held = s.symbols.preludeName(member.owner) match
-        case "ToFloat" => n == "f32" || s"to${n.capitalize}" == member.name ||
-          bounded(n).exists(v => v.hi <= (BigInt(1) << bits))
-        case _ => bounded(n).isDefined
-      if held then dropped(s, t.span, List("Rounding")) else s
-    case _ => s
+  private def exact(s: TyperState, t: Tree, on: Type, member: Denotation)(using Context): TyperState =
+    def done = dropped(s, t.span, List("Rounding"))
+    def most(float: String) = BigInt(1) << (if float == "f32" then 24 else 53)
+    (s.unifier.resolve(on), s.symbols.preludeName(member.owner), t) match
+      case (Type.PrimType(n), "ToFloat", m: Trees.MethodCall) =>
+        val to = member.name.stripPrefix("to").toLowerCase
+        if n == "f32" || n == to || bounded(n).exists(_.hi <= most(to)) then done
+        else if bounded(n).isDefined then held(s, t, m.receiver, most(to))
+        else s
+      case (Type.PrimType(n @ ("f32" | "f64")), "FromInteger", c: Trees.MemberCall) =>
+        c.args.toList.flatten.headOption.fold(s)(held(dropped(s, t.span, List("Overflow")), t, _, most(n)))
+      case (Type.PrimType(n), _, _) if bounded(n).isDefined => done
+      case _                                                => s
+
+  /** `t`, the conversion of integer `n` to a type that has every integer from `-most` to `most`: the goal that `n` is
+    * one, whose proof removes `Rounding`.
+    */
+  private def held(s: TyperState, t: Tree, n: Tree, most: BigInt)(using ctx: Context): TyperState =
+    val g = RangeGoal(s, ctx, t.span)
+    val goal = g.term(n, ctx.local).map(v =>
+      Formula.And(Formula.Cmp(CmpOp.Ge, v, Term.Const(-most)), Formula.Cmp(CmpOp.Le, v, Term.Const(most)))
+    )
+    g.assumeFacts()
+    goal.filterNot(_ => ctx.erased).zip(effect(s, "Rounding")).fold(s) { (fits, e) =>
+      g.left(fits, "Rounding").fold(dropped(s, t.span, List("Rounding")))(ob =>
+        EffectTables.enter(s, t.span, e.sym, List(ob))
+      )
+    }
 
   private def isArith(op: Trees.BinOperator): Boolean =
     import Trees.BinOperator.*
@@ -917,6 +935,12 @@ object Ranges:
     unreachable(RangeGoal(s, ctx, at, accepted)).exists { ob =>
       (if ob.vars.isEmpty then closed(ob.goal) else unit.prover(ob, unit.proverSteps)).proved
     }
+
+  /** The entry of the site at `at` that performs its effect wherever it is reached: that what is known there does not
+    * hold. None where no condition is around it, since the rest is true at every call.
+    */
+  def unreached(s: TyperState, at: Span)(using ctx: Context): List[Obligation] =
+    if ctx.facts.isEmpty && ctx.cases.isEmpty then Nil else unreachable(RangeGoal(s, ctx, at)).toList
 
   /** The entry of a site reached under the premises of `g`, a goal there: their negation, none without a premise. */
   private def unreachable(g: RangeGoal): Option[Obligation] =

@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.78
+**Status:** Draft v0.3.79
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2027-01-01
+
+**Changes from v0.3.78.** Rules S4.9.j, S4.20.c and S4.20.f: a conversion from an integer that the prover shows to be exact performs no `Rounding` (user's request of 2027-01-01; `spec/effects.md` Rule E3.6.k).
 
 **Changes from v0.3.77.** New Rule S4.9.o (user's request of 2027-01-01 for `quantize` and `sameQuantum`): `roundTo(places)` of `cap Rounded`, a number rounded to a count of digits after the point. `Decimal64` satisfies `Rounded`, so `f"$price%.2f"` is `1.50` (Rule S4.10.c), and Rule S4.20.h says why it has no `quantize` and no `sameQuantum`.
 
@@ -847,7 +849,7 @@ pub cap Float:
     fn truncateToU8 -> u8 with Overflow     // toward zero
 ```
 
-`toF64` and `toF32` round to nearest, ties to even: exact for every integer the significand holds (all of `u8` to `u32` and `i8` to `i32` as `f64`), so `u64.max.toF64()` is `1.8446744073709552e+19` and `16777217.toF32()` is `16777216`. On a float, `toF64` of an `f32` is exact, `toF32` of an `f64` rounds, and the conversion to its own type is the value. A conversion that is exact for every value of its source type performs nothing, and any other performs `Rounding` (`spec/effects.md` Rule E3.6.k): `n.toF64()` performs it for `n: u64` and not for `n: u32`. `truncateToI64`, `truncateToU64` and `truncateToU8` drop the fraction, rounding toward zero, and perform `Overflow` (`spec/effects.md` Rule E3.6) when the result does not fit: NaN, the infinities, and every value whose truncation is outside the integer type (`-0.75` truncates to `0` and fits a `u64`; `-1.0` does not). Nothing is cast silently: `x.floor().truncateToU64()` is the index of a sample, and a negative or NaN one overflows. The handlers of §4.13 see the failure. Where conditions bound the float on both sides, `if (0.0).ieeeLe(u) && u.ieeeLt(n.toF64()): u.truncateToU64() else: …`, the check is not compiled and the result is known to be below `n` (`spec/effects.md` Rule E3.6.e.7). A `u64` proved below 2^63 is converted as a signed integer (Rule E3.6.e.10 there). Any other takes the processor's conversion of unsigned integers; x86-64 without AVX-512 has none, so there a test takes the signed one below 2^63, and a larger value is halved with its lowest bit kept, converted and doubled, which rounds as the whole does. `modes/numeric_convert` checks both directions, the edges of the three integer types, of the significands and of 2^63 among them.
+`toF64` and `toF32` round to nearest, ties to even: exact for every integer the significand holds (all of `u8` to `u32` and `i8` to `i32` as `f64`), so `u64.max.toF64()` is `1.8446744073709552e+19` and `16777217.toF32()` is `16777216`. On a float, `toF64` of an `f32` is exact, `toF32` of an `f64` rounds, and the conversion to its own type is the value. A conversion that is exact for every value of its source type performs nothing, nor does one that the prover shows to be exact for the value at hand, and any other performs `Rounding` (`spec/effects.md` Rule E3.6.k): `n.toF64()` performs it for `n: u64` and not for `n: u32`, nor for `n: u64` under `if n < 1000`. `truncateToI64`, `truncateToU64` and `truncateToU8` drop the fraction, rounding toward zero, and perform `Overflow` (`spec/effects.md` Rule E3.6) when the result does not fit: NaN, the infinities, and every value whose truncation is outside the integer type (`-0.75` truncates to `0` and fits a `u64`; `-1.0` does not). Nothing is cast silently: `x.floor().truncateToU64()` is the index of a sample, and a negative or NaN one overflows. The handlers of §4.13 see the failure. Where conditions bound the float on both sides, `if (0.0).ieeeLe(u) && u.ieeeLt(n.toF64()): u.truncateToU64() else: …`, the check is not compiled and the result is known to be below `n` (`spec/effects.md` Rule E3.6.e.7). A `u64` proved below 2^63 is converted as a signed integer (Rule E3.6.e.10 there). Any other takes the processor's conversion of unsigned integers; x86-64 without AVX-512 has none, so there a test takes the signed one below 2^63, and a larger value is halved with its lowest bit kept, converted and doubled, which rounds as the whole does. `modes/numeric_convert` checks both directions, the edges of the three integer types, of the significands and of 2^63 among them.
 
 **Rule S4.9.l (Conversions between integer types).** An integer becomes a value of another integer type through a capability that every integer type satisfies, the compiler providing it (owner's request of 2026-12-26; the names and the form are the author's choice, after `ToFloat`):
 
@@ -1821,7 +1823,8 @@ result whose rounded magnitude exceeds `Decimal64.max` performs `Overflow`; `/` 
 the dividend, exact, and `DivideByZero` by zero (C's `fmod`, not the `remainder` of IEEE 754).
 The four perform `Rounding`, and `%`, which is exact, does not (`spec/effects.md` Rule E3.6.k).
 `negate` performs nothing. `fromI64` rounds to sixteen digits and performs `Rounding` alone, though
-the requirement declares `Overflow` too. A call on a `Decimal64` (`x.negate()`, `-x`,
+the requirement declares `Overflow` too, and nothing where the prover shows that the integer is from
+-10^16 to 10^16, as `Decimal64.fromI64(12)` is (`spec/effects.md` Rule E3.6.k). A call on a `Decimal64` (`x.negate()`, `-x`,
 `Decimal64.fromI64(n)`) performs what the body performs, as a call of a program's member does
 (`spec/effects.md` Rule E3.6.c), and a literal at the type performs nothing. A decimal has no modulus, so
 each `wrapping…` member is its `saturating…` member: a result beyond the range is the greatest value
@@ -1830,7 +1833,8 @@ and `wrappingRem` is `rem`. The `checked…` members are the defaults of §4.9.
 
 **Rule S4.20.g (Literals).** A literal at `Decimal64` is the decimal written, rounded by Rule S4.20.b:
 `19.99`, `-0.10` (which is `-0.1`), `5`. `fromDecimal(digits, places)` is `digits` divided by ten to
-`places`, rounded once; it performs `Rounding`, and a literal, which calls it, does not
+`places`, rounded once; it performs `Rounding` unless the prover shows that `digits` is from -10^16
+to 10^16 and `places` at most 398, and a literal, which calls it, never does
 (`spec/effects.md` Rule E3.6.k). A literal of more than sixteen digits is rounded without a word
 *(as built)*: `1234567890.123456789` is `1234567890.123457`.
 
@@ -1860,7 +1864,8 @@ from the decimal.
 NaN and the infinities, zero for negative zero; every finite `f64` is in range. `toI64` and `toU64`
 are `some` only for an integer in the type's range (`1e19` is `none` as `i64` and
 `10000000000000000000` as `u64`), and `isInteger` holds for an integer, zero among them. `parse`,
-`fromU64`, `fromF64`, `toF64` and `toF32` perform `Rounding`, and the others perform nothing.
+`fromU64`, `fromF64`, `toF64` and `toF32` perform `Rounding`, and the others perform nothing. Nor does
+`fromU64(n)` where the prover shows that `n` is at most 10^16 (`spec/effects.md` Rule E3.6.k).
 
 **As built.** The members are Fixed code in the prelude (`stdlib/prelude.fixed`, the functions
 `$d64…`) over `u64` alone, with no allocation. Coefficients are aligned by powers of ten from a

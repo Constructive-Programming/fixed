@@ -19,10 +19,23 @@ class RoundingSuite extends munit.FunSuite, EmitHarness:
     "x: f64" ->
       List("x + 1.0", "x - x", "x * x", "x / 2.0", "x.add(x)", "x.div(x)", "x.sqrt()", "x.sin()", "x.toF32()"),
     "x: f32" -> List("x + 1.0", "x.exp()", "x.log()", "x.cos()", "x.checkedMul(x)"),
-    "x: Decimal64" ->
-      List("x / x", "x.checkedAdd(x)", "x.roundTo(2)", "Decimal64.fromU64(7)", "Decimal64.fromF64(0.5)"),
+    "x: Decimal64" -> List(
+      "x / x",
+      "x.checkedAdd(x)",
+      "x.roundTo(2)",
+      "Decimal64.fromF64(0.5)",
+      "Decimal64.fromI64(10000000000000001)",
+      "Decimal64.fromDecimal(1, 399)"
+    ),
     "x: String" -> List("f64.parse(x)", "Decimal64.parse(x)"),
-    "x: u64" -> List("x.toF64()", "f64.fromI64(x.toI64())"),
+    "x: u64" -> List(
+      "x.toF64()",
+      "x.toF32()",
+      "f64.fromI64(x.toI64())",
+      "Decimal64.fromU64(x)",
+      "(x % 9007199254740994).toF64()",
+      "f32.fromI64(16777217)"
+    ),
     "x: i32" -> List("x.toF32()"),
     "x: T is Numeric" -> List("x + x", "x.checkedDiv(x)", "x + 1"),
     "x: T is Decimal" -> List("T.fromU64(7)", "x.toF64()"),
@@ -53,7 +66,17 @@ class RoundingSuite extends munit.FunSuite, EmitHarness:
     "x: BigDecimal" -> List("BigDecimal.fromU64(7)", "x.show()"),
     "x: u32" -> List("x.toF64()"),
     "x: u16" -> List("x.toF32()", "x.toF64()"),
-    "x: u64" -> List("x + x", "x / 3", "x.checkedMul(x)"),
+    "x: u64" -> List(
+      "x + x",
+      "x / 3",
+      "x.checkedMul(x)",
+      "(x % 9007199254740993).toF64()",
+      "if x < 16777217: x.toF32() else: 0.5",
+      "f32.fromI64(-16777216)",
+      "Decimal64.fromU64(x % 10000000000000001)",
+      "Decimal64.fromI64(-10000000000000000)",
+      "Decimal64.fromDecimal(1999, 2)"
+    ),
     "x: T is Numeric" -> List("-x", "x % x", "x.wrappingMul(x)")
   )
 
@@ -61,6 +84,15 @@ class RoundingSuite extends munit.FunSuite, EmitHarness:
     for (all, performs) <- List(rounds -> true, exact -> false); (parameter, uses) <- all; use <- uses do
       val code = s"fn f($parameter) -> () =\n    let _ = $use\n    ()\n"
       assertEquals(missing(code).contains("Rounding"), performs, code)
+
+  test("Rule E3.6.k: a proof that a value is exact removes Rounding, also at a call and for a program's own type"):
+    val float = "fn float(n: i64) -> f64 with Rounding = n.toF64()\n"
+    assertEquals(missing(float + "fn f(n: i64) -> f64 = if 0 <= n && n < 1000: float(n) else: 0.0\n"), Set.empty)
+    assertEquals(missing(float + "fn f(n: i64) -> f64 = if n < 1000: float(n) else: 0.0\n"), Set("Rounding"))
+    val cents = "data Cents:\n    Cents(value: i64)\n\nfn half(c: Cents) -> Cents with Rounding =\n" +
+      "    if c.value % 2 == 0: Cents.Cents(c.value / 2) else: rounded(Cents.Cents(c.value / 2))\n\n"
+    assertEquals(missing(cents + "fn f(c: Cents) -> Cents = if c.value % 2 == 0: half(c) else: c\n"), Set.empty)
+    assertEquals(missing(cents + "fn f(c: Cents) -> Cents = half(c)\n"), Set("Rounding"))
 
   test("Rule E3.6.k, items 1 to 3: a requirement without it admits no body that rounds; rounded, nearest"):
     val celsius = "data Celsius:\n    Celsius(value: f64)\n\nCelsius satisfies Show:\n    fn show -> String = "

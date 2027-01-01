@@ -57,8 +57,10 @@ One consequence is new. A program with its own `Numeric` type, and a function wh
 
 ## 6. Limits
 
-- The type decides, not the value. `n.toF64()` of a small `n: u64` is exact and performs `Rounding`; from `u32` and
-  narrower types it does not.
+- An operation on floats or decimals performs `Rounding` whatever its values: `x * 2.0` is exact and has the mark, since
+  the prover reads neither. For an integer that becomes a float or a `Decimal64` the value decides, where the prover can
+  show it (since 2027-01-01, plan item 64): `n.toF64()` performs nothing with `n: u64 is below(1000)`, nor does a call of
+  a function that calls `rounded` under a condition which does not hold there. Before, the type of `n` decided alone.
 - A row does not depend on a type argument, so generic code over `Integral` declares `Rounding`, though no integer type
   rounds (Rule E3.6.c).
 - A call through a bound of `ExactDecimal` keeps the mark, since `ExactDecimal` cannot declare the members of `Decimal`

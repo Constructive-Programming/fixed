@@ -1728,7 +1728,9 @@ Decimal64 satisfies Show:
         else: $d64Shown(b >= 9223372036854775808, c, $toSigned(e).wrappingSub(398), 16)
 Decimal64 satisfies Decimal:
     Self.fn parse(text: String) = $parsed($number(text, true, $d64Read), (b) -> Maybe.Just($marked($d64(b))))
-    Self.fn fromU64(n: u64) = $marked($d64($d64Near(0, n, 0, false)))
+    Self.fn fromU64(n: u64) =
+        let d = $d64($d64Near(0, n, 0, false))
+        if n <= 10000000000000000: d else: $marked(d)
     Self.fn fromF64(x: f64) = Decimal64.parse(x.show()).fold((d) -> Optional.some(d), (_) -> Optional.none)
     fn toF64 = $d64Float(self.bits, 53, -1074)
     fn toF32 = $d64Float(self.bits, 24, -149).toF32()
@@ -1743,7 +1745,8 @@ Decimal64 satisfies Decimal:
 Decimal64 satisfies FromDecimal:
     Self.fn fromDecimal(digits: i64, places: u64) =
         let e = if places > 100000: -100000 else: $toSigned(places).wrappingNegate()
-        $marked($d64($d64Exactly(if digits < 0: 9223372036854775808 else: 0, $magnitude(digits), e)))
+        let d = $d64($d64Exactly(if digits < 0: 9223372036854775808 else: 0, $magnitude(digits), e))
+        if -10000000000000000 <= digits && digits <= 10000000000000000 && places <= 398: d else: $marked(d)
 Decimal64 satisfies Rounded:
     fn fixed(places: u64) =
         let b = $d64To(self.bits, places)
@@ -1760,7 +1763,9 @@ Decimal64 satisfies Limits:
     Self.fn min = $d64(17869024322337701887)
     Self.fn max = $d64(8645652285482926079)
 Decimal64 satisfies Numeric:
-    Self.fn fromI64(n: i64) -> Decimal64 = $marked($d64($d64Near(if n < 0: 9223372036854775808 else: 0, $magnitude(n), 0, false)))
+    Self.fn fromI64(n: i64) -> Decimal64 =
+        let d = $d64($d64Near(if n < 0: 9223372036854775808 else: 0, $magnitude(n), 0, false))
+        if -10000000000000000 <= n && n <= 10000000000000000: d else: $marked(d)
     fn add(other: Decimal64) = $marked($d64Value($d64Sum(self.bits, other.bits)))
     fn sub(other: Decimal64) = $marked($d64Value($d64Sum(self.bits, $d64Negated(other.bits))))
     fn mul(other: Decimal64) = $marked($d64Value($d64Product(self.bits, other.bits)))

@@ -71,7 +71,7 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
   test("Rule E3.6.c: a call on a prelude data type performs what the prelude's body performs"):
     assertEquals(diags("fn f(x: Decimal64) -> Decimal64 = x.negate()\n"), Nil, "its negate never overflows")
     assertEquals(diags("fn f() -> BigDecimal = BigDecimal.fromI64(7)\n"), Nil)
-    assertEquals(diags("fn f() -> Decimal64 = Decimal64.fromI64(7)\n"), List(undeclared("Rounding", "f")))
+    assertEquals(diags("fn f(n: i64) -> Decimal64 = Decimal64.fromI64(n)\n"), List(undeclared("Rounding", "f")))
     assertEquals(diags("fn f(x: Decimal64) -> Decimal64 = -x\n"), Nil, "an operator runs the member")
     val both = List(undeclared("Rounding", "f"), undeclared("Overflow", "f"))
     assertEquals(diags("fn f(x: Decimal64) -> Decimal64 = x.add(x)\n"), both)
