@@ -103,7 +103,8 @@ object CliParser:
         flat = !noFlatValues,
         recursiveInline = !noRecursiveInline,
         steps = steps,
-        internal = !ship.stats
+        internal = !ship.stats,
+        loans = !ship.dev
       )
 
     def common: CommonOptions =

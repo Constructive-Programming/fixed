@@ -20,22 +20,29 @@ object Lending:
     def lent(f: String): Set[Int] = built.borrowed.getOrElse(placed.origin(f), Set.empty)
     def version(f: String): String = Regions.origin(placed.origin(f))
 
-  /** `exported`: the functions other packages call. */
+  /** `exported`: the functions other packages call; `loans`: whether a frame cell may borrow ([[Loans]]). */
   def apply(
       x: Analysed,
       frames: Boolean,
-      exported: Set[String] = Set.empty
+      exported: Set[String] = Set.empty,
+      loans: Boolean = true
   ): Prepared =
     def prepare(lending: Set[String], routed: Set[(String, String)]): Prepared =
       val regions = Regions(x, lending, routed)
       val y = x.copy(fips = regions.fips)
-      val placed =
+      val first =
         if frames then Frames(regions.fns, regions.memory, exported, regions.fips.keySet)
         else Frames.none(regions.fns)
-      val built = regions.copy(borrowed =
-        Consume.onFrames(regions.fns, regions.borrowed, regions.spare, placed.framed)
-      )
-      Backend.counted(Prepared(y, built, placed), exported)
+      val borrowed = Consume.onFrames(regions.fns, regions.borrowed, regions.spare, first.framed)
+      val byName = regions.fns.map(f => f.name -> f).toMap
+
+      /** Whether every caller is in sight: no package's code, which others call and a link does not compile again. */
+      val whole = x.pkg.isEmpty && exported.isEmpty && byName.contains("main")
+      val (placed, lent) =
+        if frames && loans && whole then
+          Loans(regions.fns, first, borrowed, regions.memory, Core.reach(regions.fips.keySet, byName))
+        else (first, borrowed)
+      Backend.counted(Prepared(y, regions.copy(borrowed = lent), placed), exported)
 
     @annotation.tailrec
     def settle(lending: Set[String]): Prepared =

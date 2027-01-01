@@ -274,7 +274,9 @@ partial def body (fuel : Nat) (c : Ctx) : G (Expr × Bool) := do
       return (k (.bind x .counted (.con home.place as) e), p)
     | 20 | 21 => do
       if c.careless = some .second then if let some x ← pick (c.readable.filter (c.home · = .lending)) then if ← chance 2 then
-        -- Its owners go, and it is read.
+        -- A second reference to what the caller lent is the result, or its owners go, and it is read.
+        if (c.lent.lookup x) = some outer then if ← chance 2 then
+          return (.dup x ((← dropAll (excess c)) (.ret (counted x))), false)
         let gone := (c.lent.filter (·.1 = x)).map (·.2) |>.filter c.spare.contains
         let c := gone.foldl Ctx.take { c with own := x :: c.own }
         let (k, c) ← read c x ((c.arity.lookup x).getD 1)

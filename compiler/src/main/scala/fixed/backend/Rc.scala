@@ -24,6 +24,7 @@ import fixed.backend.Expr.{Drop, Dup, Let, Ret}
   * @param lends the functions that lend their result, and whose part it is ([[Results]])
   * @param frame the variables that surely hold cells of the function's own frame or static ones ([[Frames]]), parameters
   *   of a `#bare` clone included: never counted (Rule PR3.2)
+  * @param borrowing the constructors whose cells borrow their fields ([[Loans]]): they read them, as a borrowed argument
   */
 object Rc:
 
@@ -52,14 +53,15 @@ object Rc:
       borrowed: String => Set[Int] = _ => Set.empty,
       frame: Set[String] = Set.empty,
       built: Boolean = true,
-      lends: Results.Lends = Results.none
+      lends: Results.Lends = Results.none,
+      borrowing: Set[String] = Set.empty
   ): Fn =
     val lent = fn.params.zipWithIndex.collect { case (p, i) if p.ctype.counted && borrowed(fn.name)(i) => p }.toSet
     val owned = fn.params.filter(p => p.ctype.counted && !frame(p.name) && !captureless(fn, p)).toSet -- lent
     val parts = Results.held(fn.body, Results.lentParts(fn.body, lent, lends), lends)
     val uncounted = frame ++ statics(fn.body)
     val walked =
-      Walk(borrowed, lends, parts, uncounted, places(fn.body), Iterator.from(1)).go(
+      Walk(borrowed, lends, parts, uncounted, borrowing, places(fn.body), Iterator.from(1)).go(
         fn.body,
         owned,
         lending = lends(fn.name).nonEmpty
@@ -148,7 +150,7 @@ object Rc:
     * (Rule PR3.2.a), and to what is read out of a constant: no count operation, as their count never changes. A
     * reference, not a slot, whose `dup` and `drop` go through the witness, and not a cell some `Reuse` names.
     */
-  private def statics(e: Expr): Set[String] =
+  private[backend] def statics(e: Expr): Set[String] =
     val cells = Results.reused(e).map(_.name)
     val lets = Core.lets(e).filter((x, _) => x.ctype == CType.Boxed && !cells(x.name))
     val constants = lets.foldLeft(Set.empty[String]) {
@@ -297,6 +299,7 @@ object Rc:
       lends: Results.Lends,
       lent: Set[Var],
       frame: Set[String],
+      borrowing: Set[String],
       places: Map[Var, (Var, List[Int])],
       ids: Iterator[Int]
   ):
@@ -337,7 +340,16 @@ object Rc:
           val kept = (handed & live) ++ again
           val inner =
             if kept.isEmpty then this
-            else Walk(borrowed, lends, lent ++ Results.lentParts(Let(x, rhs, Ret(x)), kept, lends), frame, places, ids)
+            else
+              Walk(
+                borrowed,
+                lends,
+                lent ++ Results.lentParts(Let(x, rhs, Ret(x)), kept, lends),
+                frame,
+                borrowing,
+                places,
+                ids
+              )
           val mine = tracked(x).filterNot(lent)
           val rest = after(again, (owned & live) ++ (waiting -- inside) ++ mine, body, lending)
           drops(dead, Let(x, rhs.mapBranches(inner.go(_, handed -- kept ++ inside, lending = lent(x))), rest))
@@ -364,8 +376,8 @@ object Rc:
     /** `x = rhs`, with no branches, before `body`. */
     private def walked(x: Var, rhs: Rhs, body: Expr, owned: Set[Var], lending: Boolean): Expr =
       val live = free(body)
-      val uses = consumed(rhs).groupMapReduce(identity)(_ => 1)(_ + _)
-      val read = reads(rhs)
+      val (taken, read) = if borrowing(x.name) then (Nil, consumed(rhs).toSet) else (consumed(rhs), reads(rhs))
+      val uses = taken.groupMapReduce(identity)(_ => 1)(_ + _)
       val (dead, waiting) =
         ready(owned -- live -- uses.keySet -- read, owned & (live ++ uses.keySet ++ read), Let(x, rhs, body))
       val again = renewed(uses.keySet -- lent, live, body) -- read

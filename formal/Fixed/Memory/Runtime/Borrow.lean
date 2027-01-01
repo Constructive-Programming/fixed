@@ -771,12 +771,56 @@ theorem put_except {c : Option Cell} (hp : h.cells p = some ⟨.counted 1, ss⟩
     rw [put_other]; exact hc
     rintro rfl; rw [hp] at hc; cases hc; exact hk rfl⟩
 
-/-- No open hole in what is borrowed. -/
-def Whole (h : Heap) (rest : List Addr) : Prop := ∀ q c, Held h rest q → h.cells q = some c → .hole ∉ c.slots
+/-- No step fills a hole in what is borrowed. -/
+def Spares (rest : List Addr) (h h' : Heap) : Prop := ∀ q c c', Held h rest q → h.cells q = some c →
+  h'.cells q = some c' → .hole ∈ c.slots → c'.slots = c.slots
+
+/-- No open hole in a frame cell of what is borrowed. One in a heap cell, as in a list that a caller is still building,
+    needs no condition: nobody else holds such a cell, so no legal call fills it (`chain_unlent`). -/
+def Whole (h : Heap) (rest : List Addr) : Prop :=
+  ∀ q c, Held h rest q → h.cells q = some c → .hole ∈ c.slots → ∃ n, c.count = .counted n
+
+/-- The step is no fill of a cell of what is borrowed. -/
+def Apart (rest : List Addr) (st : State) (o : Op) : Prop :=
+  ∀ head path i x, o = .fill head path i x → ¬ Held st.heap rest (path.getLastD head)
+
+theorem spares_apart {st st' : State} {o : Op} (g : Good ⟨st.heap, st.roots ++ rest, st.dests⟩)
+    (w : Spares rest st.heap st'.heap) (hl : legal st o = true) (r : step st o = some st') : Apart rest st o := by
+  rintro head path i x rfl hq
+  simp only [step, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at r
+  obtain ⟨h1, r1, rfl⟩ := r
+  simp only [legal, Bool.and_eq_true, beq_iff_eq] at hl
+  obtain ⟨⟨⟨_, hs⟩, _⟩, _⟩ := hl
+  obtain ⟨c, hc⟩ := held_live g.valid (hq.mono fun _ => List.mem_append_right _)
+  have hc : st.heap.cells (path.getLastD head) = some c := hc
+  rw [show slotsOf st.heap (path.getLastD head) = c.slots by rw [slotsOf, hc]; rfl] at hs
+  simp only [fill, hc] at r1
+  split at r1 <;> cases r1
+  have same := w _ c _ hq hc put_same (List.mem_of_getElem? hs)
+  have at' := congrArg (·[i]?) same
+  simp only [hs] at at'
+  rw [List.getElem?_set_self (List.getElem?_eq_some_iff.mp hs).1] at at'
+  cases at'
+
+/-- Where only heap cells of what is borrowed have open holes, no legal call fills one. -/
+theorem whole_apart {st : State} {o : Op} (g : Good ⟨st.heap, st.roots ++ rest, st.dests⟩)
+    (w : Whole st.heap rest) (hl : legal st o = true) : Apart rest st o := by
+  rintro head path i x rfl hq
+  simp only [legal, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.contains_eq_mem, decide_eq_true_eq] at hl
+  obtain ⟨⟨⟨hh, hs⟩, _⟩, hp⟩ := hl
+  rcases hp with hp | ⟨hp, _⟩
+  · have hu : unique st.heap head = true := by
+      cases path <;> simp only [hangs, Bool.and_eq_true] at hp
+      · exact hp
+      · exact hp.1.1
+    exact chain_unlent g.valid (hangs_ok path (.head (List.mem_of_mem_erase hh) (unique_ok hu)) hp) hq
+  · obtain ⟨s, hf⟩ := onFrame_ok (hangs_last path hp)
+    obtain ⟨n, hn⟩ := w _ _ hq hf (List.mem_of_getElem? hs)
+    cases hn
 
 /-- One legal call leaves what `rest` reaches as it was. -/
 theorem step_kept {st st' : State} {o : Op} (g : Good ⟨st.heap, st.roots ++ rest, st.dests⟩)
-    (w : Whole st.heap rest) (nl : o ≠ .leave) (hl : legal st o = true) (r : step st o = some st') :
+    (w : Apart rest st o) (nl : o ≠ .leave) (hl : legal st o = true) (r : step st o = some st') :
     Good ⟨st'.heap, st'.roots ++ rest, st'.dests⟩ ∧ Kept rest st.heap st'.heap := by
   obtain ⟨h, own, ds⟩ := st
   obtain ⟨hl', hs⟩ := step_rest (rest := rest) nl hl
@@ -831,14 +875,7 @@ theorem step_kept {st st' : State} {o : Op} (g : Good ⟨st.heap, st.roots ++ re
   | fill head path i x =>
     simp only [step, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at r
     obtain ⟨h1, r1, rfl⟩ := r
-    simp only [legal, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.contains_eq_mem, decide_eq_true_eq] at hl
-    obtain ⟨⟨⟨hh, hs'⟩, _⟩, _⟩ := hl
-    have no : ¬ Held h rest (path.getLastD head) := fun hq => by
-      obtain ⟨c, hc⟩ := held_live v (hq.mono fun _ => List.mem_append_right own)
-      refine w _ c hq hc ?_
-      have e : slotsOf h (path.getLastD head) = c.slots := by
-        dsimp only at hc; simp only [slotsOf, hc, Option.map_some, Option.getD_some]
-      exact List.mem_of_getElem? (i := i) (e ▸ hs')
+    have no : ¬ Held h rest (path.getLastD head) := w _ _ _ _ rfl
     simp only [fill] at r1
     split at r1
     · split at r1 <;> cases r1
@@ -860,12 +897,6 @@ def Outer (h : Heap) (rest : List Addr) (depth : Nat) : Prop := ∀ p ∈ rest, 
 
 variable {depth : Nat} {st st' : State}
 
-theorem Kept.whole (k : Kept rest h0 h) (w : Whole h0 rest) : ∀ q c, Held h0 rest q → h.cells q = some c →
-    .hole ∉ c.slots := fun q c hq hc => by
-  obtain ⟨d, c', h1, h2, hs, _⟩ := k q hq
-  rw [hc] at h2; cases h2
-  rw [hs]; exact w q d hq h1
-
 theorem Kept.back (k : Kept rest h0 h) (hq : Held h rest q) : Held h0 rest q := by
   induction hq with
   | root hr => exact .root hr
@@ -873,6 +904,13 @@ theorem Kept.back (k : Kept rest h0 h) (hq : Held h rest q) : Held h0 rest q := 
     obtain ⟨c, c', h1, h2, hs, _⟩ := k _ ih
     rw [hc] at h2; cases h2
     exact .field ih h1 (hs ▸ hm)
+
+theorem Kept.whole (k : Kept rest h0 h) (w : Whole h0 rest) : Whole h rest := fun q c hq hc hm => by
+  obtain ⟨⟨kd, _⟩, ⟨kc, _⟩, h1, h2, hs, hk⟩ := k q (k.back hq)
+  rw [hc] at h2; cases h2
+  obtain ⟨n, hn⟩ := w q _ (k.back hq) h1 (hs ▸ hm)
+  cases hn
+  cases kc <;> simp [Count.kind] at hk ⊢
 
 theorem leave_kept (g : Good ⟨st.heap, st.roots ++ rest, st.dests⟩) (k : Kept rest h0 st.heap)
     (out : Outer h0 rest depth) (hd : depth < st.dests.length) (hl : legal st .leave = true)
@@ -892,35 +930,57 @@ theorem leave_kept (g : Good ⟨st.heap, st.roots ++ rest, st.dests⟩) (k : Kep
   cases r; cases h2
   exact ⟨g2, kept_of g2.valid fun q c' _ hc => ⟨c', (reset_get hc).1, rfl, rfl⟩⟩
 
+theorem act_ok {st' : State} (out : Outer h0 rest depth) (s : Reads rest depth h0 st) (a : Act rest depth st st')
+    (ap : ∀ o, legal st o = true → step st o = some st' → Apart rest st o) : Reads rest depth h0 st' := by
+  obtain ⟨g, k, le⟩ := s
+  cases a with
+  | @op o _ nl hl r =>
+    obtain ⟨g', k'⟩ := step_kept g (ap o hl r) nl hl r
+    refine ⟨g', k.trans k', ?_⟩
+    revert r
+    cases o <;> simp only [step, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq]
+    case leave => exact absurd rfl nl
+    case enter => rintro rfl; exact Nat.le_succ_of_le le
+    case read => rintro ⟨_, _, _, _, rfl⟩; exact le
+    case alloc | static | frame | result => rintro rfl; exact le
+    all_goals rintro ⟨_, _, rfl⟩; exact le
+  | leave hd hl r =>
+    obtain ⟨g', k'⟩ := leave_kept g k out hd hl r
+    cases r
+    exact ⟨g', k.trans k', by simp only [List.length_tail]; omega⟩
+  | take hq r =>
+    obtain ⟨h1, r1, v1, s1⟩ := dup_ok g.valid (held_live g.valid (hq.mono fun _ => List.mem_append_right _))
+    rw [r] at r1; cases r1
+    refine ⟨⟨v1, g.written.shape s1, s1.shrinks.thins.acyclic g.acyclic⟩, k.trans (kept_of (own := _ :: _) v1 ?_), le⟩
+    exact fun q c' _ hc => (dup_less r).cells q c' hc
+
 /-- **Borrowed code that builds is safe.** At every point of the call, whatever the function made, kept, rebuilt or
     dropped of its own, every count is exact and each cell of the borrowed value is there with the same fields. The
-    value may be on the heap or on a frame of a caller, and shared in any way. -/
+    value may be on the heap or on a frame of a caller, and shared in any way; the callers may be in the middle of
+    building lists on the heap. -/
 theorem builds_ok (w : Whole h0 rest) (out : Outer h0 rest depth) (s : Reads rest depth h0 st)
     (d : Does rest depth st st') : Reads rest depth h0 st' := by
   induction d with
   | none => exact s
-  | more _ a ih =>
-    obtain ⟨g, k, le⟩ := ih
-    cases a with
-    | @op o _ nl hl r =>
-      obtain ⟨g', k'⟩ := step_kept g (fun q c hq => k.whole w q c (k.back hq)) nl hl r
-      refine ⟨g', k.trans k', ?_⟩
-      revert r
-      cases o <;> simp only [step, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq]
-      case leave => exact absurd rfl nl
-      case enter => rintro rfl; exact Nat.le_succ_of_le le
-      case read => rintro ⟨_, _, _, _, rfl⟩; exact le
-      case alloc | static | frame | result => rintro rfl; exact le
-      all_goals rintro ⟨_, _, rfl⟩; exact le
-    | leave hd hl r =>
-      obtain ⟨g', k'⟩ := leave_kept g k out hd hl r
-      cases r
-      exact ⟨g', k.trans k', by simp only [List.length_tail]; omega⟩
-    | take hq r =>
-      obtain ⟨h1, r1, v1, s1⟩ := dup_ok g.valid (held_live g.valid (hq.mono fun _ => List.mem_append_right _))
-      rw [r] at r1; cases r1
-      refine ⟨⟨v1, g.written.shape s1, s1.shrinks.thins.acyclic g.acyclic⟩, k.trans (kept_of (own := _ :: _) v1 ?_), le⟩
-      exact fun q c' _ hc => (dup_less r).cells q c' hc
+  | more _ a ih => exact act_ok out ih a fun _ hl _ => whole_apart ih.good (ih.kept.whole w) hl
+
+/-- Steps none of which fills a hole in what is borrowed. -/
+inductive Spared (rest : List Addr) (depth : Nat) : State → State → Prop where
+  | none {st : State} : Spared rest depth st st
+  | more {a b c : State} : Spared rest depth a b → Act rest depth b c → Spares rest b.heap c.heap → Spared rest depth a c
+
+/-- The same where a caller may also be building a list on a frame, so that a frame cell of what is borrowed has an open
+    hole: no count says that nobody else fills it, so the steps are asked not to. -/
+theorem spared_ok (out : Outer h0 rest depth) (s : Reads rest depth h0 st) (d : Spared rest depth st st') :
+    Reads rest depth h0 st' := by
+  induction d with
+  | none => exact s
+  | more _ a sp ih => exact act_ok out ih a fun _ hl r => spares_apart ih.good sp hl r
+
+theorem Spared.does (d : Spared rest depth st st') : Does rest depth st st' := by
+  induction d with
+  | none => exact .none
+  | more _ a _ ih => exact .more ih a
 
 /-- The start of a borrowed call: the function owns nothing. -/
 theorem builds_start {ds : List (List Nat)} (g : Good ⟨h, rest, ds⟩) : Reads rest ds.length h ⟨h, [], ds⟩ :=
@@ -1104,12 +1164,18 @@ example : ((drop (alloc (heapOf heapTree) (.counted 1) [.ref 3]) 4).map live) = 
 example : (((dup (heapOf heapTree) 3).bind fun h => drop (alloc h (.counted 1) [.ref 3]) 4).map live) =
     some [(3, .counted 1), (5, .counted 1)] := by decide
 
-/- *`Whole`: no open hole in what is borrowed.* The function also owns the frame cell 0, and fills its hole: a legal
+/- *`Whole`: no open hole in a frame cell of what is borrowed.* The function also owns the frame cell 0, and fills its hole: a legal
    call, which changes the borrowed value. -/
 def holed : Heap := heapOf [.enter [], .frame [.hole], .static []]
 example : legal ⟨holed, [1, 0], [[]]⟩ (.fill 0 [] 0 1) = true := by decide
 example : (step ⟨holed, [1, 0], [[]]⟩ (.fill 0 [] 0 1)).map (fun st => slotsOf st.heap 0) = some [.ref 1] ∧
     slotsOf holed 0 = [.hole] := by decide
+
+/- In the heap it is refused, without the condition: the caller holds the cell 0 too, so its count is 2. And where the
+   caller alone holds it, the function has no reference to start from. -/
+def building (n : Nat) : Heap := heapOf [.static [], .alloc [.hole], .enter []] |> fun h => h.put 1 (some ⟨.counted n, [.hole]⟩)
+example : legal ⟨building 2, [0, 1], [[]]⟩ (.fill 1 [] 0 0) = false := by decide
+example : legal ⟨building 1, [0], [[]]⟩ (.fill 1 [] 0 0) = false := by decide
 
 /- *`same_end` needs a run that is not refused.* Code that calls itself twice on the left subtree, and forgets the `dup`:
    the owning code gives it up twice, the borrowed code does not care. -/

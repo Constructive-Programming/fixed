@@ -301,14 +301,18 @@ def filled (s : State) (a : Atom) (what : String) : M Unit := do
 def takeAll (s : State) (as : List Atom) (what : String) : M State :=
   as.foldlM (fun s a => takeAtom names s a what) s
 
+/-- Of several words, what was noted of them; nothing counts any that was not. -/
 def known (s : State) : Atom → Facts
   | .var x .counted => s.known x
+  | .var x .words => if (s.facts.lookup (s.root x)).isSome then s.known x else static
   | _ => static
 
 def give (s : State) (x : Var) (c : Cls) (f : Facts := {}) : State :=
   if c = .counted then
     let s := { s with facts := (x, f) :: s.facts }
     if f.free then { s with free := x :: s.free } else { s with own := x :: s.own }
+  -- Several words have owners that nothing names here.
+  else if c = .words then { s with facts := (x, { f with free := false }) :: s.facts }
   else s
 
 /-- `x` is read out of `ys`, or is a part of one of them: of nothing, it is a constant. -/
@@ -336,13 +340,14 @@ def lend (s : State) (into : Var) (a : Atom) : State :=
 /-- After a fill: what a frame cell without open holes holds is uncounted, as it is. -/
 def settle (s : State) : State :=
   { s with free := (s.lender.filterMap fun (z, _) =>
-      let free := fun y => y ≠ s.root z && s.free.contains y && !s.aborted.holed y
+      let free := fun y => y ≠ s.root z && s.free.contains y && !s.aborted.holed y && !(s.known z).lends
       if (s.owners z).all free then some z else none) ++ s.free }
 
 /-- `a` goes into a cell of which `cell` is known. -/
 def store (s : State) (cell : Facts) (a : Atom) : M Unit := do
   if let .var x .counted := a then
     let v := s.known x
+    if v.lends then throw s!"{shown names x}, which borrows, is stored in a cell that does not borrow it"
     unless s.markers.contains (s.root x) || holds g.sig.apart cell v do
       throw <| if !cell.lasting && !v.free then
         s!"{shown names x}, a counted reference, is stored in a cell that may be on a frame"
@@ -378,11 +383,11 @@ def build (s : State) (x : Var) (place : Place) (area : Bool) (as : List Atom) (
   let s3 := as.foldl (fun s a => if marker a then s else lend s x a) s2
   return { s3 with open' := holes ++ s3.open', blanks := blanks ++ s3.blanks }
 
-/-- A frame cell `x` that borrows the fields that `lent` names, and any that borrows itself. It lives as long as all
-    they are read out of, so nothing reads it, or a part of it, once an owner has given up its reference. -/
+/-- A frame cell `x` that borrows the fields that `lent` names. It lives as long as all they are read out of, so
+    nothing reads it, or a part of it, once an owner has given up its reference. -/
 def buildLent (s : State) (x : Var) (lent : Nat) (as : List Atom) : M State := do
   let borrowed := fun (a : Atom) (i : Nat) => match a with
-    | .var y .counted => lent.testBit i || (s.known y).lends
+    | .var _ .counted => lent.testBit i
     | _ => false
   let ys := as.zipIdx.filterMap fun (a, i) => match a with | .var y _ => if borrowed a i then some y else none | _ => none
   let kept := (as.zipIdx.filter fun (a, i) => !borrowed a i).map (·.1)
@@ -401,6 +406,9 @@ def buildLent (s : State) (x : Var) (lent : Nat) (as : List Atom) : M State := d
   return { s with
     facts := (x, { lasting := false, long := false, outlives := false, lends := true }) :: s.facts
     free := if ys.isEmpty then x :: s.free else s.free.filter (· ≠ x) }
+
+/-- Whether `x`, several words, is lent: no owner is known of others. -/
+def lentWords (s : State) (x : Var) : Bool := (s.lender.lookup (s.root x)).isSome || s.isFree x
 
 def enter (s : State) (what : String) : M Unit := do
   unless s.pending == .no do throw s!"{what} while an abort may be pending"
@@ -444,7 +452,10 @@ def pass (s : State) (f : String) (sig : Sig) (to : Place) (jump : Bool) (as : L
       if let .var x _ := a then if holder then s := { s with free := s.free.filter (· ≠ s.root x) }
       if sig.spent.contains i then if let .var x .counted := a then s ← spend g names s x true
   for (a, p) in as.zip sig.params do
-    if p.borrowed then if let .var x .counted := a then need names s x s!"is lent to {f}"
+    if p.borrowed then match a with
+      | .var x .counted => need names s x s!"is lent to {f}"
+      | .var x .words => if lentWords s x then need names s x s!"is lent to {f}"
+      | _ => pure ()
   -- The callee may have kept a second reference: no field of it becomes a hole any more.
   let passed := as.filterMap fun a => match a with | .var x _ => some (s.root x) | _ => none
   return { s with blanks := s.blanks.filter (!passed.contains ·.1) }
@@ -480,7 +491,10 @@ def call (s : State) (x : Var) (c : Cls) (f : String) (to : Place) (last : Bool)
   let s ← pass g names s f sig to jump as
   let s := { s with mixed := s.mixed || !pure && as.any fun | .var _ .hole => true | _ => false }
   let s := if sig.lends ∧ (c = .counted ∨ c = .words) then
-      borrow s x (sig.source.filterMap fun i => match (as[i]? : Option Atom) with | some (.var y .counted) => some y | _ => none)
+      borrow s x (sig.source.filterMap fun i => match (as[i]? : Option Atom) with
+        | some (.var y .counted) => some y
+        | some (.var y .words) => if lentWords s y then some y else none
+        | _ => none)
     else give s x c (({ sig.ret.got to g.sig.area with mine := to matches .own && sig.ret.dest && pure, from' := none }).also back)
   let s := if (s.known x).lasting then s else s.tie x ((framed.filter (sig.shares.contains ·.2)).map (·.1))
   -- What it was given may be in a hole that it filled.
@@ -642,6 +656,7 @@ partial def rhs (s : State) (x : Var) (c : Cls) (last : Bool) : Rhs → M (Optio
       for y in ys do need names s y "is lent among other words"
       return some (borrow s x ys)
     | "fx_drop_moved", .var y _ :: _ => do
+      if (s.known y).lends then throw s!"{shown names y} is taken apart, but it borrows"
       let s ← take names s y "is taken apart"
       some <$> movedOut names s y mask
     | "fx_open_get", .var y .counted :: _ => do
@@ -652,6 +667,7 @@ partial def rhs (s : State) (x : Var) (c : Cls) (last : Bool) : Rhs → M (Optio
       if f.startsWith "fx_reuse" then
         match as with
         | .var y _ :: _ =>
+          if (s.known y).lends then throw s!"{shown names y} is taken for reuse, but it borrows"
           let old := s.known y
           let excl := f.startsWith "fx_reuse_excl"
           if excl && !old.lasting then
@@ -670,7 +686,10 @@ partial def rhs (s : State) (x : Var) (c : Cls) (last : Bool) : Rhs → M (Optio
         unless f.startsWith "fx_str_append" do for a in takes do lasts names s a s!"is passed to {f}"
         -- What is lent has to live though the rest is gone: the runtime may free that before it reads on.
         let s ← takeAll names s takes s!"is passed to {f}"
-        for a in lends do if let .var y .counted := a then need names s y s!"is lent to {f}"
+        for a in lends do match a with
+          | .var y .counted => need names s y s!"is lent to {f}"
+          | .var y .words => if lentWords s y then need names s y s!"is lent to {f}"
+          | _ => pure ()
         -- Several constants are lent, or owned, alike.
         let constant := f == "fx_words" && as.all fun | .var y .counted => s.isFree y && (s.known y).lasting | _ => true
         let s := if constant then { s with free := x :: s.free } else give s x c
@@ -770,6 +789,8 @@ partial def branches (s : State) (x : Var) (c : Cls) (last : Bool) (bs : List (S
   let result := fun (t : State) =>
     if lent then let t := borrow t x parts; { t with facts := (x, known) :: t.facts } else
       let t := give t x c known
+      -- Several words that no branch counts: each is a constant, or lent by what no count changes.
+      let t := if c = .words && known.free then { t with free := x :: t.free } else t
       match parts with
       | y :: more => if known.free then { t with lender := (x, y) :: t.lender, also := (x, more) :: t.also } else t
       | [] => t
@@ -796,6 +817,10 @@ def function (entry : Bool) : M Unit := do
       if known.free then s := { s with free := p.var :: s.free }
       else if p.borrowed then s := { s with lender := (p.var, outer) :: s.lender, free := outer :: s.free }
       else s := { s with own := p.var :: s.own }
+    -- Several words that it owns have owners that nothing names here.
+    if p.cls = .words && p.borrowed then
+      s := if known.free then { s with free := p.var :: s.free }
+        else { s with lender := (p.var, outer) :: s.lender, free := outer :: s.free }
     if p.borrowed && entry then throw "code called through a pointer borrows a parameter"
   if f.lends && (entry || f.dest) then throw "code called through a pointer, or given a destination, lends its result"
   for (p, i) in f.params.zipIdx do

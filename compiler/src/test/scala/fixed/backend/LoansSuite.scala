@@ -1,0 +1,126 @@
+package fixed.backend
+
+import java.nio.file.{Files, Path}
+
+import fixed.cli.{CliParser, Command}
+
+/** Which frame cells borrow the references they hold, and which do not ([[Loans]], `spec/memory_management.md` Rule
+  * MM4.2, case 1). `modes/lend_frame` and `modes/lend_lanes` run such programs in every mode, and `formal/Fixed/Counting`
+  * checks the counts of both.
+  */
+class LoansSuite extends munit.FunSuite, EmitHarness:
+
+  private val data = header + "data Two:\n    End\n    More(v: String, k: u64, next: Two)\n\n" +
+    "rec fn sum(t: Two) -> u64 =\n    match t:\n        Two.End => 0\n" +
+    "        Two.More(v, k, n) => k.wrappingAdd(if v == \"\": 1 else: 2).wrappingAdd(sum(n))\n\n" +
+    "rec fn most(t: Two) -> u64 =\n    match t:\n        Two.End => 0\n" +
+    "        Two.More(v, k, n) =>\n            let m = most(n)\n            if k > m: k else: m\n\n" +
+    "rec fn text(t: Two) -> String =\n    match t:\n        Two.End => \"\"\n" +
+    "        Two.More(v, k, n) => v.concat(k.show()).concat(text(n))\n\n" +
+    "rec fn last(t: Two, s: String) -> String =\n    match t:\n        Two.End => s\n" +
+    "        Two.More(v, k, n) => last(n, v)\n\n" +
+    "rec fn long(s: String, n: u64) -> u64 = if n == 0: 0 else: (if s == \"x\": 1 else: 2).wrappingAdd(long(s, n - 1))\n\n"
+
+  private val top =
+    "fn top(t: Two) -> String =\n    match t:\n        Two.End => \"\"\n        Two.More(v, _, _) => v\n\n"
+
+  private val cells = "let t = Two.More(s, 1, Two.More(s, 2, Two.End))"
+
+  /** `main` calls `f` with a text made at run time, in a loop whose every round keeps the text for the next, or, with
+    * `last`, gives it away.
+    */
+  private def program(f: String, last: Boolean = false): String =
+    data + f + "\n\nrec fn go(n: u64, s: String, acc: u64) -> u64 =\n    if n == 0: acc else:\n" +
+      (if last then "        let s = n.show().concat(\"!\")\n" else "") +
+      s"        go(n - 1, ${if last then "\"\"" else "s"}, acc.wrappingAdd(f(s, n)))\n\n" +
+      "fn main() -> () with Console = Console.printLine(go(9, \"a\".concat(3.show()), 0).show())\n"
+
+  private def built(src: String, packaged: Boolean = false, frames: Boolean = true): Lending.Prepared =
+    val u = Native.compiled("<unit>", src)
+    Backend.analyse(if packaged then Native.packaged(u) else u)
+      .fold(ds => fail(s"lowering failed: $ds"), Lending(_, frames))
+
+  /** How many constructors borrow, in the whole program. */
+  private def lending(p: Lending.Prepared): Int = p.placed.borrowing.valuesIterator.map(_.size).sum
+
+  private def f(lines: String*): String =
+    "fn f(s: String, n: u64) -> u64 =\n" + lines.map(l => s"    $l\n").mkString
+
+  test("Rule MM4.2: a cell on the frame borrows a reference that every path uses again after the cell"):
+    val p = built(program(f(cells, "sum(t).wrappingAdd(most(t))")))
+    assertEquals(lending(p), 2)
+    assertEquals(lending(built(program(f(cells, "sum(t).wrappingAdd(most(t))")), frames = false)), 0)
+    val own = f("let s = n.show().concat(s)", cells, "let a = sum(t)", "a.wrappingAdd(long(s, n))")
+    assertEquals(lending(built(program(own))), 2, "its own text, used after the last read of the cell")
+
+  test("Rule MM4.2: the cell owns what may end before it, on one path or on all"):
+    def no(why: String, src: String) = assertEquals(lending(built(src)), 0, why)
+    no("the cell has the last use", program(f("let s = n.show().concat(s)", cells, "sum(t).wrappingAdd(most(t))")))
+    no(
+      "the text ends before the last read",
+      program(f("let s = n.show().concat(s)", cells, "let a = long(s, n)", "a.wrappingAdd(sum(t))"))
+    )
+    no(
+      "one path does not use the text again",
+      program(f("let s = n.show().concat(s)", cells, "let a = sum(t)", "if a == 3: long(s, n) else: a"))
+    )
+    no("the caller gives its text away", program(f(cells, "sum(t).wrappingAdd(most(t))"), last = true))
+
+  test("Rule MM4.2: a cell that leaves its function, or whose text does, owns the text"):
+    def no(why: String, fs: String*) = assertEquals(lending(built(program(fs.mkString("\n")))), 0, why)
+    val made = "rec fn made(s: String, n: u64) -> Two = if n == 0: Two.End else: Two.More(s, n, made(s, n - 1))\n"
+    no("a result", made, f("sum(made(s, n)).wrappingAdd(most(made(s, n)))"))
+    no("a text read from it is a result", f(cells, "long(last(t, \"\"), n).wrappingAdd(sum(t))"))
+    no(
+      "a closure has it",
+      "rec fn each(g: u64 -> u64, n: u64) -> u64 = if n == 0: 0 else: g(n).wrappingAdd(each(g, n - 1))\n",
+      "fn pick(n: u64, t: Two) -> (u64 -> u64) = if n == 3: (x) -> sum(t) else: (x) -> most(t)\n",
+      f(cells, "each(pick(n, t), n)")
+    )
+
+  private val work =
+    "rec fn work(n: u64, a: u64) -> u64 = if n == 0: a else: work(n - 1, a.wrappingMul(31).wrappingAdd(n))\n\n"
+
+  test("Rule MM4.2: a loan lives across a `par`, and no cell that borrows goes to a lane"):
+    val across = f(
+      cells,
+      "let before = sum(t)",
+      "let (a, b) = par (work(n, 1), work(n, 2))",
+      "before.wrappingAdd(a).wrappingAdd(b).wrappingAdd(sum(t)).wrappingAdd(long(s, n))"
+    )
+    val p = built(program(work + across))
+    assertEquals(lending(p), 2)
+    assertEquals(Forks.refusals(p).size, 0)
+    List("par (sum(t), most(t))", "par (top(t), top(Two.End))").foreach { lanes =>
+      val q = built(program(top + f(cells, s"let (a, b) = $lanes", "(if a == b: 1 else: 2).wrappingAdd(long(s, n))")))
+      assertEquals(lending(q), 0, lanes)
+      assertEquals(Forks.refusals(q).size, 0, s"$lanes still runs in lanes")
+    }
+
+  test("Rule Q5.13.a: a loop whose rounds build cells that borrow is cut into runs, which build theirs on the heap"):
+    val u = Native.compiled("<unit>", Files.readString(Path.of("compiler/src/test/fixed/modes/lend_runs.fixed")))
+    val p = Backend.analyse(u).fold(ds => fail(s"lowering failed: $ds"), Lending(_, frames = true))
+    val cut = Reductions(p, Aborts.total(p.placed.fns, p.a.arithmetic.isDefined)).p.placed
+    val borrowing = cut.borrowing.filter(_._2.nonEmpty).keySet
+    assertEquals(borrowing, Set("here", "round", "shared"))
+    val runs = cut.fns.map(_.name).filter(_.contains("#runs"))
+    assertEquals(runs.size, 2, runs.toString)
+    runs.foreach(r => assert(!cut.areas.contains(r) && !borrowing(r), r))
+
+  test("Rule MM18.3: neither a `fip fn` nor what it calls builds or takes a cell that borrows"):
+    val reads = "fip fn head(t: Two) -> u64 =\n    match t:\n        Two.End => 0\n        Two.More(_, k, _) => k\n"
+    assertEquals(lending(built(program(reads + f(cells, "head(t).wrappingAdd(sum(t)).wrappingAdd(long(s, n))")))), 0)
+
+  test("Rule CM8.7: a package, whose callers are not in sight, lends nothing; a source program does"):
+    val src = program(f(cells, "sum(t).wrappingAdd(most(t))"))
+    assertEquals(lending(built(src)), 2)
+    assertEquals(lending(built(src, packaged = true)), 0)
+
+  test("Rule CM8.7: a development build lends nothing"):
+    def mode(flags: String*) = CliParser.parse(List("ship", "a.fixed", "-o", "a") ++ flags) match
+      case Right(Command.Ship(_, _, _, _, opts)) => opts.mode
+      case other                                 => fail(s"$other")
+    assert(mode().loans && !mode("--dev").loans)
+    val u = Native.compiled("<unit>", program(f(cells, "sum(t).wrappingAdd(most(t))")))
+    val p = Backend.analyse(u).fold(ds => fail(s"lowering failed: $ds"), Lending(_, frames = true, loans = false))
+    assertEquals(lending(p), 0)

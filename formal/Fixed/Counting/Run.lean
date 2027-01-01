@@ -194,10 +194,24 @@ partial def reaches (h : Heap) (test : Addr → Slot × Nat → Bool) (from' : L
     let ss := ((h.cells p).map (·.slots)).getD []
     ss.zipIdx.any (test p) || reaches h test (Fixed.Memory.Runtime.targets ss ++ ps) (p :: seen)
 
+/-- The cells that `vs` name, those of several words lent as one included. -/
+partial def named (vs : List Value) : List (Addr × Nat) :=
+  vs.flatMap fun | .ref p n => [(p, n)] | .words ws => named ws | _ => []
+
+/-- All that `vs` name lives, and so does all that a cell borrows that they reach. -/
+def live (vs : List Value) (what : String) : R Unit := do
+  for (p, n) in named vs do let _ ← cell p n what
+  let s ← get
+  let over := fun p (slot : Slot × Nat) => match slot with
+    | (.ref q, i) => (s.loans.lookup (p, i)).any fun n => (s.heap.cells q).isNone || (s.uses.lookup q).getD 0 ≠ n
+    | _ => false
+  if reaches s.heap over ((named vs).map (·.1)) then bad s!"{what} a cell whose loan has ended"
+
 /-- A callee may read all it is given, but for the holes it is to fill. -/
 def passes (vs : List Value) : R Unit := do
+  live vs "passes"
   let own := fun p (s : Slot × Nat) => s.1 == .hole && !vs.any fun | .hole q _ i => q == p && i == s.2 | _ => false
-  if reaches (← get).heap own (vs.filterMap fun | .ref p _ => some p | _ => none) then bad "passes a cell with a hole"
+  if reaches (← get).heap own ((named vs).map (·.1)) then bad "passes a cell with a hole"
 
 mutual
 partial def expr (fns : List Fn) (act : Activation) (env : Env) : Expr → R Value
@@ -370,10 +384,10 @@ partial def rhs (fns : List Fn) (act : Activation) (env : Env) (cls : Cls) : Rhs
     | _ =>
       -- Any other: a counted result is a new cell, of what the call takes over.
       if cls = .counted then idle "makes a value"
-      passes vs
       let (lends, taken) := lentOf lent vs
-      let read := fun () => lends.forM fun v => do if let .ref p n := v then let _ ← cell p n "lends"
+      let read := fun () => live lends "lends"
       read ()
+      passes vs
       if aborts then if ← choose then
         taken.forM dropValue
         read ()

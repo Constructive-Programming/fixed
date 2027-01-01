@@ -343,6 +343,9 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   legal call of the runtime looks at a loan, also where what was lent is gone. `exec_real`: so a program with loans keeps
   exact counts on the real heap, and the reset of a frame gives no loan up. `loan_live`: from the store to the use, while
   the owner keeps its reference, what was lent is there with the same fields, and a `dup` makes an owned reference of it.
+  The callers may be building lists on the heap at that time, one that has nothing to do with the loan included: no legal
+  step reaches a hole in a heap cell that a caller holds. `loan_live_spared`: the same where a caller builds a list on a
+  frame, if no step fills a hole that the callers can reach. No count says that, so it is asked, and only checked.
   `loan_join`: a loan made before a fork is good after the join. `lane_refuses`: a lane may not count, drop, take apart or
   return what the parent's loan names. `Examples`: an owner that goes too early leaves a cell that refers to a freed one,
   and a cell, or what it borrows, that escapes is refused.
@@ -543,7 +546,8 @@ on a frame, and needs no `drop`. The checker accepts
 - *a cell that borrows* lives no longer than every value that it borrows, as what is read out of a cell does. So the cell,
   and each part of it, is used only before the first of those owners gives up its reference, on each path: an owner
   dropped too early is refused. The cell and its parts are read, lent to calls, and put into other cells that borrow.
-  They are not duplicated, since a second reference to a frame cell keeps nothing alive; not returned, stored in another
+  The same holds of several words lent as one (`fx_words_lent`), through branches and through functions that lend their
+  result. They are not duplicated, since a second reference to a frame cell keeps nothing alive; not returned, stored in another
   cell, passed on to the next step of a loop, taken apart, or given to what takes over its arguments;
 - *a hole that is a parameter* takes what the cell with the hole may hold at every call: a
   static cell; a cell of the destination, where each caller gives as destination the place
@@ -589,7 +593,8 @@ against the C runtime. A run stops where a freed cell is touched, a reference is
 that nobody owns, a hole is read, or a call is made while an abort is pending; at the end no
 counted cell may be left. A run has the frame of each call: its cells are gone when it
 returns or jumps to its start, and what they hold is not given up, so a frame cell used
-after that and a counted reference stored in one both show. A destination is the frame a
+after that and a counted reference stored in one both show. A call, or the runtime, may read all that it is given, so a
+run also stops where that reaches a cell that borrows what is gone. A destination is the frame a
 caller gave, or the heap. `CountingRuns.lean` makes random programs with right counts, which
 the checker must accept, and for each nine that may be wrong: three with one to three faults
 put in, three that disregard one rule (one of the rules: a second

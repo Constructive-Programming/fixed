@@ -191,7 +191,7 @@ flowchart TB
             OuterFrame["Frame(f) of the caller's activation\nCells with a descriptor (tag, reference map);\ncount word = sentinel -1, or none (bare cell, cbbdebb)\nNo RC operations"]
             ScopeMark["Mark = the top pointer, taken on entry\n(a reset walks back to the mark's chunk)"]
             InnerFrame["Frame(g) of the callee's activation\nA fold step is its own function, so its\ntemporaries are Frame of the step"]
-            ScopeExit["Return, self tail call, or nothing that follows\nuses the cells: reset to the mark\nNo per-cell free; a frame cell points only to frame cells\nof its activation or to static cells, so no drop list"]
+            ScopeExit["Return, self tail call, or nothing that follows\nuses the cells: reset to the mark\nNo per-cell free; a frame cell points only to frame cells\nof its activation, to static cells, or to heap cells\nthat it borrows, so no drop list"]
             Chunks["Chunks: 4 KiB, each new one twice the last;\nnot aligned to their size (Rule MM6.1 asks for it)"]
             OuterFrame --- ScopeMark
             ScopeMark --- InnerFrame
@@ -330,7 +330,7 @@ flowchart TD
     Region -.->|"not built"| Heap
     Region -.->|"not built"| Static
     FrameOuter -.->|"not built"| Region
-    FrameOuter -.->|"borrowed heap reference: decided (F2), not built"| Heap
+    FrameInner -->|"borrowed heap reference: built for a program\ncompiled whole (Rule MM4.2, case 1)"| Heap
     FrameOuter -->|"built"| Static
     FrameInner -.->|"to an outer frame: not built"| FrameOuter
     FrameInner -->|"built: frame cells of the same activation"| FrameInner

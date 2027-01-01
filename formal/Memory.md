@@ -123,7 +123,8 @@ call, and `Reduce.lean` about the value of a loop that is cut; the two are not j
 cell owns is not legal in `Runtime/`. One that it borrows is a word there, with the address in a table beside the heap,
 and no legal call looks at it. The C code's `fx_drop_moved` counts nothing for the fields of a frame cell, so owning code
 would take a reference that nobody made (`Borrow.lean`, "A frame cell with a heap field"): such a cell is only lent. The
-model leaves out which owner the compiler picks and when it drops it. That is checked on the code of each test program
+model leaves out which owner the compiler picks and when it drops it, and it asks that no step fills a hole of a frame
+cell that a caller is still building. That is checked on the code of each test program
 (`Counting/Check.lean`), not proved.
 
 **Checked, not proved.** Which `dup`, `drop` and reuse the compiler emits

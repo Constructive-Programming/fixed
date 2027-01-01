@@ -14,7 +14,7 @@ import Fixed.Memory.Runtime.Results
    makes an owned reference of it. `Examples`: the owner dropped too early, and a cell or its part that escapes. -/
 namespace Fixed.Memory.Runtime.Lent
 
-open Borrow (Act Does Reads Kept Outer Whole)
+open Borrow (Act Does Spared Reads Kept Outer Whole)
 
 /-- For a cell and a slot of it, the address that is lent there. -/
 abbrev Loans := Addr → Nat → Option Addr
@@ -530,23 +530,47 @@ theorem exec_real : ∀ (ops : List Step) {L L' : Loans} {st st' : State}, exec 
 
 /-! ## The owner -/
 
+theorem loan_at (s : Reads rest st.dests.length st.heap st')
+    (hq : Held st.heap rest q) :
+    (∃ c c', st.heap.cells q = some c ∧ st'.heap.cells q = some c' ∧ c'.slots = c.slots ∧
+      c'.count.kind = c.count.kind) ∧
+    ∃ h1, dup st'.heap q = some h1 ∧ Act rest st.dests.length st' ⟨h1, q :: st'.roots, st'.dests⟩ := by
+  have hq' := s.kept.held hq
+  obtain ⟨h1, r, _⟩ := dup_ok s.good.valid (held_live s.good.valid (hq'.mono fun _ => List.mem_append_right _))
+  exact ⟨s.kept q hq, h1, r, .take hq' r⟩
+
+/-- At the store the loan is as it is. -/
+theorem loan_start (g : Good ⟨st.heap, st.roots ++ rest, st.dests⟩) : Reads rest st.dests.length st.heap st :=
+  ⟨g, fun q hq => by
+    obtain ⟨c, hc⟩ := held_live g.valid (hq.mono fun _ => List.mem_append_right _)
+    exact ⟨c, c, hc, hc, rfl, rfl⟩, Nat.le_refl _⟩
+
 /-- **A loan is good while its owner keeps its reference.** `rest` is what the owners hold at the store, none of it in a
     deeper scope, and nothing that runs until the use gives it up (`Does`: the code may take its own references to parts
     of it). Then what the cell borrows is there at the use with the fields it had, and a `dup` makes an owned reference
-    of it with the counts exact. -/
+    of it with the counts exact.
+
+    `rest` has the references of every caller, as the counts are exact only with all of them. A caller may be in the
+    middle of building a list on the heap (`Whole`): no legal step reaches its hole. For a list on a caller's frame see
+    `loan_live_spared`. -/
 theorem loan_live (g : Good ⟨st.heap, st.roots ++ rest, st.dests⟩) (w : Whole st.heap rest)
     (out : Outer st.heap rest st.dests.length) (hq : Held st.heap rest q) (d : Does rest st.dests.length st st') :
     (∃ c c', st.heap.cells q = some c ∧ st'.heap.cells q = some c' ∧ c'.slots = c.slots ∧
       c'.count.kind = c.count.kind) ∧
-    ∃ h1, dup st'.heap q = some h1 ∧ Does rest st.dests.length st ⟨h1, q :: st'.roots, st'.dests⟩ := by
-  have s : Reads rest st.dests.length st.heap st :=
-    ⟨g, fun q hq => by
-      obtain ⟨c, hc⟩ := held_live g.valid (hq.mono fun _ => List.mem_append_right _)
-      exact ⟨c, c, hc, hc, rfl, rfl⟩, Nat.le_refl _⟩
-  have s' := Borrow.builds_ok w out s d
-  have hq' := s'.kept.held hq
-  obtain ⟨h1, r, _⟩ := dup_ok s'.good.valid (held_live s'.good.valid (hq'.mono fun _ => List.mem_append_right _))
-  exact ⟨s'.kept q hq, h1, r, .more d (.take hq' r)⟩
+    ∃ h1, dup st'.heap q = some h1 ∧ Does rest st.dests.length st ⟨h1, q :: st'.roots, st'.dests⟩ :=
+  let ⟨k, h1, r, a⟩ := loan_at (Borrow.builds_ok w out (loan_start g) d) hq
+  ⟨k, h1, r, .more d a⟩
+
+/-- **The same while a caller builds a list on a frame**, if no step until the use fills a hole that the callers can
+    reach (`Spared`). The counts do not say that, so it is asked of the code: a function has the address of a caller's
+    hole only where it got the cell with it, and that cell is then not the caller's any more. -/
+theorem loan_live_spared (g : Good ⟨st.heap, st.roots ++ rest, st.dests⟩)
+    (out : Outer st.heap rest st.dests.length) (hq : Held st.heap rest q) (d : Spared rest st.dests.length st st') :
+    (∃ c c', st.heap.cells q = some c ∧ st'.heap.cells q = some c' ∧ c'.slots = c.slots ∧
+      c'.count.kind = c.count.kind) ∧
+    ∃ h1, dup st'.heap q = some h1 ∧ Does rest st.dests.length st ⟨h1, q :: st'.roots, st'.dests⟩ :=
+  let ⟨k, h1, r, a⟩ := loan_at (Borrow.spared_ok out (loan_start g) d) hq
+  ⟨k, h1, r, .more d.does a⟩
 
 /-- A part read out of what is lent is lent by the same owner. -/
 theorem loan_part {c : Cell} (hq : Held st.heap rest q) (hc : st.heap.cells q = some c) (hp : p ∈ targets c.slots) :
