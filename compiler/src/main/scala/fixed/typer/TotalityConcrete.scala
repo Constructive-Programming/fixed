@@ -256,14 +256,7 @@ final private[typer] class TotalityConcrete(
 
   /** The derived members (`show`, `eq` and the order's) named among `names`. */
   def derivedNamed(names: String*): List[SymbolId] = (("Show" -> "show") :: MemberTables.ladder)
-    .filter(p => names.contains(p._2)).flatMap(preludeMember)
-
-  /** The static member that a numeric literal calls at its type ([[MemberBodies.literal]]). */
-  def ofLiteral(l: MemberBodies.Literal): Option[SymbolId] =
-    symbols.prelude.get(l.cap).flatMap(s.members.lookup(_, SymKind.StaticMethod, l.member).headOption).map(_.member.id)
-
-  def preludeMember(cap: String, member: String): Option[SymbolId] =
-    symbols.prelude.get(cap).flatMap(c => s.members.lookup(c, SymKind.Method, member).headOption).map(_.member.id)
+    .filter(p => names.contains(p._2)).flatMap(symbols.preludeMember).map(_.id)
 
   /** The names a pattern binds. */
   def patternNames(p: Tree): Set[String] =

@@ -9,13 +9,12 @@ import fixed.prover.*
   * literal gives, if it is finite.
   */
 final private case class Numbers(radix: BigInt, whole: BigInt, places: Int, nearest: BigDecimal => Option[BigDecimal]):
-  /** The least `k` whose `radix^k` is a multiple of `n`, which is not above `log2(n)`, after `radix^k / n`. */
-  def over(n: BigInt): Option[(BigInt, Int)] =
-    Iterator.iterate(BigInt(1))(_ * radix).zipWithIndex.take(n.bitLength).find((p, _) => p % n == 0)
-      .map((p, k) => (p / n, k))
-
-  /** The greatest divisor of `n`, a number above zero, that has no prime factor of the radix. */
-  def apart(n: BigInt): BigInt = Iterator.iterate(n)(m => m / m.gcd(radix)).dropWhile(_.gcd(radix) != 1).next()
+  /** `(rest, by, k)` with `n * by == rest * radix^k`, where `rest`, a divisor of `n`, has no prime factor of the radix;
+    * `n` is above zero.
+    */
+  def split(n: BigInt): (BigInt, BigInt, Int) =
+    Iterator.iterate((n, BigInt(1), 0)) { case (m, by, k) => (m / m.gcd(radix), by * radix / m.gcd(radix), k + 1) }
+      .dropWhile(_._1.gcd(radix) != 1).next()
 
   /** The number of digits before the point of `whole`, at most. */
   def length: Int = Iterator.iterate(BigInt(1))(_ * radix).indexWhere(_ >= whole)
@@ -28,9 +27,8 @@ private object Numbers:
   def of(s: TyperState, t: Type): Option[Numbers] =
     def constant(name: String) =
       for
-        cap <- s.symbols.prelude.get("Precision")
-        m <- s.members.definedBy(cap, SymKind.StaticMethod, name).headOption
-        body <- s.bodies.of(s, t, m.member.id)
+        m <- s.symbols.preludeMember("Precision", name)
+        body <- s.bodies.of(s, t, m.id)
         case Returned(_, Nil, Term.Const(v)) <- s.known.tables.get(body).orElse(s.tables.get(body)).flatMap(_.returned)
       yield v
     def float(to: BigDecimal => Double)(v: BigDecimal) =
@@ -66,8 +64,7 @@ final private class Exactness(s: TyperState, g: RangeGoal)(using ctx: Context):
   /** What `t` is, or the `let` that it names, and the scope of that. */
   private def named(t: Tree, scope: Scope): (Tree, Scope) = s.types.expanded(t).getOrElse(t) match
     case Trees.Ascribed(a, _, _) => named(a, scope)
-    case i: Trees.Ident          => scope.get(i.name).flatMap(s.lets.get).fold((i, scope))(named(_, _))
-    case other                   => (other, scope)
+    case other                   => s.letOf(other, scope).fold((other, scope))(named(_, _))
 
   private def read(t: Tree, in: Scope, of: Numbers): Option[Exact] =
     val (tree, scope) = named(t, in)
@@ -108,11 +105,10 @@ final private class Exactness(s: TyperState, g: RangeGoal)(using ctx: Context):
 
   /** `v`, if it is one of the numbers `of`. */
   private def value(v: BigDecimal, of: Numbers): Option[Exact] =
-    Option.when(v.scale.abs <= of.places)(v.bigDecimal).flatMap { d =>
-      val (up, down) = (BigInt(d.unscaledValue) * BigInt(10).pow(-d.scale max 0), BigInt(10).pow(d.scale max 0))
-      val common = up.gcd(down)
-      of.over(down / common).flatMap((by, k) => fitting(Exact(Term.Const(up / common * by), -k, Nil), of))
-    }
+    def constant(n: BigInt) = Exact(Term.Const(n), 0, Nil)
+    val down = v.scale max 0
+    Option.when(v.scale.abs <= of.places)(BigInt(v.bigDecimal.movePointRight(down).toBigIntegerExact))
+      .flatMap(up => result(Trees.BinOperator.Div, constant(up), constant(BigInt(10).pow(down)), of))
 
   /** `x`, if it is one of the numbers `of`, by the types of its variables, else under the condition that it is. Constant
     * digits are made no multiple of the radix.
@@ -171,13 +167,11 @@ final private class Exactness(s: TyperState, g: RangeGoal)(using ctx: Context):
       case (Sub, _)                       => made(Term.Sub(at(x), at(y)), last)
       case (Mul, _)                       => made(Term.Mul(x.digits, y.digits), x.power + y.power)
       case (Div, Term.Const(n)) if n != 0 =>
-        val rest = of.apart(n.abs)
-        for
-          (by, k) <- of.over(n.abs / rest)
-          whole <- divisible(x.copy(where = x.where ++ y.where), rest)
-          part = if rest == 1 then x.digits else folded(Term.Div(x.digits, Term.Const(rest)))
-          z <- fitting(Exact(times(part, by * n.signum), x.power - y.power - k, whole.where), of)
-        yield z
+        val (rest, by, k) = of.split(n.abs)
+        val part = if rest == 1 then x.digits else folded(Term.Div(x.digits, Term.Const(rest)))
+        divisible(x.copy(where = x.where ++ y.where), rest).flatMap(whole =>
+          fitting(Exact(times(part, by * n.signum), x.power - y.power - k, whole.where), of)
+        )
       case _ => None
 
   /** Whether `t`, with an operand that the prover does not read, is exact: a product or a quotient of a float with a

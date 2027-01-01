@@ -3,6 +3,7 @@ package fixed.typer
 import fixed.ast.Tree
 import fixed.core.SymbolTable
 import fixed.diagnostics.DiagCode
+import fixed.numericOver
 import fixed.parsing.Parser
 import fixed.source.SourceFile
 
@@ -35,11 +36,4 @@ trait TyperTestSupport:
   protected def codes(s: TyperState): List[DiagCode] = s.diags.map(_.code)
 
   /** A data type `M` of the program that satisfies `Numeric`. */
-  protected val numericData: String =
-    def members(names: String, sig: String) = names.split(" ").map(n => s"    fn $n$sig = self\n").mkString
-    "data M:\n    M(n: i64)\n\nM satisfies Numeric:\n    Self.fn fromI64(n: i64) -> M with Overflow = M.M(n)\n" +
-      members("add sub mul", "(other: M) -> M with Overflow") +
-      members("div rem", "(other: M) -> M with Arithmetic") +
-      members("negate", " -> M with Overflow") + members("wrappingNegate saturatingNegate", " -> M") +
-      members("wrappingAdd wrappingSub wrappingMul saturatingAdd saturatingSub saturatingMul", "(other: M) -> M") +
-      members("wrappingDiv wrappingRem saturatingDiv", "(other: M) -> M with DivideByZero")
+  protected val numericData: String = "data M:\n    M(n: i64)\n\n" + numericOver("M", "n", "n")

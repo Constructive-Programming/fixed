@@ -1,6 +1,6 @@
 package fixed.typer
 
-import fixed.ast.{Tree, Trees}
+import fixed.ast.{IntLiteral, Tree, Trees}
 import fixed.source.Span
 
 /** The uses of constants, the top-level `let`s, before the names are indexed (`spec/type_system.md` Rule 5.13). A
@@ -135,11 +135,7 @@ private[fixed] object ConstantUses:
   private object Whole:
     def apply(n: BigInt, at: Span): Tree =
       if n < 0 then Trees.UnaryOp(Trees.UnaryOperator.Neg, Trees.IntLit(-n, at), at) else Trees.IntLit(n, at)
-    def unapply(t: Tree): Option[BigInt] =
-      t match
-        case Trees.IntLit(n, _)                                            => Some(n)
-        case Trees.UnaryOp(Trees.UnaryOperator.Neg, Trees.IntLit(n, _), _) => Some(-n)
-        case _                                                             => None
+    def unapply(t: Tree): Option[BigInt] = IntLiteral.unapply(t)
 
   /** Whether the primitive type `name` has the literal `l`; one it does not have is reported at the constant alone. */
   private def holds(name: String, l: Tree): Boolean =

@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.ast.Trees
 import fixed.core.Type
-import fixed.prover.{CmpOp, Formula, Obligation, Sort, Term, VarType}
+import fixed.prover.{CmpOp, Formula, Obligation, Term, VarType}
 
 /** The goal `n < 2^63` of a conversion between a float and the `u64` `n` (`spec/effects.md` Rule E3.6.e.10): where it is
   * proved, the conversion of a signed integer gives the same, in one instruction on every processor.
@@ -37,14 +37,12 @@ private[typer] object SignBit:
       case Formula.And(Formula.Cmp(CmpOp.Ge, v, Term.Const(l)), Formula.Cmp(CmpOp.Le, w, Term.Const(h)))
           if v == w && l == -h => Some(v -> h)
       case _ => None
-    most.flatMap { (v, n) =>
-      val small = (c: BigInt) => c.abs > 1 && c <= n + 1
-      val wide = (sort: Sort) =>
-        sort match
-          case t: VarType => t.hi > n
-          case _          => false
-      entry.filter(ob => ob.vars.forall(x => wide(x._2)) && !(v :: ob.hypotheses).exists(Obligation.constant(_, small)))
-    }
+    for
+      (v, n) <- most
+      ob <- entry
+      if ob.vars.forall { case (_, t: VarType) => t.hi > n; case _ => false }
+      if !(v :: ob.hypotheses).exists(Obligation.constant(_, c => c.abs > 1 && c <= n + 1))
+    yield ob
 
   def asks(goal: Formula): Boolean = goal match
     case Formula.Cmp(CmpOp.Le, _, `limit`) => true

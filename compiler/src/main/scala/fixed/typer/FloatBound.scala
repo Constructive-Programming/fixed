@@ -62,13 +62,11 @@ private[typer] object FloatBound:
   ): Option[(Either[BigDecimal, (Tree, VarType)], Map[String, SymbolId])] = t match
     case Trees.FloatLit(v, _)                                            => Some(Left(v) -> at)
     case Trees.UnaryOp(Trees.UnaryOperator.Neg, Trees.FloatLit(v, _), _) => Some(Left(-v) -> at)
-    case Trees.Ident(n, _)                                               =>
-      at.get(n).flatMap(s.lets.get).flatMap((init, scope) => value(s, init, scope))
     case m @ Trees.MethodCall(e, "toF64" | "toF32", None | Some(Nil), _)
         if s.memberOf(m).contains("ToFloat" -> m.method) =>
       s.typeOf(e).map(s.unifier.resolve).collect { case Type.PrimType(p) => p }.flatMap(VarType.integer)
         .map(vt => Right(e -> vt) -> at)
-    case _ => None
+    case _ => s.letOf(t, at).flatMap((init, scope) => value(s, init, scope))
 
 /** What the conditions known at the site of `goal` say of floats and their truncations; `named`: that `goal` reads the
   * site's own code, not that of an element, whose bindings are renamed and have no bound.

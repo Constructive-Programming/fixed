@@ -889,11 +889,13 @@ fn $exponent(d: BigDecimal) -> i64 = match d:
     BigDecimal.Split(_, e) => e.toI64()
     BigDecimal.Large(_, _, e) => e
 
-// The float nearest a decimal, of `bits` bits down to 2 to `least` (Rule S4.15.e): infinite of its sign beyond the last.
+// The float nearest to the digits `ds` times ten to `e`, of `bits` bits down to 2 to `least` (Rule S4.15.e): infinite of
+// its sign beyond the last.
+fn $ofDigits(negative: bool, ds: Array of u8, e: i64, bits: u64, least: i64) -> f64 with Rounding =
+    $nearest(negative, ds.size(), (i) -> $byte(ds, i), 0, $magnitude(e), e < 0, bits, least)
+
 fn $bigFloat(d: BigDecimal, bits: u64, least: i64) -> f64 with Rounding =
-    let ds = $digitsOf(d)
-    let q = $exponent(d)
-    $nearest($sign(d) < 0, ds.size(), (i) -> $byte(ds, i), 0, $magnitude(q), q < 0, bits, least)
+    $ofDigits($sign(d) < 0, $digitsOf(d), $exponent(d), bits, least)
 
 // The order of the magnitudes of two decimals that are not zero: the place of the first digit, then the digits.
 fn $order(a: BigDecimal, b: BigDecimal) -> is Ordering =
@@ -1208,11 +1210,6 @@ fn $toPlaces(x: f64, places: u64, bits: u64, least: i64) -> f64 with Rounding =
         let up = (0.0).ieeeLt(over) || over.ieeeEq(0.0) && !(down / 2.0).floor().ieeeEq(down / 2.0)
         let near = (if up: down + 1.0 else: down) / ten
         if $bits(x) < 9223372036854775808: near else: -near
-
-// The float nearest to `digits` times ten to `exponent`.
-fn $fromDigits(digits: i64, exponent: i64, bits: u64, least: i64) -> f64 with Rounding =
-    let ds = $digits($magnitude(digits))
-    $nearest(digits < 0, ds.size(), (i) -> $byte(ds, i), 0, $magnitude(exponent), exponent < 0, bits, least)
 
 // IEEE 754-2008 decimal64 (spec/stdlib.md §4.20): sixteen significant digits and exponents from -398 to 369, in the
 // interchange encoding whose coefficient is a binary integer (BID). Each value has one encoding (Rule S4.20.a): there is
@@ -1529,10 +1526,7 @@ fn $d64Float(b: u64, bits: u64, least: i64) -> f64 with Rounding =
     let e = $d64Exponent(b)
     let x = if bits == 53 && c < 9007199254740992 && 379 <= e && e <= 417:
         if e < 398: c.toF64() / $d64Ten(398 - e).toF64() else: c.toF64() * $d64Ten(e - 398).toF64()
-    else:
-        let ds = $digits(c)
-        let q = $toSigned(e).wrappingSub(398)
-        $nearest(false, ds.size(), (i) -> $byte(ds, i), 0, $magnitude(q), q < 0, bits, least)
+    else: $ofDigits(false, $digits(c), $toSigned(e).wrappingSub(398), bits, least)
     if b >= 9223372036854775808: -x else: x
 
 cap Clone:
@@ -2132,11 +2126,11 @@ f32 satisfies Parseable:
 f64 satisfies Parseable:
     Self.fn parse(text: String) = $parsed($real(text, 53, -1074), (x) -> if $finite(x): Maybe.Just(x) else: Maybe.Nothing)
 f32 satisfies FromDecimal:
-    Self.fn fromDecimal(digits: i64, exponent: i64) = $fromDigits(digits, exponent, 24, -149).toF32()
+    Self.fn fromDecimal(digits: i64, exponent: i64) = $ofDigits(digits < 0, $digits($magnitude(digits)), exponent, 24, -149).toF32()
     Self.fn fromText(text: String, digits: i64, exponent: i64) =
         $real(text, 24, -149).fold((x) -> x.toF32(), (_) -> f32.fromDecimal(digits, exponent))
 f64 satisfies FromDecimal:
-    Self.fn fromDecimal(digits: i64, exponent: i64) = $fromDigits(digits, exponent, 53, -1074)
+    Self.fn fromDecimal(digits: i64, exponent: i64) = $ofDigits(digits < 0, $digits($magnitude(digits)), exponent, 53, -1074)
     Self.fn fromText(text: String, digits: i64, exponent: i64) =
         $real(text, 53, -1074).fold((x) -> x, (_) -> f64.fromDecimal(digits, exponent))
 f32 satisfies Float:

@@ -913,7 +913,7 @@ object Totality:
             case Eq | Neq => inference.derivedNamed("eq")
             case Lt | Gt  => inference.derivedNamed("lt", "compare")
             case Le | Ge  => inference.derivedNamed("le", "compare")
-            case _        => MemberBodies.operators.get(op).toList.flatMap(inference.preludeMember("Numeric", _))
+            case _ => MemberBodies.operators.get(op).flatMap(s.symbols.preludeMember("Numeric", _)).map(_.id).toList
 
           /** `l > r` and `l >= r` compare `r` with `l`. */
           val operands = if op == Gt || op == Ge then List(rhs, lhs) else List(lhs, rhs)
@@ -925,13 +925,12 @@ object Totality:
         /** A numeric literal, with its sign, calls a member of its type, if that is a data type or a type parameter. */
         case l if MemberBodies.literal(l).isDefined =>
           for
-            call <- MemberBodies.literal(l).filterNot(_ =>
-              typeAt(c, l).exists { case _: Type.PrimType => true; case _ => false }
-            )
-            member <- inference.ofLiteral(call)
-          do capMember(member, l.span, call.args)
+            call <- MemberBodies.literal(l)
+            if !typeAt(c, l).exists { case _: Type.PrimType => true; case _ => false }
+            member <- s.symbols.preludeMember(call.cap, call.member)
+          do capMember(member.id, l.span, call.args)
         case u @ Trees.UnaryOp(Trees.UnaryOperator.Neg, operand, _) =>
-          inference.preludeMember("Numeric", "negate").foreach(capMember(_, u.span, List(operand)))
+          s.symbols.preludeMember("Numeric", "negate").foreach(m => capMember(m.id, u.span, List(operand)))
           go(operand)
         case _ => Trees.children(t).foreach(go)
 

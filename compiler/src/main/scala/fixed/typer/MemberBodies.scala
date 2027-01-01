@@ -26,16 +26,14 @@ final case class MemberBodies(symbols: Map[(Span, String), SymbolId], runs: Map[
     * `Numeric` (`a + b` its `add`, `-a` its `negate`), or the one that the literal calls.
     */
   def ran(s: TyperState, t: Tree, on: Type): Option[(SymbolId, List[Tree])] =
-    val called = t match
-      case Trees.BinOp(op, l, r, _) => MemberBodies.operators.get(op).map((_, SymKind.Method, List(l, r)))
-      case Trees.UnaryOp(Trees.UnaryOperator.Neg, e, _) => Some(("negate", SymKind.Method, List(e)))
-      case _                                            => None
+    val called = MemberBodies.literal(t).map(l => (l.cap, l.member, l.args)).orElse(t match
+      case Trees.BinOp(op, l, r, _) => MemberBodies.operators.get(op).map(("Numeric", _, List(l, r)))
+      case Trees.UnaryOp(Trees.UnaryOperator.Neg, e, _) => Some(("Numeric", "negate", List(e)))
+      case _                                            => None)
     for
-      (cap, name, kind, args) <- MemberBodies.literal(t).map(l => (l.cap, l.member, SymKind.StaticMethod, l.args))
-        .orElse(called.map("Numeric" *: _))
-      owner <- s.symbols.prelude.get(cap)
-      entry <- s.members.definedBy(owner, kind, name).headOption
-      body <- of(s, on, entry.member.id)
+      (cap, name, args) <- called
+      member <- s.symbols.preludeMember(cap, name)
+      body <- of(s, on, member.id)
     yield body -> args
 
   /** These bodies, the prelude's, with `more`, a program's. */
@@ -50,13 +48,20 @@ object MemberBodies:
     */
   final case class Literal(cap: String, member: String, args: List[Trees.IntLit | Trees.StringLit])
 
-  def literal(t: Tree): Option[Literal] = t match
-    case Trees.IntLit(v, at) if v.isValidLong => Some(Literal("FromInteger", "fromI64", List(Trees.IntLit(v, at))))
-    case Trees.IntLit(v, at)                  => Some(decimal(BigDecimal(v), at))
-    case Trees.FloatLit(v, at)                => Some(decimal(v, at))
-    case Trees.UnaryOp(Trees.UnaryOperator.Neg, Trees.IntLit(v, at), _) if v != 0   => literal(Trees.IntLit(-v, at))
-    case Trees.UnaryOp(Trees.UnaryOperator.Neg, Trees.FloatLit(v, at), _) if v != 0 => literal(Trees.FloatLit(-v, at))
-    case _                                                                          => None
+  def literal(t: Tree): Option[Literal] = Number.unapply(t).map {
+    case (v, Trees.IntLit(_, at)) if v.isValidLong =>
+      Literal("FromInteger", "fromI64", List(Trees.IntLit(v.toBigInt, at)))
+    case (v, l) => decimal(v, l.span)
+  }
+
+  /** A numeric literal with its sign, as its value and the literal without the sign. */
+  object Number:
+    def unapply(t: Tree): Option[(BigDecimal, Trees.IntLit | Trees.FloatLit)] = t match
+      case l: Trees.IntLit   => Some(BigDecimal(l.value) -> l)
+      case l: Trees.FloatLit => Some(l.value -> l)
+      case Trees.UnaryOp(Trees.UnaryOperator.Neg, l: (Trees.IntLit | Trees.FloatLit), _) =>
+        unapply(l).collect { case (v, _) if v != 0 => -v -> l }
+      case _ => None
 
   /** `v` by its digits and its power of ten, or where an `i64` does not hold its digits, by its text, and by the first 17
     * of them and a 1 for the others, the last of which is not 0.

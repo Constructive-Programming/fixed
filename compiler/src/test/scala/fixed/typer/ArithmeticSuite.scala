@@ -3,6 +3,7 @@ package fixed.typer
 import fixed.ast.Trees
 import fixed.core.Type
 import fixed.diagnostics.DiagCode
+import fixed.numericOf
 
 /** The arithmetic effects in the typer (`spec/effects.md` §3.6): which operations perform
   * `Overflow` and `DivideByZero` (Rule E3.6.b), the rows of generic bodies, lambdas and callbacks
@@ -81,17 +82,13 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(diags(generic), both)
 
   test("Rule E3.6.c, item 1: an operator or a literal at a program's type has the row of the member it runs"):
-    val binary = "add sub mul div rem wrappingAdd wrappingSub wrappingMul wrappingDiv wrappingRem " +
-      "saturatingAdd saturatingSub saturatingMul saturatingDiv"
-    val block = "data M:\n    M(v: u8)\n\nM satisfies Numeric:\n    Self.fn fromI64(n: i64) -> M = M.M(0)\n" +
-      binary.split(" ").map(m => s"    fn $m(other: M) -> M = self\n").mkString +
-      List("negate", "wrappingNegate", "saturatingNegate").map(m => s"    fn $m() -> M = self\n").mkString
+    val block = "data M:\n    M(v: u8)\n\n" + numericOf("M") { case "fromI64" => "= M.M(0)" }
     assertEquals(diags(block + "fn f(x: M, y: M) -> M = -(x + y * x) / y % x - 5\n"), Nil)
     val late = "fn f(x: M) -> M =\n    let g = (a) -> a + a\n    let five = 5\n    g(x) + five\n" +
       "fn h(xs: List of M) -> M = xs.fold(0, (acc, x) -> acc + x)\n"
     assertEquals(diags(block + late), Nil)
     val adding =
-      block.replace("fn add(other: M) -> M = self", "fn add(other: M) -> M with Overflow = M.M(self.v + other.v)")
+      block.replace("add(other: Self) -> Self = self", "add(other: Self) -> Self with Overflow = M.M(self.v + other.v)")
     assertEquals(diags(adding + "fn f(x: M) -> M = x + x\n"), List(undeclared("Overflow", "f")))
 
   test("Rule E3.6.c: a generic Numeric body performs the requirements' rows, whatever the type supplied"):
