@@ -22,6 +22,7 @@ records. The tables preserve the historical measurements, including runs with lo
 | [cardinality-2026-11-17.txt](cardinality-2026-11-17.txt) | sbt-cardinality baseline for the compiler module, with reduction-pass notes for typer/core (report-reading limits noted) |
 | [frontend-2026-11-21.txt](frontend-2026-11-21.txt) | Front-end JMH baseline: scan/parse/namer/typer over `examples/` |
 | [compiler-2026-11-25-cats-eo.md](compiler-2026-11-25-cats-eo.md) | Compares derived optics against hand-written walks in the compiler; pilot of `cats-eo` idioms in [implementation-plan.md](../plans/implementation-plan.md) row 46 |
+| [compile-size-2027-01-01.md](compile-size-2027-01-01.md) | Time of one compile by the length of a function, before and after three backend passes stopped doing work in the square of it |
 
 ## Runtime
 

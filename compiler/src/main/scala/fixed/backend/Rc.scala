@@ -399,7 +399,9 @@ object Rc:
       * owns what it reads ([[Consume]]), and a branch what only an erased argument uses after it. One count more is held
       * until then, whose end gives the token.
       */
-    private def renewed(vs: Set[Var], live: Set[Var], body: Expr): Set[Var] = vs -- live & Results.reused(body)
+    private def renewed(vs: Set[Var], live: Set[Var], body: Expr): Set[Var] =
+      val dead = vs -- live
+      if dead.isEmpty then dead else dead & reused(body)
 
     /** `body` with `staying` owned, after the variables `vs` that died just before it. */
     private def after(vs: Set[Var], staying: Set[Var], body: Expr, lending: Boolean): Expr =
@@ -412,7 +414,7 @@ object Rc:
       */
     private def ready(vs: Set[Var], staying: Set[Var], e: Expr): (Set[Var], Set[Var]) =
       lazy val bound = Core.lets(e).map(_._1).toSet
-      lazy val cells = Results.reused(e)
+      lazy val cells = reused(e)
       vs.partition(v => !Core.witnessOf(v).exists(bound) && !(staying.exists(holds(_, v)) && cells(v)))
 
     /** Whether `u` is the value `v` was read out of, however deep, or another name of `v`. */
@@ -424,7 +426,7 @@ object Rc:
 
     /** The drops of `vs`, then `e`: a value before the cells read out of it that `e` reuses. */
     private def drops(vs: Set[Var], e: Expr): Expr =
-      lazy val cells = Results.reused(e)
+      lazy val cells = reused(e)
       vs.toList.sortBy(v => (if cells(v) then place(v)._2.size + 1 else 0, v.name)).foldRight(e)(Drop(_, _))
 
     private def counted(as: List[Atom]) = as.flatMap(tracked)
@@ -461,9 +463,32 @@ object Rc:
         case Rhs.Catch(f, as)         => args(f, as, runtime = false)._2.toSet
         case _                        => Set.empty
 
-    private def free(e: Expr): Set[Var] =
-      e match
-        case Let(x, rhs, body) => consumed(rhs).toSet ++ reads(rhs) ++ (free(body) - x)
-        case Ret(a)            => tracked(a).toSet
-        case Dup(x, b)         => free(b) + x
-        case Drop(x, b)        => free(b) + x
+    private def free(e: Expr): Set[Var] = known(frees, e) {
+      case Let(x, rhs, body) => free(body) - x ++ consumed(rhs) ++ reads(rhs)
+      case Ret(a)            => tracked(a).toSet
+      case Dup(x, b)         => free(b) + x
+      case Drop(x, b)        => free(b) + x
+    }
+
+    /** The cells some `Reuse` in `e` names ([[Results.reused]]). */
+    private def reused(e: Expr): Set[Var] = known(cells, e) {
+      case Let(_, _: Rhs.Needs, body) => reused(body)
+      case Let(_, rhs, body)          =>
+        val own = rhs match
+          case Rhs.Reuse(c: Var, _, _, _) => Set(c)
+          case _                          => Set.empty
+        Core.branches(rhs).foldLeft(reused(body) ++ own)(_ ++ reused(_))
+      case Ret(_)     => Set.empty
+      case Dup(_, b)  => reused(b)
+      case Drop(_, b) => reused(b)
+    }
+
+    /** What the walk asks of each expression for every `let` around it, computed once. */
+    private val frees, cells = java.util.IdentityHashMap[Expr, Set[Var]]()
+
+    private def known(in: java.util.IdentityHashMap[Expr, Set[Var]], e: Expr)(of: Expr => Set[Var]): Set[Var] =
+      Option(in.get(e)).getOrElse {
+        val made = of(e)
+        in.put(e, made)
+        made
+      }

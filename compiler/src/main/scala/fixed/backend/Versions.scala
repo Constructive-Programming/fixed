@@ -603,13 +603,13 @@ object Versions:
         ".unfoldNLoop[",
         ".mapLoop["
       )
-    val all = fns.flatMap(f => Core.lets(f.body).map(f.name -> _))
+    val lets = fns.groupMap(_.name)(f => Core.lets(f.body)).view.mapValues(_.flatten).toMap
     def from(f: String, k: Int, seen: Set[String]): Map[String, Int] =
-      val lets = all.collect { case (`f`, l) => l }
-      val steps = lets.collect {
+      val own = lets.getOrElse(f, Nil)
+      val steps = own.collect {
         case (_, Rhs.Call(g, as, false)) if loops.exists(g.contains) => as.flatMap(Core.refsVar).map(_.name)
       }.flatten.toSet
-      lets.collect {
+      own.collect {
         case (x, Rhs.Closure(code, _, _)) if !seen(code) =>
           from(code, k + (if steps(x.name) then 1 else 0), seen + code)
         case (_, Rhs.Call(h, _, false)) if Steps.isExplicit(h) && !seen(h) =>
@@ -617,10 +617,12 @@ object Versions:
         case (_, Rhs.Call(g, _, false)) if Fusion.loop(g, f) && !FirstStep.isLater(g) && !seen(g) =>
           from(g, if g.startsWith(s"$f.") || Steps.origin(g) == Steps.origin(f) then k else k + 1, seen + g)
       }.foldLeft(Map(f -> k))(_ ++ _)
-    val closures = all.collect {
-      case (_, (_, Rhs.Closure(code, _, _)))                    => code
-      case (f, (_, Rhs.Call(g, _, false))) if Fusion.loop(g, f) => g
-    }.toSet
+    val closures = lets.iterator.flatMap((f, own) =>
+      own.collect {
+        case (_, Rhs.Closure(code, _, _))                    => code
+        case (_, Rhs.Call(g, _, false)) if Fusion.loop(g, f) => g
+      }
+    ).toSet
     val explicit = fns.map(_.name).filter(Steps.isExplicit).toSet
     val later = fns.map(_.name).filter(FirstStep.isLater)
     val copies =
