@@ -188,6 +188,22 @@ def sections():
     results = {tuple(r[:4]): tuple(map(float, r[4:])) for r in load("results")}
     cpu = {w: {l: results["serial", w, l, "1"][0] for l in LANGUAGES} for w in WORKLOADS}
 
+    def bar_card(title, values, fmt, kicker=None, note=None):
+        top = max(values.values())
+        out = ['<div class="bench bench-card">']
+        if kicker:
+            out.append(f'<p class="bench-cat">{kicker}</p>')
+        out.append(f'<p class="bench-title">{title}</p>')
+        for l, name in LANGUAGES.items():
+            own = " bench-own" if l == "fixed" else ""
+            out.append(f'<div class="bench-row{own}"><span>{name}</span><span class="bench-track">'
+                       f'<span class="bench-bar" style="width:{100 * values[l] / top:.1f}%"></span></span>'
+                       f"<span>{fmt(values[l])}</span></div>")
+        if note:
+            out.append(f'<p class="bench-note">{note}</p>')
+        out.append("</div>")
+        return out
+
     def bar_grid(names):
         out = ['<div class="bench-grid">']
         for w in names:
@@ -211,8 +227,27 @@ def sections():
     parallel = table("Elapsed time, ms", ((name, [*(f"{t:.1f}" for t in wall[l]), f"{wall[l][0] / min(wall[l]):.1f}×"])
                                           for l, name in LANGUAGES.items()),
                      [*(f"{n} thread{'s' * (n > 1)}" for n in THREADS), "Best speedup"])
-    return {"bars": bar_grid(WORKLOADS), "short-bars": bar_grid(SHORT), "times": times(WORKLOADS),
-            "short": times(SHORT), "memory": list(memory), "parallel": list(parallel)}
+    hero_trees = bar_card(
+        "Binary trees",
+        cpu["trees"],
+        lambda v: f"{v:.0f} ms",
+        kicker='<a href="benchmarks.html#compared-with-other-languages">Compared with other languages</a>',
+        note=f"{cpu['trees']['c'] / cpu['trees']['fixed']:.1f}&times; faster than C, "
+             f"{cpu['trees']['rust'] / cpu['trees']['fixed']:.1f}&times; faster than Rust (CPU time, 1 core).",
+    )
+    wall_1t = {l: wall[l][0] for l in LANGUAGES}
+    hero_threads = bar_card(
+        "13 queens (bitops, auto-parallel)",
+        wall_1t,
+        lambda v: f"{v:.1f} ms",
+        kicker='<a href="benchmarks.html#on-several-threads">On several threads</a>',
+        note=f"Fastest of all 6 on 1 thread; scales automatically to {min(wall['fixed']):.1f} ms on 16 threads "
+             f"({wall['fixed'][0] / min(wall['fixed']):.1f}&times; speedup).",
+    )
+    return {"bars": bar_grid(WORKLOADS), "short-bars": bar_grid(SHORT),
+            "hero-trees": hero_trees, "hero-threads": hero_threads,
+            "times": times(WORKLOADS), "short": times(SHORT),
+            "memory": list(memory), "parallel": list(parallel)}
 
 
 def pages():
