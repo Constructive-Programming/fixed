@@ -549,6 +549,7 @@ It is performed by:
 | `+`, `-`, `*`, `/` and `add`, `sub`, `mul`, `div` | `f32`, `f64`, `Decimal64` | |
 | `checkedAdd`, `checkedSub`, `checkedMul`, `checkedDiv` | the same | |
 | `sqrt`, `sin`, `cos`, `exp`, `log` | `f32`, `f64` | |
+| `roundTo` (`spec/stdlib.md` Rule S4.9.o) | `f32`, `f64`, `Decimal64` | |
 | `toF64`, `toF32` (`ToFloat`) | every type | each value of the source type is one of the target: `i8` to `u32` to `f64`, `i8`, `i16`, `u8` and `u16` to `f32`, `f32` to both, `f64` to `f64` |
 | `fromI64`, `fromU64`, `fromF64`, `fromDecimal`, `parse` | `f32`, `f64`, `Decimal64` | |
 | each of these, and a literal (a `fromI64` or a `fromDecimal`), through a bound | a type parameter, a choice point | |

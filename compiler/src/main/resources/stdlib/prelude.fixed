@@ -440,12 +440,13 @@ cap ToInteger:
 data Ordered of (F is Float):
     Ordered(value: F)
 
-// The text of a float with `places` digits after the point, and that with one digit before it, `places` after it and an
+// The text of a number with `places` digits after the point, and that with one digit before it, `places` after it and an
 // exponent (spec/stdlib.md Rule S4.10.c): the exact value rounded to the nearest, of two as near to the one whose last
-// digit is even.
+// digit is even. `roundTo` is the value that `fixed` writes, or the one nearest to it (Rule S4.9.o).
 cap Rounded:
     fn fixed(places: u64) -> String
     fn scientific(places: u64) -> String
+    fn roundTo(places: u64) -> Self with Rounding
 
 // The digits of an integer in base 16; of a negative one, those of its two's complement (spec/stdlib.md Rule S4.10.c).
 cap Hexadecimal:
@@ -1160,6 +1161,11 @@ fn $nearest(negative: bool, n: u64, digit: (u64) -> u8, places: u64, m: u64, dow
 fn $real(text: String, bits: u64, least: i64) -> Parsed of f64 with Rounding =
     $number(text, false, (negative, n, digit, places, m, down) -> Parsed.Ok($nearest(negative, n, digit, places, m, down, bits, least)))
 
+// ponytail: `roundTo` of a float goes through its text, a few hundred cycles; write it over `$exact` where that counts.
+fn $reread(text: Parsed of f64, infinite: f64) -> f64 = match text:
+    Parsed.Ok(x) => x
+    Parsed.Err(_) => infinite
+
 // The float nearest to `digits` divided by ten to `places`.
 fn $fromDigits(digits: i64, places: u64, bits: u64, least: i64) -> f64 with Rounding =
     let ds = $digits($magnitude(digits))
@@ -1265,16 +1271,33 @@ fn $d64Near(sign: u64, c: u64, e: i64, sticky: bool) -> u64 =
     let at = if e < -100000: -100000 else: if e > 100000: 100000 else: e
     let over = $toSigned($d64Digits(c)).wrappingSub(16)
     let under = at.wrappingNegate().wrappingSub(398)
-    let k = if over < under: under else: over
+    $d64Without(sign, c, at, if over < under: under else: over, sticky)
+
+// The decimal64 nearest to `c` times ten to `e` of those without its last `k` digits, as `$d64Near` rounds; `c` has at
+// most sixteen without them.
+fn $d64Without(sign: u64, c: u64, e: i64, k: i64, sticky: bool) -> u64 =
     if c == 0 || k > 19: 3584865303386914816
-    else: if k <= 0: $d64Exact(sign, c, at)
+    else: if k <= 0: $d64Exact(sign, c, e)
     else:
         let p = $d64Ten(k.toU64())
         let q = $d64Cut(c, k.toU64())
         let r = c.wrappingSub(q.wrappingMul(p))
         let half = p / 2
         let up = r > half || r == half && (sticky || q % 2 == 1)
-        $d64Exact(sign, if up: q.wrappingAdd(1) else: q, at.wrappingAdd(k))
+        $d64Exact(sign, if up: q.wrappingAdd(1) else: q, e.wrappingAdd(k))
+
+// The decimal64 `b`, of which `after` digits stand after a point, with `places` of these at most.
+fn $d64Places(b: u64, after: i64, places: u64) -> u64 =
+    if places > 398 || after <= $toSigned(places): b
+    else:
+        let e = $toSigned($d64Exponent(b)).wrappingSub(398)
+        $d64Without(b.and(9223372036854775808), $d64Coefficient(b), e, after.wrappingSub($toSigned(places)), false)
+fn $d64To(b: u64, places: u64) -> u64 = $d64Places(b, 398.wrappingSub($toSigned($d64Exponent(b))), places)
+
+// The digits of `b`, and how many of them stand before its point: none or fewer where it is below 0.1.
+fn $d64Figures(b: u64) -> (Array of u8, i64) =
+    let ds = $digits($d64Coefficient(b))
+    (ds, $toSigned($d64Exponent(b).wrappingAdd(ds.size())).wrappingSub(398))
 
 // `$d64Near` of an exact value, without its count of digits where `c` has at most sixteen and `e` is at least -398.
 fn $d64Exactly(sign: u64, c: u64, e: i64) -> u64 =
@@ -1721,6 +1744,18 @@ Decimal64 satisfies FromDecimal:
     Self.fn fromDecimal(digits: i64, places: u64) =
         let e = if places > 100000: -100000 else: $toSigned(places).wrappingNegate()
         $marked($d64($d64Exactly(if digits < 0: 9223372036854775808 else: 0, $magnitude(digits), e)))
+Decimal64 satisfies Rounded:
+    fn fixed(places: u64) =
+        let b = $d64To(self.bits, places)
+        let (ds, whole) = $d64Figures(b)
+        let point = if whole < 1: 1 else: whole.toU64()
+        $pointed(b >= 9223372036854775808, ds, point.wrappingSub($wrapped(whole)), point.wrappingAdd(places), point)
+    fn scientific(places: u64) =
+        let b = $d64Places(self.bits, $toSigned($d64Digits($d64Coefficient(self.bits))).wrappingSub(1), places)
+        let (ds, whole) = $d64Figures(b)
+        $pointed(b >= 9223372036854775808, ds, 0, places.wrappingAdd(1), 1).concat("e")
+            .concat($exponentText(whole.wrappingSub(1)))
+    fn roundTo(places: u64) = $marked($d64($d64To(self.bits, places)))
 Decimal64 satisfies Limits:
     Self.fn min = $d64(17869024322337701887)
     Self.fn max = $d64(8645652285482926079)
@@ -1986,9 +2021,11 @@ u64 satisfies BitRotation
 f32 satisfies Rounded:
     fn fixed(places: u64) = $placedText(self.toF64(), places, false)
     fn scientific(places: u64) = $placedText(self.toF64(), places, true)
+    fn roundTo(places: u64) = $reread($real(self.fixed(places), 24, -149), self.toF64()).toF32()
 f64 satisfies Rounded:
     fn fixed(places: u64) = $placedText(self, places, false)
     fn scientific(places: u64) = $placedText(self, places, true)
+    fn roundTo(places: u64) = $reread($real(self.fixed(places), 53, -1074), self)
 i8 satisfies Hexadecimal:
     fn hex = $hex($wrapped(self.toI64()) % 256)
 i16 satisfies Hexadecimal:

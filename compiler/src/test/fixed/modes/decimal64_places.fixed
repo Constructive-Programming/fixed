@@ -1,0 +1,25 @@
+// A number at a count of digits after the point (spec/stdlib.md Rules S4.9.o and S4.10.c): `roundTo` gives the value,
+// `fixed` and `scientific` the text, of a `Decimal64` and of a float, to the nearest and to the even digit on a tie.
+use std.io.Console
+
+fn line(parts: List of String) -> () with Console = Console.printLine(join(parts, " "))
+
+fn each(xs: List of Decimal64, n: u64) -> () with Console =
+    line(xs.map((x) -> x.fixed(n)))
+    line(xs.map((x) -> x.scientific(n)))
+    line(xs.map((x) -> nearest(() -> x.roundTo(n)).show()))
+
+// Generic code: the value that `fixed` writes reads back as what `roundTo` gives.
+fn cents(x: N is Rounded + Show) -> String with Rounding = x.roundTo(2).show()
+fn settled(x: N is Rounded, n: u64) -> bool with Rounding = x.roundTo(n).fixed(n) == x.fixed(n)
+
+fn main() -> () with Console + Arithmetic =
+    let xs = [1.5, 0, -0.004, 2.675, 2.665, 9.999, 1234.5, 0.05, 99999.995, 0.005, -12, -2.5]
+    each(xs, 2)
+    each(xs, 0)
+    line([(19.99 * 1.21 is Decimal64).roundTo(2).fixed(2), (1.23456 is Decimal64).roundTo(u64.max).show()])
+    line([Decimal64.max.scientific(20), Decimal64.max.roundTo(0).show(), Decimal64.fromDecimal(1, 398).fixed(3)])
+    line([Decimal64.fromDecimal(1, 398).roundTo(398).show(), Decimal64.fromDecimal(1, 398).roundTo(397).show()])
+    line([f"${19.5 is Decimal64}%.2f", f"${1.5 is Decimal64}%8.3f", f"${12345.678 is Decimal64}%.3e", f"${-7 is Decimal64}%06.1f"])
+    line([cents(2.675), cents(1.005), cents(-0.001), cents(1.0 / 0.0), cents(2.675 is Decimal64), cents(0.125 is f32)])
+    line([settled(2.675, 2).show(), settled(0.1, 30).show(), settled(-0.7 is Decimal64, 0).show(), settled(2.5 is f32, 0).show()])

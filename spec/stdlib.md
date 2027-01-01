@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.77
+**Status:** Draft v0.3.78
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2027-01-01
+
+**Changes from v0.3.77.** New Rule S4.9.o (user's request of 2027-01-01 for `quantize` and `sameQuantum`): `roundTo(places)` of `cap Rounded`, a number rounded to a count of digits after the point. `Decimal64` satisfies `Rounded`, so `f"$price%.2f"` is `1.50` (Rule S4.10.c), and Rule S4.20.h says why it has no `quantize` and no `sameQuantum`.
 
 **Changes from v0.3.76.** A literal with a point at a type other than `f32` and `f64` (user's request of 2027-01-01). §4.9: new `cap FromDecimal`, whose `fromDecimal(digits, places)` such a literal calls: `1.25` is `fromDecimal(125, 2)`. `Decimal64`, `f32` and `f64` satisfy it, and a program's type may. At a type without it the literal is `T010`, also at a type parameter bounded by `Numeric` alone; before, it was accepted there and was `B005` at each instance but `f32` and `f64`. §4.20: `1.5 is Decimal64`. A literal at a data type performs no `Rounding` (`spec/effects.md` Rule E3.6.k).
 
@@ -270,7 +272,7 @@ It does **not** specify:
 | `Float`       | cap  | The IEEE comparisons of `f32` and `f64`, `ieeeEq`, `ieeeLt`, `ieeeLe`, `isNaN` (Rule S4.9.f); `sqrt`, `abs`, `pi` (Rule S4.9.h); `sin`, `cos`, `exp`, `log`, `floor` (Rule S4.9.i); `truncateToI64`, `truncateToU64`, `truncateToU8` (Rule S4.9.j) |
 | `ToFloat`     | cap  | A number as a float, `toF64`, `toF32` (Rule S4.9.j); every numeric type satisfies it |
 | `ToInteger`   | cap  | An integer in another integer type, its value unchanged, `toU16`, `toI64` (Rule S4.9.l); every integer type satisfies it |
-| `Rounded`     | cap  | The text of a float with a given count of digits after the point, `fixed`, `scientific` (Rule S4.10.c) |
+| `Rounded`     | cap  | A number with a given count of digits after the point: its text, `fixed`, `scientific` (Rule S4.10.c), and its value, `roundTo` (Rule S4.9.o); `f32`, `f64` and `Decimal64` satisfy it |
 | `Hexadecimal` | cap  | The digits of an integer in base 16, `hex` (Rule S4.10.c); every integer type satisfies it |
 | `Bits`        | cap  | Exact-width mask and total shift operations: `and`, `or`, `xor`, `not`, `shiftLeft`, `shiftRightLogical` (Rule S4.9.m); every integer type satisfies it |
 | `SignedBits`  | cap  | Extends `Bits` with `shiftRightArithmetic` (Rule S4.9.m); signed integer types only |
@@ -1067,6 +1069,17 @@ prop nonNegative: forall (a: N is Integral, b: N) -> 0 <= a && 0 <= b implies a 
 - Their names are not in a program's scope, so a program may declare a prop `ordered` of its own.
 - **What the compiler keeps** is the order in which laws are applied and the choice of instances. A product of sums is read as a sum of products by the law `distributes`, from the left to the right, one summand at a time. A quotient and a remainder are two unknown integers, of which the five laws of division say what is true. The compiler reads both from the text of the prelude. That the factors of a product may stand in any order, that equal products have one name, and that an instance naming a product the goal and its premises do not have is left out, is its own.
 
+**Rule S4.9.o (Rounding to places).** `x.roundTo(n)`, a member of `cap Rounded`, is `x` rounded to `n` digits after the point:
+
+```fixed
+pub cap Rounded:
+    fn fixed(places: u64) -> String         // the text: Rule S4.10.c
+    fn scientific(places: u64) -> String
+    fn roundTo(places: u64) -> Self with Rounding
+```
+
+It rounds to the nearest, and of two as near to the one whose last digit is even, as every operation here does. `f32`, `f64` and `Decimal64` satisfy it. At `Decimal64` the result is exact: `(2.675 is Decimal64).roundTo(2)` is `2.68`, and `19.99 * 1.21` rounded to 2 is `24.19`. A float type does not have most decimals, so there the result is the float nearest to the decimal that `fixed(n)` writes: `(2.675).roundTo(2)` is `2.67`, since the `f64` is below 2.675. NaN and the infinities stay as they are. It follows that `x.roundTo(n).fixed(n)` is `x.fixed(n)`, which `modes/decimal64_places` checks on values and no law states *(as built)*. The result is never beyond the range of the type, so no `Overflow` is performed. To round to tens or hundreds a program divides first: `(x / 100).roundTo(0) * 100`.
+
 ### 4.10 `cap Show`
 
 ```fixed
@@ -1101,13 +1114,13 @@ Scala passes all texts and all values to one method. Fixed has no argument list 
 |---|---|---|
 | `$n%d` | `n.show()` | satisfies `Integral` and `Show` |
 | `$n%x` | `n.hex()` | satisfies `Hexadecimal`, as each integer type does |
-| `$x%.2f` | `x.fixed(2)`; without a precision, 6 | satisfies `Rounded`, as `f32` and `f64` do |
+| `$x%.2f` | `x.fixed(2)`; without a precision, 6 | satisfies `Rounded`, as `f32`, `f64` and `Decimal64` do |
 | `$x%.2e` | `x.scientific(2)`; without a precision, 6 | satisfies `Rounded` |
 | `$a%s`, `$a` | `a.show()` | satisfies `Show` |
 
 - *Width and flag.* `%5d` puts spaces before a text of fewer than 5 characters, `%-5d` puts them after it, and `%05d` puts zeros after the sign: `f"${-42}%05d"` is `-0042`. A width counts code points. A flag needs a width, `0` does not go with `s`, and a precision goes with `f` and `e` only.
 - *`%%`* is one `%`. Any other `%` that is no layout after a value is `E006`, as is a layout that is none of these. A value of a type that its layout does not take is an error at the value.
-- *`x.fixed(n)`* has `n` digits after the point, and no point where `n` is 0. *`x.scientific(n)`* has one digit before the point, `n` after it, and an exponent of at least two digits: `1.235e+04`. Both round the exact value of the float to the nearest, and of two texts as near take the one whose last digit is even, as C does: `(2.5).fixed(0)` is `2`, and `(2.675).fixed(2)` is `2.67`, since the float is below 2.675. The sign stays where all digits are 0: `-0.00`. What is no finite number has its `show`, and `%06.1f` puts spaces before that and not zeros.
+- *`x.fixed(n)`* has `n` digits after the point, and no point where `n` is 0. *`x.scientific(n)`* has one digit before the point, `n` after it, and an exponent of at least two digits: `1.235e+04`. Both round the exact value of the number to the nearest, and of two texts as near take the one whose last digit is even, as C does: `(2.5).fixed(0)` is `2`, and `(2.675).fixed(2)` is `2.67`, since the float is below 2.675. The sign of a float stays where all digits are 0: `-0.00`; a `Decimal64` has no negative zero, so `(-0.004 is Decimal64).fixed(2)` is `0.00` *(author's choice)*. What is no finite number has its `show`, and `%06.1f` puts spaces before that and not zeros.
 - *`n.hex()`* has small letters and no prefix. A negative integer gives its two's complement in the size of its type: `ff` for the `i8` -1.
 - *`text.padLeft(w, c)`* and *`text.padRight(w, c)`* give a text of at least `w` characters, with as many `c` before or after `text` as that takes.
 
@@ -1761,6 +1774,7 @@ pub Decimal64 satisfies Eq              // derived: equality of values, by Rule 
 pub Decimal64 satisfies Substitutive
 pub Decimal64 satisfies Ord             // `compare` by value; its laws assumed (Rule S4.20.d)
 pub Decimal64 satisfies Show            // the canonical text of Rule S4.15.c
+pub Decimal64 satisfies Rounded         // `fixed`, `scientific`, `roundTo` (Rules S4.10.c, S4.9.o)
 pub Decimal64 satisfies Limits          // ±9.999999999999999e384
 pub Decimal64 satisfies Numeric
 pub Decimal64 satisfies FromDecimal     // `1.5 is Decimal64` (§4.9)
@@ -1820,6 +1834,14 @@ and `wrappingRem` is `rem`. The `checked…` members are the defaults of §4.9.
 (`spec/effects.md` Rule E3.6.k). A literal of more than sixteen digits is rounded without a word
 *(as built)*: `1234567890.123456789` is `1234567890.123457`.
 
+**Rule S4.20.h (No quantum).** IEEE 754 gives a decimal a *quantum*, the place of its last digit, zeros
+included: `1.5` and `1.50` are equal and differ in it. `Decimal64` keeps no zeros at the end
+(Rule S4.20.a), which is what makes `==` the equality of values and `Eq` and `Substitutive` derivable.
+So there is no `sameQuantum`, which would compare what a value does not have, and no `quantize(x, y)`,
+which rounds `x` to the quantum of `y`: `1.00` is `1` here, so `quantize(x, 1.00)` would round to an
+integer without a word. What both are used for is said with a count of digits: `x.roundTo(2)` for
+the value, and `x.fixed(2)` or `f"$x%.2f"` for a text with its zeros, `1.50` (Rules S4.9.o and S4.10.c).
+
 **Rule S4.20.d (Order).** `compare` is by value: by sign, then by magnitude with the exponents
 aligned; `-1 < 0`, `0.1 < 0.25`, `1e384 < 9.999999999999999e384`. The laws of §4.8 are written
 `assume prop` in the satisfaction, and `modes/decimal64_order` checks them over every triple of
@@ -1847,7 +1869,7 @@ for a trailing zero by a multiplication and a rotation, and multiplied in limbs 
 `/` is a long division in steps of up to nineteen digits; `toF64` takes the exact path of Clinger
 where coefficient and exponent allow it. `parse` reads the bytes of the text once and `show` writes
 bytes that are `ascii()`. The tests are `modes/decimal64_text`, `decimal64_arithmetic`,
-`decimal64_convert` and `decimal64_order`. State and measurements:
+`decimal64_convert`, `decimal64_order`, `decimal64_literal` and `decimal64_places`. State and measurements:
 `docs/plans/implementation-plan.md`, Phase 4.2, item 60.
 
 ## 5. Prelude satisfactions
@@ -1942,7 +1964,7 @@ the satisfaction is derived, written, or provided by the compiler (`Json satisfi
 ambiguous by them, and is `String`. A satisfaction of another capability counts (`BigDecimal
 satisfies ExactDecimal` makes `BigDecimal` a candidate for `is Decimal + Show + Eq + Ord + Substitutive`), as does `Clone`,
 which is derived only on request *(author's choice)*. So `Decimal64` is a candidate at a choice
-point bounded by `Numeric`, `Parseable`, `ToFloat`, `Limits` or several of them, the prelude's one,
+point bounded by `Numeric`, `Parseable`, `ToFloat`, `Limits`, `FromDecimal`, `Rounded` or several of them, the prelude's one,
 and canonical there: the result of `fn three() -> is Numeric + ToFloat with Arithmetic = Numeric.fromI64(3)`
 is a `Decimal64` where the program declares no data type of `Numeric`, and was `E060` before. Where
 it declares one, the two give different results, since `Decimal64` rounds, and the program chooses

@@ -185,6 +185,17 @@ code that writes one asks for it, and a type of your own may satisfy it
 fn half(x: N is Numeric + FromDecimal) -> N with Arithmetic = x * 0.5
 ```
 
+`x.roundTo(2)` rounds to two digits after the point, and `x.fixed(2)`, or `%.2f`
+in an `f"…"`, writes two. The type keeps no zeros at the end, so `1.50` and
+`1.5` are one value, and the count of digits belongs to the text
+([`stdlib.md` Rules S4.9.o and S4.20.h](../stdlib.md)):
+
+```fixed
+fn receipt(net: Decimal64) -> String with Overflow + Rounding =
+    let gross = (net * 1.21).roundTo(2)
+    f"net $net%.2f, gross $gross%.2f"                         // receipt(12.5): net 12.50, gross 15.12
+```
+
 `Decimal64` satisfies both `Numeric` and `Decimal` (they share
 `fromI64`), so generic code over `T is Numeric` and over `D is Decimal`
 takes it, and so does `Json.Number`. A Json number is one type for the

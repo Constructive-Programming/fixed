@@ -19,7 +19,8 @@ class RoundingSuite extends munit.FunSuite, EmitHarness:
     "x: f64" ->
       List("x + 1.0", "x - x", "x * x", "x / 2.0", "x.add(x)", "x.div(x)", "x.sqrt()", "x.sin()", "x.toF32()"),
     "x: f32" -> List("x + 1.0", "x.exp()", "x.log()", "x.cos()", "x.checkedMul(x)"),
-    "x: Decimal64" -> List("x / x", "x.checkedAdd(x)", "Decimal64.fromU64(7)", "Decimal64.fromF64(0.5)"),
+    "x: Decimal64" ->
+      List("x / x", "x.checkedAdd(x)", "x.roundTo(2)", "Decimal64.fromU64(7)", "Decimal64.fromF64(0.5)"),
     "x: String" -> List("f64.parse(x)", "Decimal64.parse(x)"),
     "x: u64" -> List("x.toF64()", "f64.fromI64(x.toI64())"),
     "x: i32" -> List("x.toF32()"),
