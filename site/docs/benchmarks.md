@@ -222,9 +222,10 @@ Peak resident memory of the whole process, its runtime included:
 
 ## Runtime baseline
 
-Nineteen small programs that each stress one part of the runtime: lists,
-trees, closures, records, text and failure. Each has a C version of the
-same algorithm. The numbers are Fixed over C, so below 1 is faster than C:
+Twenty-five small programs that each stress one part of the runtime: lists,
+trees, closures, records, text, streams and failure. Each has a C version of
+the same algorithm. The table has the nineteen that there were when it was
+measured. The numbers are Fixed over C, so below 1 is faster than C:
 
 | Program | Cycles, ×C | Instructions, ×C | Time (ms) |
 |---|---:|---:|---:|

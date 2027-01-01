@@ -360,7 +360,8 @@ It differs from the first in what it asks for and where it runs:
 
 Over the 56 programs of `bench` the code of two changes: `rstr` and, by one cell of 1,164, `mri_sense`. In no other
 program, and in none of the scans but that one, does a frame cell meet a heap reference that its owner outlives. The
-gain is therefore real for the pattern and absent from today's programs.
+gain is therefore real for the pattern and absent from the programs of that day. Since then `bench/runtime` has
+[programs that contain it](#programs-with-borrowed-fields).
 
 | `rstr` | Before | After |
 |---|---:|---:|
@@ -439,6 +440,51 @@ output, cells, counts and reuse, and has one program for each refusal. `RelinkSu
 `clang` then compiles the program in a part for each package, which inline from each other, so that a later link can use
 the parts again ([step 7 of incremental compilation](incremental-compilation.md#step-7-a-release-link-that-uses-its-work-again)).
 The tables above are of one module; the numbers of parts are there.
+
+#### Programs with borrowed fields
+
+Four programs of `bench/runtime` (2027-01-01) show what the pass gains and where it stops. `LoansSuite` pins their heap
+cells, frame cells, `dup`s and `drop`s, so an optimisation that is lost fails a test. "Off" is the compiler of `3f87ccf6`
+with this pass switched off. `d8ae99c0`, the last commit without it, gives the same counts for the three programs that it
+can build; it has no `std.stream`.
+
+| Program | Heap cells, off and on | Frame cells | `dup`s, off and on | Instructions | Cycles |
+|---|---:|---:|---:|---:|---:|
+| `stream_names` | 9,022,503 → 22,503 | 9,000,000 | 9,010,998 → 10,998 | 783.8 M → 297.8 M (-62%) | -70% |
+| `folders` | 689,204 → 33,404 | 655,800 | 874,400 → 0 | 297.1 M → 322.5 M (+9%) | -8% |
+| `scopes` | 1,200,015, the same | 0 | 6,400,000, the same | 520.8 M, the same | 0% |
+| `fields` | 1,900,002, the same | 0 | 0 | 271.7 M, the same | 0% |
+
+Medians of 15 runs in random order, pinned to one core of an AMD Ryzen AI MAX+ 395 that was busy with other work. The
+builds by `d8ae99c0` run the same instructions as those with the pass off and differ from them by up to 4.5% in cycles:
+that is the noise.
+
+- **`stream_names`** filters a stream of users, each with a list of three names that is read twice. The list is
+  `[u.login, u.full, u.mail]` and its readers are folds, as the language asks.
+- **`folders`** walks a tree and carries the names of the folders above. Nothing is counted any more, yet the program
+  runs more instructions: a heap cell comes from the free list in a few, while the walk now saves and restores the frame
+  at each entry, for the files too, which build no cell.
+- **`scopes`**, an interpreter, is refused. Its `let` evaluates the body in tail position, and a frame cell would have to
+  outlive that call. The bindings of its `sum` are in no tail call, but go to the same parameter of `eval`, which the
+  `let` stores in a cell on the heap, so they are refused too.
+- **`fields`** splits lines. No one but the list keeps a field, so the cells own the texts, and must.
+
+Twenty-two forms of these and similar programs were tried. What else refused a cell:
+
+- **A tail call to a function that leads back, though not by tail calls.** With a folder's own block left out, the walk
+  ends in `entries.fold(0, …)`, whose step calls the walk again. All 65,580 cells of 20 rounds stay on the heap. The
+  recursion never ran in constant stack, as the step adds to what the walk returns; the rule asks only whether the call
+  leads back (`Loans.jumps`).
+- **`text.bytes()`.** It returns its argument, so a text read from a cell counts as leaving, even in
+  `t.bytes().size()`. One reader that takes the length of a name keeps all cells of the program on the heap.
+- **The derived `fold` of a program's own recursive type.** Read by `trail.fold(…)` rather than by a recursion, the
+  trail of `folders` is kept in the cells that the general fold builds. That is refused, and the fold itself makes
+  1,541,840 cells more in 20 rounds. A `List` has no such cost.
+- **The last use of a table.** A stream that reads a list of users which its caller does not use again frees it on the
+  way, so nothing outlives the cells. The same pipeline run in rounds, as here, lends.
+- **A stream in a stream.** Requests made by `flatMap` from a list of users and one of paths, each checked against a
+  list of texts that is built from the request, lend nothing: the loop owns the texts that it carries, and no later use
+  follows the check on every path. Made from the paths alone, without `flatMap`, the same pipeline lends all its cells.
 
 ## Fields of a one-word record
 
