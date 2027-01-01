@@ -422,7 +422,7 @@ docs/               Implementation plan, phase plans, decisions, baselines, repo
 docs/diagrams/      Mermaid diagrams of memory layouts and value flow
 compiler/           Compiler front end and backend (Scala 3)
 scalafix/           Custom Scalafix rules + testkit harness
-bench/              JMH benchmarks for the front end; bench/runtime/: 19 runtime benchmarks with C versions; bench/languages/: nine workloads in six languages
+bench/              JMH benchmarks for the front end; bench/runtime/: 25 runtime benchmarks with C versions; bench/languages/: nine workloads in six languages
 site/               Laika + Helium sources for fixed.constructive.dev
 ```
 
@@ -477,7 +477,7 @@ reports the changes no test notices. It runs on demand, for the files and suites
 Benchmarks (JMH, `bench/`): `sbt "bench/Jmh/run -prof gc fixed.bench.FrontEndBench"` —
 time of the scanner, the parser, the namer and the typer over `examples/`, with allocation per op.
 
-Runtime benchmarks (`bench/runtime/`): 21 programs, each with its input, its expected output and
+Runtime benchmarks (`bench/runtime/`): 25 programs, each with its input, its expected output and
 a C version of the same algorithm (`bench/runtime/c/`). `bench/runtime/run.sh` builds and runs
 them and writes a report to `target/bench-runtime/`. `REPORT_DIR=docs/baselines` writes it to
 `docs/baselines/` instead, to keep a milestone baseline. The latest runtime report is

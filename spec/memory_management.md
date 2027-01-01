@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.103
+**Status:** Draft v0.5.104
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2027-01-01
+
+**Changes from v0.5.103.** Rule MM4.2: a cell that borrows may go to a call in tail position, unless calls in tail position alone lead back to the function; and a text read through `bytes` is the text itself, and has not left. No program changes its result. Such a call keeps its caller's frame, in a recursion that kept one for each round before.
 
 **Changes from v0.5.102.** Rule MM16.4: the GPU has no file system, so a program that performs `FileSystem` is refused there (`B004`).
 
@@ -330,7 +332,8 @@ As built, case 1 occurs and case 2 does not: a value that would own a heap refer
 **Cells that borrow (`backend/Loans.scala`).** A cell that lives no longer than its function (Rule MM5.3), and is on the heap only because it is given a heap reference, goes to the function's own frame and borrows the reference. The cells of a function that hold one another do so together or not at all. It takes all of this:
 
 - *The owner outlives it.* On every path, the function uses the reference again after each use of the cell and of all that is read from it; or the function borrows the reference itself. So lending keeps nothing alive for longer than before. One path without such a use is enough to refuse, and a path that ends in a panic is one.
-- *Nothing keeps it.* The cell, the references it borrows and their parts are only read, matched, or passed to a parameter that the callee borrows and treats the same way. They are not returned, not rebuilt in place (Rule PR6.3.b), not captured by a closure, not stored in a cell on the heap, and not passed to code that the call does not name.
+- *Nothing keeps it.* The cell, the references it borrows and their parts are only read, matched, or passed to a parameter that the callee borrows and treats the same way. They are not returned, not rebuilt in place (Rule PR6.3.b), not captured by a closure, not stored in a cell on the heap, and not passed to code that the call does not name. A function that only gives back a reference it gets, such as `bytes` of a `String`, is no such exit: its result is that reference.
+- *No loop waits for it.* The cell is not passed to a call in tail position from which calls in tail position alone lead back to the function: the frame would have to outlive the call, and a recursion that runs in constant stack would not any more. Where a call on the way back is not in tail position, each round keeps a frame anyway, and the cell may be passed on.
 - *The whole program is in sight.* A source program that `fixed ship` or `fixed link` compiles is. A package is not: it is compiled for callers it cannot see, so its `package.ll` holds no such cell, and is right without. A release link may compile the packages of a program again from the Core they ship (`spec/compilation_model.md` Rule CM8.7), and the whole program is then in sight. A link that joins their code as it is, and a development build (`--dev`) of a program or of packages, have no such cell.
 - *Not in parallel or `fip` code.* The code of a lane of a `par` neither builds such a cell nor gets one. A function that it calls may build its own, on that lane's frame stack, and the function that starts the lanes may have one before, during and after them. A loop cut into runs (`spec/quantities.md` Rule Q5.13.a) builds the cells of its runs on the heap. A `fip fn` and what it reaches neither build nor get one.
 
