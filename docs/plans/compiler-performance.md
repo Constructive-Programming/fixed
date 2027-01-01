@@ -40,7 +40,7 @@ cause of noise, the alignment of the code, and not over others, such as the orde
 | [One store of proofs per compile](#one-store-of-proofs-per-compile) | a check after an edit at least 20% faster, a first check no slower | kept: 31.8% faster on `mri_sense` |
 | [One visit of each function for its depth](#one-visit-of-each-function-for-its-depth) | the two packages that did not finish compile, no other code changes | kept: over 600 s to 15 s, and over 45 s to 20 s |
 | [Proofs kept between compiles](#one-store-of-proofs-per-compile) | the same | not built: no process lives longer than a compile |
-| [Work on the prelude done once](#work-on-the-prelude-done-once) | build time in a warm process within 3% of `d8ae99c0` on average, none above 10%, LLVM code unchanged | kept: 8.0% to 1.4% above, the most 6.6%; a first compile takes 8% to 11% more instructions, before 27% to 63% |
+| [Work on the prelude done once](#work-on-the-prelude-done-once) | build time in a warm process within 3% of `d8ae99c0` on average, none above 10%, LLVM code unchanged | kept, goal missed: 12.8% to 7.4% above on `main` at `d8872a1d`, four programs above 10%; it was met at `580ad190` (8.0% to 1.4%), before the decimal literals of #89 |
 
 ## Digits at the end of a text
 
@@ -624,37 +624,45 @@ What changed, with no feature removed:
   asked that both solve the same types, and so typed the prelude a third time after a round that solved fewer. It is 2 now.
 
 Medians of 21 rounds in random order (15 for `filter_chain` and `queens`, 7 for `mri_sense`), on four fixed processors of
-a shared machine. Base is `main` at `580ad190`, and "after" is this work merged with it. The sources are those of each
+a shared machine. Base is `main` at `d8872a1d`, and "after" is this work merged with it. The sources are those of each
 commit. Changes are the medians of the ratios to `d8ae99c0` in each round.
 
 | Program | Base, time | After, time | `d8ae99c0`, MB | Base, MB | After, MB |
 |---|---:|---:|---:|---:|---:|
-| `runtime/rbset` | +8.5% | +1.7% | 189 | 226 | 176 |
-| `runtime/nat_loop` | +7.6% | +2.3% | 105 | 163 | 113 |
-| `runtime/generic_sum` | +8.6% | +3.6% | 188 | 275 | 208 |
-| `runtime/strings` | +10.8% | -0.3% | 104 | 160 | 105 |
-| `runtime/tree_twice` | +14.8% | +6.6% | 150 | 220 | 163 |
-| `languages/kernels` | +6.7% | +0.4% | 118 | 184 | 133 |
-| `comparison/subset-sum/effects` | +8.3% | +1.9% | 108 | 169 | 117 |
-| `comparison/continuations/effects` | +9.0% | +2.7% | 130 | 179 | 129 |
-| `comparison/continuations/extended/effects` | +4.3% | -3.9% | 197 | 241 | 192 |
-| `imaging/filter_chain` | +16.5% | +0.1% | 570 | 784 | 630 |
-| `queens_lowbit_handlers_tabulate` | -3.0% | -1.5% | 5,269 | 5,406 | 5,469 |
-| `imaging/mri_sense` | +5.1% | +3.3% | 14,835 | 15,569 | 15,331 |
-| Geometric mean | +8.0% | +1.4% | | | |
+| `runtime/rbset` | +9.0% | +4.2% | 187 | 235 | 187 |
+| `runtime/nat_loop` | +10.2% | +3.8% | 103 | 171 | 123 |
+| `runtime/generic_sum` | +14.2% | +5.4% | 186 | 288 | 222 |
+| `runtime/strings` | +11.6% | +3.9% | 102 | 167 | 114 |
+| `runtime/tree_twice` | +11.4% | +7.1% | 148 | 231 | 176 |
+| `languages/kernels` | +12.4% | +4.1% | 119 | 193 | 139 |
+| `comparison/subset-sum/effects` | +11.9% | +2.9% | 108 | 177 | 123 |
+| `comparison/continuations/effects` | +19.7% | +13.1% | 130 | 222 | 168 |
+| `comparison/continuations/extended/effects` | +25.4% | +21.3% | 198 | 342 | 287 |
+| `imaging/filter_chain` | +18.4% | +10.4% | 569 | 799 | 650 |
+| `queens_lowbit_handlers_tabulate` | -1.2% | +3.9% | 5,216 | 5,526 | 5,592 |
+| `imaging/mri_sense` | +12.4% | +10.6% | 14,734 | 16,164 | 15,815 |
+| Geometric mean | +12.8% | +7.4% | | | |
 
-The LLVM code and the messages of 362 programs of `bench`, `examples` and the test corpus are those of the base, but for
-line numbers of the prelude in four of them. The binaries of the 45 benchmark cases are the same to the byte.
+**The goal was met before #89, and is not now.** Merged with `main` at `580ad190`, the same work was 1.4% above
+`d8ae99c0` (base 8.0%), and no program more than 6.6%. #89 (decimal literals) added 5 MB to a small program, 40 MB to
+`continuations/effects` and 95 MB to `continuations/extended/effects`; #91 (lists across packages) added nothing. In the
+last one about half of the 95 MB is for the effects of calls. Since #89 a call that performs `Overflow` or another
+arithmetic effect under a condition has an entry in the table of its function, which each caller tries to prove
+(`EffectTables.call`). Each goal is decided once in a compile already, so this is the price of the feature and not
+repeated work. The rest was not looked into.
+
+The LLVM code and the messages of 365 programs of `bench`, `examples` and the test corpus are those of the base, but for
+line numbers of the prelude in seven of them. The binaries of the 45 benchmark cases are the same to the byte.
 
 **A first compile** in a new process types the prelude too, unless the compiler is the native image, which has the typed
 prelude in it ([step 2](incremental-compilation.md#step-2-the-compiler-as-a-native-image-with-the-typed-prelude-in-it)).
-To type it allocates 412 MB, after 1,063 in the base and 420 in `d8ae99c0`. Medians of `fixed ship`, 7 runs on the JVM and
-15 of the native image. The machine was busy, so the instructions say more than the times:
+At `580ad190` typing it allocated 1,063 MB, with this work 412, and in `d8ae99c0` 420. Medians of `fixed ship`, 5 runs on
+the JVM at `d8872a1d`, and 15 of the native image, which was measured at `580ad190` only:
 
 | Compiler, program | `d8ae99c0`, 10^9 instructions | Base | After | Time, base | Time, after |
 |---|---:|---:|---:|---:|---:|
-| JVM, `runtime/nat_loop` | 83.4 | +63.3% | +10.9% | +33.8% | +11.3% |
-| JVM, `imaging/filter_chain` | 128.8 | +35.4% | +10.6% | +33.5% | +26.5% |
+| JVM, `runtime/nat_loop` | 79.1 | +73.9% | +20.5% | +57.2% | +29.3% |
+| JVM, `imaging/filter_chain` | 120.9 | +52.3% | +18.0% | +48.9% | +33.5% |
 | Native image, `runtime/nat_loop` | 2.1 | +26.7% | +7.7% | +15.7% | +2.3% |
 | Native image, `imaging/filter_chain` | 8.3 | +29.9% | +9.3% | +25.6% | +8.4% |
 
@@ -667,11 +675,11 @@ growth that is meant: `FIXED_REGEN=1 sbt "compiler/Test/runMain fixed.driver.Com
 
 | Form | `d8ae99c0` | Base | After |
 |---|---|---|---|
-| `[0, 1, ...]` | 204, 235, 288, 453 | 225, 260, 309, 469 | 201, 233, 292, 435 |
-| constructors written one in another | 205, 245, 346, 740 | 241, 296, 426, 912 | 222, 283, 434, 961 |
+| `[0, 1, ...]` | 201, 242, 301, 443 | 227, 262, 307, 463 | 210, 244, 285, 486 |
+| constructors written one in another | 211, 270, 349, 754 | 257, 318, 480, 1,022 | 232, 299, 461, 943 |
 
-The second form more than doubles from 200 to 400 cells in all three compilers. At 400 cells it is 23% slower in the base
-than in `d8ae99c0`, and 30% after this work, which does not help it; the cause was not looked for.
+The second form doubles or more from 200 to 400 cells in all three compilers. At 400 cells it is 35% slower in the base
+than in `d8ae99c0`, and 25% after this work; the cause was not looked for.
 
 ## Hosted comparison after the merge
 
