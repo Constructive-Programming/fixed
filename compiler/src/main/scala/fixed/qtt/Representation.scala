@@ -1,11 +1,12 @@
-package fixed.backend
+package fixed.qtt
 
+import scala.collection.immutable.BitSet
 import scala.collection.mutable
 
 import fixed.ast.Trees
 import fixed.core.{Denotation, SymKind, SymbolId, SymbolicTerm, Type}
-import fixed.qtt.Quantified
-import fixed.typer.{Members, Merges, Satisfaction}
+import fixed.prover.PropVerdict
+import fixed.typer.{MemberTables, Members, Merges, Program, Satisfaction}
 
 /** The slice's stand-in for representation selection (M11; slice §4.3): a value typed only by
   * capability bounds is represented by the single data type that has all of them at their
@@ -17,7 +18,11 @@ import fixed.typer.{Members, Merges, Satisfaction}
   * §6.6): one field per constructor parameter, read by the method of the same name. Both rules are
   * deleted when M11 lands.
   */
-final class Representation(unit: Quantified, selections: Map[List[SymbolId], SymbolId] = Map.empty):
+final class Representation(
+    unit: Program,
+    props: List[PropVerdict],
+    selections: Map[List[SymbolId], SymbolId] = Map.empty
+):
   private val symbols = unit.symbols
 
   /** The data types that a bound may stand for, of the program, the prelude and the stdlib modules, whether in scope or
@@ -220,7 +225,9 @@ final class Representation(unit: Quantified, selections: Map[List[SymbolId], Sym
     val declared = symbols.satisfactionsOf(Type.TypeRef(d.id, Nil)).collect { case Type.CapRef(c, as, _) => (c, as) }
     declared.flatMap { (root, as) =>
       val outer = symbols.argumentsOf(root, as)
-      Tables.reachedWith(symbols, root).collect { case (`cap`, w) => w.fold(as)(_.map(_.substituted(outer))) }
+      MemberTables.reached(symbols, root, None, BitSet.empty).collect { case (`cap`, w) =>
+        w.fold(as)(_.map(_.substituted(outer)))
+      }
     }.collectFirst {
       case written if written.size == args.size =>
         written.zip(args).collect { case (Type.TypeRef(p, Nil), a) if params.contains(p) => p -> a }.toMap
@@ -229,7 +236,7 @@ final class Representation(unit: Quantified, selections: Map[List[SymbolId], Sym
   /** Viable for merge items only with each equivalence counted (`spec/type_system.md` Rule 6.2.g). */
   private def merged(bounds: List[Type], self: Type): Boolean =
     unit.typing.forall { s =>
-      Merges.carries(s, self, Merges.items(s, bounds), at => unit.props.exists(v => v.span == at && v.status.counts))
+      Merges.carries(s, self, Merges.items(s, bounds), at => props.exists(v => v.span == at && v.status.counts))
     }
 
   private def satisfies(d: Denotation, cap: SymbolId): Boolean =
@@ -260,7 +267,7 @@ final class Representation(unit: Quantified, selections: Map[List[SymbolId], Sym
   def fields(cap: SymbolId, args: List[Type]): List[(String, Type)] =
     val sigma = symbols.argumentsOf(cap, args)
     constructor(cap).toList.flatMap(ctor =>
-      symbols.membersOf(ctor.id).filter(_.kind == SymKind.ValueParam).map(p => p.name -> TypeOps.subst(p.info, sigma))
+      symbols.membersOf(ctor.id).filter(_.kind == SymKind.ValueParam).map(p => p.name -> p.info.substituted(sigma))
     )
 
 object Representation:
@@ -282,7 +289,7 @@ object Representation:
       Satisfaction.fromFields(symbols.preludeName(cap))
 
   /** Canonical sorted `extends`-closure of capability symbols `caps`. */
-  private[fixed] def closedBounds(unit: Quantified, caps: List[SymbolId]): List[SymbolId] =
+  private[fixed] def closedBounds(unit: Program, caps: List[SymbolId]): List[SymbolId] =
     val members = unit.typing.map(_.members)
     caps
       .flatMap(c => c :: members.map(_.closure(c).toList.map(SymbolId(_))).getOrElse(Nil))

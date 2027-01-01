@@ -369,7 +369,10 @@ object PackageCodec:
       )),
       "nonMultishotRowVars" -> Value.Arr(c.nonMultishotRowVars.map { (row, held) =>
         held.fold[Value](Value.Str(row))(p => obj("row" -> Value.Str(row), "holds" -> Value.Str(p)))
-      })
+      }),
+      "memberUses" -> Value.Arr(c.memberUses.map((p, m, hands) =>
+        obj("param" -> Value.Str(p), "member" -> Value.Str(m), "hands" -> strArr(hands))
+      ))
     )
 
   private def encodePortable(t: PortableType): Value = t match
@@ -424,7 +427,14 @@ object PackageCodec:
             case _            => None
           }
         case _ => None
-    yield OwnershipContract(ps, ro, ctp, ce, pr, sp, nrv)
+      uses <-
+        if !fs.contains("memberUses") then Some(Nil)
+        else
+          listField(fs, "memberUses")(uv =>
+            for ufs <- asObj(uv); p <- str(ufs, "param"); m <- str(ufs, "member"); hs <- strListField(ufs, "hands")
+            yield (p, m, hs)
+          )
+    yield OwnershipContract(ps, ro, ctp, ce, pr, sp, nrv, uses)
 
   /** `"ownership"`: absent or `null` means no summary was exported. */
   private def optOwnership(fs: Map[String, Value]): Option[Option[OwnershipContract]] = fs.get("ownership") match

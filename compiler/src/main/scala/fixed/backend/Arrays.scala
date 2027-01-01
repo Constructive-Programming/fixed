@@ -24,7 +24,7 @@ private[backend] trait Arrays:
     case _                                                                      => None
 
   /** An array copies what `at` reads and releases no element. */
-  private lazy val singular = fixed.qtt.Ownership.ownershipTracked(symbols)
+  private lazy val singular = fixed.qtt.Ownership.ownershipTracked(symbols, represent(_))
 
   /** The runtime's name for the element type of array type `t` and what says how an element lies in the cell, or `B005`
     * for a resource, which the array does not hold. Where the layout of the element is not known here, a baseline

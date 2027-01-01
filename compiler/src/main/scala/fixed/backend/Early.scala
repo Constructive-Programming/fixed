@@ -45,7 +45,7 @@ object Early:
   /** What a package ships of `fns`, just lowered. */
   def of(fns: List[Fn], lower: Lower, pkg: String): Option[Early] = Option.when(lower.flat) {
     lower.markRowVariableClosures()
-    val tracked = Ownership.ownershipTracked(lower.symbols)
+    val tracked = Ownership.ownershipTracked(lower.symbols, lower.represent(_))
     def variables(f: Fn) = (f.params ++ Core.lets(f.body).map(_._1)).map(_.name)
     val shipped = fns.map(borderless).filter(f =>
       !lower.fips.contains(f.name) && !lower.nestedFips.contains(f.name) && !Forks.lane(f.name) &&

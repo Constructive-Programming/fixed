@@ -2,7 +2,7 @@ package fixed.packages
 
 import fixed.ast.Trees
 import fixed.core.{SymKind, SymbolId, Type, render}
-import fixed.qtt.{ImportedContract, Ownership, OwnershipTable, ParamMode, PortableType, Quantified}
+import fixed.qtt.{ImportedContract, MemberUse, Ownership, OwnershipTable, ParamMode, PortableType, Quantified}
 
 /** The one place packages meet the ownership analysis (`fixed.qtt.Ownership`). */
 private[packages] object OwnershipBridge:
@@ -24,9 +24,21 @@ private[packages] object OwnershipBridge:
           .map((id, held) =>
             (if unit.symbols.isUnnamedRow(id) then "" else unit.symbols(id).name) -> held.map(unit.symbols(_).name)
           )
-          .sorted
+          .sorted,
+        memberUses(unit, fn, s.uses)
       )
     }
+
+  private def memberUses(unit: Quantified, fn: SymbolId, uses: Set[MemberUse]): List[(String, String, List[String])] =
+    val name = unit.symbols.typeParamsOf(fn).map(p => p -> unit.symbols(p).name).toMap
+    val found = uses.toList.flatMap(u =>
+      name.get(u.on).map((
+        _,
+        unit.symbols(u.member).name,
+        u.hands.map(_.flatMap(name.get).getOrElse("")).distinct.sorted
+      ))
+    )
+    found.distinct.sortBy((p, m, hands) => (p, m, hands.mkString(" ")))
 
   /** Each suppressed payload of `fn`, or why it cannot be written in the interface. */
   private def suppressions(unit: Quantified, pkg: String, fn: SymbolId): List[Either[String, SuppressedPayload]] =
@@ -85,7 +97,8 @@ private[packages] object OwnershipBridge:
         c.cleanupTypeParams,
         c.projects,
         c.suppresses.map(sp => sp.effect -> sp.payload),
-        c.nonMultishotRowVars
+        c.nonMultishotRowVars,
+        c.memberUses
       )
     }
     Ownership.withImported(imported)(body)
