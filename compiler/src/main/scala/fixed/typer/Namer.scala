@@ -41,9 +41,21 @@ object Namer:
   /** The stdlib by itself, before the prelude's bodies are typed. */
   private[typer] def bare: SymbolTable = index(Trees.CompilationUnit(Nil, Span.NoSpan), Map.empty, stdlib)._1
 
-  /** The stdlib with the symbols that typing the prelude's bodies entered, whose numbers a program's follow. */
+  /** What `items`, a module of the prelude's code, declare: names, variants and fields, not the types of the prelude. */
+  private[typer] def declared(items: List[Tree]): SymbolTable =
+    val (entered, decls) = Traverse[List].mapAccumulate(Ctx.empty(SymbolId.Prelude), items)(enterTopLevel)
+    typeAll(entered, decls.flatten).table.copy(scope = entered.global)
+
+  /** The stdlib with the symbols that typing the prelude's bodies entered, whose numbers a program's follow. The names
+    * of the prelude's modules ([[Stdlib.compiled]]) leave its scope: a program has them by a `use`.
+    */
   private lazy val typedStdlib: Ctx =
-    stdlib.copy(table = TyperPhase.prelude.symbols.copy(scope = stdlib.table.scope, prelude = stdlib.table.prelude))
+    val table = TyperPhase.prelude.symbols.copy(scope = stdlib.table.scope, prelude = stdlib.table.prelude)
+    val compiled = Stdlib.compiled.transform((_, items) =>
+      items.flatMap(Hiding.declared).flatMap((n, _) => stdlib.global.get(n).map(n -> _)).toMap
+    )
+    val scope = stdlib.global -- compiled.values.flatMap(_.keys)
+    stdlib.copy(table = table, frames = List(scope), modules = stdlib.modules ++ compiled)
 
   private def index(
       unit: Tree,
@@ -77,7 +89,7 @@ object Namer:
     val typed = typeAll(entered, decls.flatten)
     val table = unshadowed(typed.table, typed.global)
     (
-      table.copy(scope = typed.global, prelude = stdlib.global, modules = base.modules),
+      table.copy(scope = typed.global, prelude = stdlib.table.prelude, modules = base.modules),
       typed.diags.reverse ++ repeated(unit)
     )
 
@@ -125,7 +137,8 @@ object Namer:
     val (suppressed, suppressedId) = typed.enter("SuppressedFailure", SymKind.Data, Type.UnitType, Span.NoSpan)
     val stdlib = suppressed.bind("SuppressedFailure", suppressedId)
     val (rows, rowId) = stdlib.table.enterRow(SymbolId.Prelude, Span.NoSpan)
-    stdlib.copy(table = rows).bind(Rows.key, rowId)
+    val whole = stdlib.copy(table = rows).bind(Rows.key, rowId)
+    whole.copy(table = rows.copy(prelude = whole.global))
 
   /** Translate a type annotation met inside a body (a lambda parameter's), or the types a
     * `satisfies` body writes (`Declarations.conform`), in `frames`; type variables it introduces

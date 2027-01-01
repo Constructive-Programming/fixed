@@ -188,7 +188,7 @@ What the analysis still does not see:
 - `par` with a result that needs a release, before a lane that can abort: refused (`E113`), as a fork has no release after its lanes have joined.
 - A package without a `Resource` of its own, with a member's body that drops a value of a parameter of its type: a program that gives it a resource for that parameter gets no error.
 
-Remaining work also includes automatic cleanup of leftover fields, owning and run-once closures, polymorphic values without a tracked source parameter and resumable operation parameters. A call in a member's body passes the cleanup evidence that its callee takes (`Cleanups.callRow`; `modes/resource_parse.fixed`).
+A closure that escapes with an owner made in the function (not a parameter) is accepted and reads it after its release, against Rule Q7.6: `E085` looks at captured parameters only ([streams](streams.md), "Resources"). Remaining work also includes automatic cleanup of leftover fields, owning and run-once closures, polymorphic values without a tracked source parameter and resumable operation parameters. A call in a member's body passes the cleanup evidence that its callee takes (`Cleanups.callRow`; `modes/resource_parse.fixed`).
 
 ## State of the implementation (packages)
 

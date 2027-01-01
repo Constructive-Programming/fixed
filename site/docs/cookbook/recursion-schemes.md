@@ -672,6 +672,22 @@ fn wrong(n: u64) -> Numbers = Numbers.unfold(n, (i, build) -> build(i).next)
 error[T036]: `build` is used before the observation has a result, which may then never come
 ```
 
+**The library.** You do not have to write these stages: the module
+`std.stream` has them, with `Stream` and `Step`.
+
+```fixed
+use std.io.Console
+use std.stream.{iterate, filter, map, take, fold}
+
+fn main() -> () with Console + Diverge =
+    let odds = iterate(1, (i) -> i.wrappingAdd(1)) |> filter((x) -> x.and(1) == 1) |> map((x) -> x.wrappingMul(3)) |> take(5)
+    Console.printLine(fold(odds, 0, (acc, x) -> acc.wrappingAdd(x)).show())
+```
+
+This prints `75` too. The names are in scope only where you `use` them, so
+your own `map` or `take` does not clash. [`stdlib.md` §4.19](../stdlib.md)
+lists all of them.
+
 **What it costs.** Where the compiler knows the stages, as here, it makes
 one loop out of them: no closure and no cell for an element. Stages that
 you write fuse as well as any others. Where it does not know them, for

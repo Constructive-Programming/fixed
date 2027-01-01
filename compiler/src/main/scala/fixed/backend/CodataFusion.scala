@@ -135,12 +135,30 @@ object CodataFusion:
       }
       val named = mutable.LinkedHashMap.from((all ++ made.values).map(f => f.name -> f))
       DirectEvidence.promote(named, lower.yieldClosures)
-      val fused = named.values.toList
+      val fused = shortened(named.values.toList)
       val runs = Core.running(fused)
       kept.groupBy(_._1).filter((f, _) => runs(f)).foreach((f, ks) =>
         lower.unfused(f) = lower.unfused.getOrElse(f, Nil) ++ ks.map((_, x, why) => x -> why).distinct
       )
       fused
+
+    /** `fs` with each call of a copy that does nothing but call another going to that one: the consumer of a stage that
+      * looks for its element, whose loop then goes back by jumps of its own alone ([[LoopHints]]).
+      */
+    private def shortened(fs: List[Fn]): List[Fn] =
+      val through = fs.collect {
+        case Fn(f, ps, _, Expr.Let(x, Rhs.Call(g, as, false), Expr.Ret(y)), _)
+            if CodataFusion.copied(f) && x == y && g != f =>
+          f -> (ps, g, as)
+      }.toMap
+      fs.map(f =>
+        f.copy(body = Core.mapLets(f.body) {
+          case (_, Rhs.Call(through(ps, g, as), passed, false)) =>
+            val sub = ps.zip(passed).toMap[Atom, Atom]
+            Rhs.Call(g, as.map(a => sub.getOrElse(a, a)), false)
+          case (_, rhs) => rhs
+        })
+      )
 
     /** Each codata value that a function of the program builds: the function, the value, and why it is needed. */
     private val kept = mutable.ListBuffer.empty[(String, String, String)]
