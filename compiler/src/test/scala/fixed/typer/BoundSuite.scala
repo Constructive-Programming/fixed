@@ -68,6 +68,10 @@ class BoundSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(codes(typedUnit(sum)), Nil)
     assertEquals(codes(typedUnit(own + sum)), List(DiagCode.E080))
     assertEquals(codes(typedUnit(own + sum.replace("FoldingSequence", "List"))), Nil)
+    val indexed = "data One:\n    One(only: u64)\nOne satisfies Updating of (u64, u64):\n    fn size = 1\n" +
+      "    fn get(_i: u64) = Optional.some(self.only)\n    fn set(_i: u64, _v: u64) = self\n" +
+      "    Self.fn tabulate(_n: u64, _f: u64 -> u64) = One.One(0)\n    assume prop built\n    assume prop ended\n"
+    assertEquals(codes(typedUnit(indexed + sum)), Nil, "a type with `Updating` alone is no such sequence")
 
   test("§6.5.1: bounds that share a parent agree on its arguments, and disagreeing uses are a mismatch"):
     val caps = "cap Holds of A:\n    fn got -> A\ncap Make of A extends Holds of A:\n    Self.fn make(a: A) -> Self\n" +
