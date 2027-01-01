@@ -218,10 +218,13 @@ final private[qtt] class Types(symbols: SymbolTable):
     case Type.TupleType(ts) => ts.foldLeft(emptyShape)((acc, field) => acc.union(shape(field, summaries)))
     case _                  => emptyShape
 
+  /** The data types, each with the types of its fields. */
+  private lazy val stored: List[(SymbolId, List[Type])] =
+    symbols.entries.iterator.filter(_.kind == SymKind.Data).map(_.id).toList
+      .map(d => d -> symbols.variantsOf(d).flatMap(v => symbols.fieldsOf(v.id).map(_.info)).toList)
+
   private lazy val shapes: Map[SymbolId, Shape] =
-    val data = symbols.entries.iterator.filter(_.kind == SymKind.Data).map(_.id).toList
-    val definitions = data.map { d =>
-      val fields = symbols.variantsOf(d).flatMap(v => symbols.fieldsOf(v.id).map(_.info)).toList
+    val definitions = stored.map { (d, fields) =>
       val own = Shape(satisfies(d, affineCap).isDefined, satisfies(d, resourceCap).isDefined, Set.empty)
       (d, own, fields)
     }
@@ -246,6 +249,23 @@ final private[qtt] class Types(symbols: SymbolTable):
   def tracked(t: Type): Boolean =
     val s = shape(t, shapes)
     s.affine || s.release || s.params.nonEmpty
+
+  /** The data types with a function in a field, or in a part of one: codata too, whose observations are functions. */
+  private lazy val closures: Set[SymbolId] =
+    @scala.annotation.tailrec
+    def solve(known: Set[SymbolId]): Set[SymbolId] =
+      val next = stored.collect { case (d, fs) if fs.exists(holdsFunction(_, known)) => d }.toSet
+      if next == known then known else solve(next)
+    solve(Set.empty)
+
+  private def holdsFunction(t: Type, known: Set[SymbolId]): Boolean = t match
+    case _: Type.ArrowType     => true
+    case Type.TypeRef(d, args) => known(d) || args.exists(holdsFunction(_, known))
+    case Type.TupleType(ts)    => ts.exists(holdsFunction(_, known))
+    case _                     => false
+
+  /** Whether a value of type `t` may keep a closure. One of a type parameter keeps none that this function made. */
+  def keepsClosure(t: Type): Boolean = holdsFunction(t, closures)
 
   def mandatory(t: Type): Boolean = shape(t, shapes).release
 

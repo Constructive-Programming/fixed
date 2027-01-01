@@ -376,6 +376,11 @@ cleanup, a parameter that is only read is borrowed, and
 `fn duplicate(x: T) -> (T, T) = (x, x)` cannot take a `Handle`. Using a
 handle after it was released or moved is an error (Rule Q7.6).
 
+A closure may read a handle as long as the handle lives. It may not leave
+the function that opened the handle, neither alone nor inside another
+value such as a stream: that is `E085`. Return what the closure
+computes, or let the caller open the handle and lend it.
+
 The body of a capability's member has the same obligations: a handle it
 opens is released where the body ends, and the member's row must name
 the effects. A caller does not see which body runs, so the capability
