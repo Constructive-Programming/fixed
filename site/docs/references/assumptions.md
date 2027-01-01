@@ -38,4 +38,4 @@ host.
 type-check while the backend does not compile it. The pinned outputs under
 `examples/golden/` say which examples are expected to compile and run, and what
 they print; a change to the memory story also shows up there as a diff. See
-[Which examples run](../getting-started.md#which-examples-run).
+[Which examples run](../contributing.md#which-examples-run).

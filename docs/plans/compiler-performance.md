@@ -38,6 +38,7 @@ cause of noise, the alignment of the code, and not over others, such as the orde
 | [Bounds for the counts of `registration` and the sum of `temps`](#checks-that-stay) | any gain from their checks at all | refused: no gain seen with the checks taken out |
 | [Other vector settings](#vector-settings) | a setting that no kernel loses by | refused: each setting costs some kernel 3% to 12% |
 | [One store of proofs per compile](#one-store-of-proofs-per-compile) | a check after an edit at least 20% faster, a first check no slower | kept: 31.8% faster on `mri_sense` |
+| [One visit of each function for its depth](#one-visit-of-each-function-for-its-depth) | the two packages that did not finish compile, no other code changes | kept: over 600 s to 15 s, and over 45 s to 20 s |
 | [Proofs kept between compiles](#one-store-of-proofs-per-compile) | the same | not built: no process lives longer than a compile |
 
 ## Digits at the end of a text
@@ -368,13 +369,50 @@ gain is therefore real for the pattern and absent from today's programs.
 | Instructions | 200.4 M | 115.4 M (-42%) |
 | Time, ms | 15.8 | 8.1 |
 
-**Packages.** A release link used to join the `package.ll` files and nothing else. It now compiles the packages again
-together if each ships what that needs and the program then has a cell that borrows. Handlers, closures and capability
-tables are not taken, so any program that reads a number with `u64.parse` is linked as before. In a warm process the
-new step took 21 ms of a link of 199 ms where it was used, 18 of 229 where it found nothing to gain, and 110 of 1,977
-for the largest package of the tests that it reads. The part `link` adds 0.3% to the size of the package directories.
-Where a body tier has no such part, the link sees that from its first bytes and reads no more of it. A package
-whose own `main` runs a handler or an unknown closure gets no such part, as it could not be used.
+**Packages.** A cell of a library's function borrows from its callers in other packages too, since a release link compiles
+the packages as one program ([below](#fusion-across-packages)).
+
+### Fusion across packages
+
+A package that exports stages over codata, and a client that puts them together, were linked as they were compiled: each
+element went through a closure and a cell for each stage. A release link now compiles a program from the Core of its
+packages before fusion, whether they have codata or not ([`backend/Early.scala`](../../compiler/src/main/scala/fixed/backend/Early.scala),
+[`backend/Instances.scala`](../../compiler/src/main/scala/fixed/backend/Instances.scala)). That Core is generic and has
+no types, so the packages also ship what the later passes ask of a type, by its name.
+
+`std.stream`, compiled once as a package of its own, with three clients (`fixed link` in release mode, 2027-01-01):
+
+| Client | Linked as compiled | Fused | One source |
+|---|---:|---:|---:|
+| `numbers`: cells | 3,500,263 | 3 | 3 |
+| `numbers`: instructions | 543.8 M | 4.226 M | 4.226 M |
+| `records`: cells | 7,250,056 | 750,002 | 750,002 |
+| `records`: instructions | 1,326.8 M | 207.6 M | 207.6 M |
+| `series`: cells | 6,000,081 | 3 | 3 |
+| `series`: instructions | 1,307.4 M | 9.477 M | 9.477 M |
+
+The cells left in `records` are the strings that the program makes.
+
+Four programs without codata, each with its data and functions in a package and its `main` in another, in instructions:
+
+| Program | Linked as compiled | Compiled as one | One source |
+|---|---:|---:|---:|
+| `points` | 84.9 M | 43.5 M | 43.5 M |
+| `rbset` | 986.9 M | 412.7 M | 381.1 M |
+| `rstr` | 115.2 M, by lending alone | 115.2 M | 115.2 M |
+| `median_filter` | 739.3 M | 728.0 M | 617.9 M |
+
+Two things keep the third column above the fourth. In `rbset` the list of keys crosses the edge between the packages and
+is built there: lists fuse before a package ships its Core. In `median_filter` the filter has to check positions that
+`main` proves in range when it is in the same source.
+
+A program that this does not take is linked as before: one that reaches a handler which captures, a lane, a `fip fn`, or a
+value that has to be released. `FusedLinkSuite` compares each supported form with the same sources in one package, by
+output, cells, counts and reuse, and has one program for each refusal. `RelinkSuite` has programs without codata.
+
+`clang` then compiles the program in a part for each package, which inline from each other, so that a later link can use
+the parts again ([step 7 of incremental compilation](incremental-compilation.md#step-7-a-release-link-that-uses-its-work-again)).
+The tables above are of one module; the numbers of parts are there.
 
 ## Fields of a one-word record
 
@@ -466,6 +504,22 @@ of the program before the edit. Messages and locks were equal in every run.
 A check with the lock still decides goals that only an early round of typing has, since the lock holds those of the last
 round. A store that outlives a compile would answer them, but the compiler has no process that does, and to record them
 in `props.lock` would fill a reviewed file with goals of no final program. Neither was built.
+
+## One visit of each function for its depth
+
+The weight of a clone request grows with the number of loops about its caller (`spec/compilation_model.md` Rule CM5.4).
+`Versions.depths` found that number by following every path from a function through the closures and the loops in its
+code. Where closures share code the number of paths is exponential, so two packages did not finish:
+
+| Package | before | after, s |
+|---|---:|---:|
+| `modes/std_stream.fixed`, with `std.stream` as a package of its own | stopped after 600 s | 15.1 |
+| `modes/bit_set.fixed`, as a package | stopped after 45 s | 20.5 |
+
+Of several paths to a function the last in the code gave its depth. A search that takes the last way first, and each
+function once, comes upon that path: what it has visited before cannot lead to the function without what it is now in.
+So the depths, and with them the clones, are as before. `DepthsSuite` compares them with the old search on 20,000 small
+graphs, with cycles and shared closures.
 
 ## All changes together
 

@@ -25,11 +25,12 @@ private[backend] object Digits:
       )
 
   /** Whether `f` is the prelude's `show` of `u32`: `$natural(self.toU64(), false)`, a name no program can write, or the
-    * same of another package ([[Relink]]).
+    * same of another package ([[Early]]).
     */
   private def shows(f: Fn): Boolean = (f.params, f.body) match
     case (
           List(x @ Atom.Var(_, CType.Int(32, false))),
           Let(w, Rhs.Prim(PrimOp.Widen | PrimOp.Convert, List(y)), Let(r, Rhs.Call(natural, as, false), Ret(z)))
-        ) => natural.takeWhile(_ != ':') == "$natural" && x == y && as == List(w, Atom.BoolC(false)) && r == z
+        ) => natural.takeWhile(c => c != ':' && c != '[') == "$natural" && x == y && as == List(w, Atom.BoolC(false)) &&
+      r == z
     case _ => false

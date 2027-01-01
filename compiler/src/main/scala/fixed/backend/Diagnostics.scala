@@ -79,7 +79,7 @@ private[backend] trait Diagnostics:
     else
       val c = ctype(t, Span.NoSpan)
       if !c.counted then None
-      else Some(Atom.StaticWitness(typeWitnessName(t, c)))
+      else Some(Atom.StaticWitness(typeWitnessName(t, c))(Some(c), Some(t)))
 
   private def typeWitnessName(t: Type, c: CType): String =
     typeWitnessNames.getOrElseUpdate(

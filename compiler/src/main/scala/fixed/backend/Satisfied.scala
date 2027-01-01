@@ -741,7 +741,8 @@ private[backend] trait Satisfied extends Generated:
       val t = concrete(p.tpe, scope.sigma, scope.bounds)
       typed(fresh(p.name, ctype(t, p.span)), t, p.span)
     }
-    val result = fresh("r", ctype(concrete(sig.ret, scope.sigma, scope.bounds), Span.NoSpan))
+    val ret = concrete(sig.ret, scope.sigma, scope.bounds)
+    val result = typed(fresh("r", ctype(ret, Span.NoSpan)), ret, Span.NoSpan)
     val body = callee(f => Expr.Let(result, f.copy(args = f.args ++ vars), Expr.Ret(result)))
     Fn(name, sig.hidden ++ vars, result.ctype, body)
 

@@ -187,17 +187,22 @@ def sections():
     """The generated parts of the page: marker name -> lines."""
     results = {tuple(r[:4]): tuple(map(float, r[4:])) for r in load("results")}
     cpu = {w: {l: results["serial", w, l, "1"][0] for l in LANGUAGES} for w in WORKLOADS}
-    bars = ['<div class="bench-grid">']
-    for w, (title, _, _) in WORKLOADS.items():
-        top = max(cpu[w].values())
-        bars.append(f'<div class="bench"><p class="bench-title">{title}</p>')
-        for l, name in LANGUAGES.items():
-            own = " bench-own" if l == "fixed" else ""
-            bars.append(f'<div class="bench-row{own}"><span>{name}</span><span class="bench-track">'
-                        f'<span class="bench-bar" style="width:{100 * cpu[w][l] / top:.1f}%"></span></span>'
-                        f"<span>{f'{cpu[w][l]:.0f}' if cpu[w][l] >= 1 else '&lt;1'} ms</span></div>")
-        bars.append("</div>")
-    bars.append("</div>")
+
+    def bar_grid(names):
+        out = ['<div class="bench-grid">']
+        for w in names:
+            title = WORKLOADS[w][0]
+            top = max(cpu[w].values())
+            out.append(f'<div class="bench"><p class="bench-title">{title}</p>')
+            for l, name in LANGUAGES.items():
+                own = " bench-own" if l == "fixed" else ""
+                out.append(f'<div class="bench-row{own}"><span>{name}</span><span class="bench-track">'
+                           f'<span class="bench-bar" style="width:{100 * cpu[w][l] / top:.1f}%"></span></span>'
+                           f"<span>{f'{cpu[w][l]:.0f}' if cpu[w][l] >= 1 else '&lt;1'} ms</span></div>")
+            out.append("</div>")
+        out.append("</div>")
+        return out
+
     times = lambda names: list(table("CPU time, ms", ((WORKLOADS[w][0], [f"{v:.1f}" for v in cpu[w].values()])
                                                      for w in names)))
     memory = table("Peak memory, MiB", ((WORKLOADS[w][0], [f"{results['serial', w, l, '1'][3]:.1f}" for l in LANGUAGES])
@@ -206,8 +211,8 @@ def sections():
     parallel = table("Elapsed time, ms", ((name, [*(f"{t:.1f}" for t in wall[l]), f"{wall[l][0] / min(wall[l]):.1f}×"])
                                           for l, name in LANGUAGES.items()),
                      [*(f"{n} thread{'s' * (n > 1)}" for n in THREADS), "Best speedup"])
-    return {"bars": bars, "times": times(WORKLOADS), "short": times(SHORT),
-            "memory": list(memory), "parallel": list(parallel)}
+    return {"bars": bar_grid(WORKLOADS), "short-bars": bar_grid(SHORT), "times": times(WORKLOADS),
+            "short": times(SHORT), "memory": list(memory), "parallel": list(parallel)}
 
 
 def pages():

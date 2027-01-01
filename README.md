@@ -6,9 +6,15 @@ A purely functional programming language that operates at the capability (typecl
 
 ## Quick start
 
-Prerequisites: a JDK (CI uses Temurin 25), sbt 1.12 or later, and `clang` on `PATH` for native builds. [Getting started](https://fixed.constructive.dev/getting-started.html) covers installation and the first program.
+Install a prebuilt compiler binary (no JVM required):
 
-From a checkout of this repository, check and run an existing example:
+```sh
+curl -fsSL https://fixed.constructive.dev/install.sh | sh
+```
+
+Or try Fixed directly in your browser in the [Playground](https://fixed.constructive.dev/playground.html). [Getting started](https://fixed.constructive.dev/getting-started.html) walks through installing `fixed` and running your first Hello World program (`clang` on `PATH` is needed for native `ship` builds; type-checking and proving work standalone).
+
+To build the compiler from source (JDK 25 + sbt 1.12+), see [Contributing](https://fixed.constructive.dev/contributing.html):
 
 ```sh
 sbt launcher
@@ -47,7 +53,7 @@ The language design is explored through 11 example programs covering:
 
 - [`docs/README.md`](docs/README.md) — index of implementation plans, decisions, baselines, reports and the [feature matrix](docs/feature-matrix.md).
 - [`docs/specification.md`](docs/specification.md) — guide to the formal specification, the source of truth for language rules.
-- Published guides at [fixed.constructive.dev](https://fixed.constructive.dev/): [Getting started](https://fixed.constructive.dev/getting-started.html), [Design Manifesto](https://fixed.constructive.dev/manifesto.html), [Cookbook](https://fixed.constructive.dev/cookbook/), [Compilation targets](https://fixed.constructive.dev/compiler/compilation-targets.html), [Editor support](https://fixed.constructive.dev/editors.html), [Benchmarks](https://fixed.constructive.dev/benchmarks.html), [Lean proofs](https://fixed.constructive.dev/proofs.html), and [References bibliography](https://fixed.constructive.dev/references/bibliography.html).
+- Published guides at [fixed.constructive.dev](https://fixed.constructive.dev/): [Getting started](https://fixed.constructive.dev/getting-started.html), [Playground](https://fixed.constructive.dev/playground.html), [Tour](https://fixed.constructive.dev/tour.html), [Design Manifesto](https://fixed.constructive.dev/manifesto.html), [Contributing](https://fixed.constructive.dev/contributing.html), [Cookbook](https://fixed.constructive.dev/cookbook/), [Compilation targets](https://fixed.constructive.dev/compiler/compilation-targets.html), [Runtime and parallelism](https://fixed.constructive.dev/compiler/runtime.html), [Editor support](https://fixed.constructive.dev/editors.html), [Benchmarks](https://fixed.constructive.dev/benchmarks.html), [Lean proofs](https://fixed.constructive.dev/proofs.html), and [References bibliography](https://fixed.constructive.dev/references/bibliography.html).
 
 ## Running the compiler
 
@@ -101,7 +107,7 @@ fixed compile app -o out/app
 fixed link out/app out/lib -o out/program --explain-selection --format json
 ```
 
-List the application first, followed by its compiled dependencies. The default `fixed.lock` lives in the first input directory or beside a source input. Use `--lock <path>` to override it. Native linking uses Clang. A link without `--dev` compiles the packages again as one program where the bodies they ship allow it and it saves allocations ([Rule CM8.7](spec/compilation_model.md#87-clones-at-link-rule-cm87)); any other program is linked from the `package.ll` files. Combining multiple modules into a single `.ll` file requires `llvm-link`.
+List the application first, followed by its compiled dependencies. The default `fixed.lock` lives in the first input directory or beside a source input. Use `--lock <path>` to override it. Native linking uses Clang. A link without `--dev` compiles the packages again as one program where the Core they ship allows it ([Rule CM8.7](spec/compilation_model.md#87-clones-at-link-rule-cm87)); any other program is linked from the `package.ll` files. On Linux with `ld.lld`, such a link keeps what `clang` made in `link/` inside the application's compiled package, and after an edit makes again only what the edit changes ([Rule CM8.9](spec/compilation_model.md#89-work-that-a-link-uses-again-rule-cm89)); the folder can be deleted at any time. Combining multiple modules into a single `.ll` file requires `llvm-link`.
 
 For a single source, try `fixed ship app.fixed -o app --profile profile.json --objective energy --explain-selection`. The built-in objectives are `cycles` (default), `elapsed-time`, `energy` and `average-power`. Use `--cost-fn <file.json>` for a declarative objective. The [linker tests](compiler/src/test/scala/fixed/linker/LinkerSuite.scala) include a complete example that divides total energy by elapsed time. The v1 profile, objective and lock formats are provisional.
 
@@ -482,6 +488,9 @@ summarises the results.
 Language comparison ([`bench/languages/`](bench/languages/README.md)): nine workloads in Fixed, C, Rust,
 Goose, Blood and Bend. `bench/languages/run.py` checks every result, measures, and writes the tables of the
 benchmarks guide and of the landing page; `--check` tests that the pages agree with the recorded runs.
+
+Packages ([`bench/packages/`](bench/packages/README.md)): seven programs divided into packages. `run.py` compares the
+code that compilers make of them, and `times.py` the time of compiles and links after edits.
 
 Continuous benchmarks (`.github/workflows/benchmarks.yml`): every Monday and on demand
 (`gh workflow run benchmarks.yml`), a GitHub-hosted runner measures Fixed against C, Rust, Bend, Goose

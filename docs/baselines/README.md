@@ -23,6 +23,7 @@ records. The tables preserve the historical measurements, including runs with lo
 | [frontend-2026-11-21.txt](frontend-2026-11-21.txt) | Front-end JMH baseline: scan/parse/namer/typer over `examples/` |
 | [compiler-2026-11-25-cats-eo.md](compiler-2026-11-25-cats-eo.md) | Compares derived optics against hand-written walks in the compiler; pilot of `cats-eo` idioms in [implementation-plan.md](../plans/implementation-plan.md) row 46 |
 | [compile-size-2027-01-01.md](compile-size-2027-01-01.md) | Time of one compile by the length of a function, before and after three backend passes stopped doing work in the square of it |
+| [packages-2027-01-01.md](packages-2027-01-01.md) | Packages compiled as one at a release link, and links that use again what earlier ones made; [step 7 of incremental compilation](../plans/incremental-compilation.md#step-7-a-release-link-that-uses-its-work-again) |
 
 ## Runtime
 

@@ -25,8 +25,10 @@ object PackageCodec:
   val BodyFormat = "fixed-package-body"
   val FormatVersion = 1L
 
-  /** The version of a body tier with a [[RelinkTier]]; one without it has [[FormatVersion]]. */
-  val RelinkVersion = 2L
+  /** The version of a body tier with a [[FuseTier]]; one without it has [[FormatVersion]]. Version 2 had another part, which
+    * no link reads now.
+    */
+  val FuseVersion = 3L
 
   private val validPkgName = "^[a-zA-Z_][a-zA-Z0-9_]*(\\.[a-zA-Z_][a-zA-Z0-9_]*)*$".r
 
@@ -138,7 +140,7 @@ object PackageCodec:
   def readBody(path: Path, expectedInterface: Option[InterfaceTier] = None): Either[PackageError, BodyTier] =
     val file = resolveFile(path, BodyFile)
     for
-      fs <- readJsonObject(file, BodyFormat, isManifest = false, latest = RelinkVersion)
+      fs <- readJsonObject(file, BodyFormat, isManifest = false, latest = FuseVersion)
       body <- decodeBody(fs).toRight(PackageError.InvalidArtifact(file, "missing or invalid body fields"))
       _ <- expectedInterface match
         case None        => Right(())
@@ -160,10 +162,13 @@ object PackageCodec:
           else Right(())
     yield body
 
-  /** Whether the body tier in `dir` begins as one without a [[RelinkTier]] does, which spares a link to read the rest. */
-  def plainBody(dir: Path): Boolean =
-    val start = s"""{"format":"$BodyFormat","version":$FormatVersion,""".getBytes(UTF_8)
-    Using.resource(Files.newInputStream(dir.resolve(BodyFile)))(_.readNBytes(start.length)).sameElements(start)
+  /** Whether the body tier in `dir` may have a [[FuseTier]]: not if it begins as one of an older version, which spares a
+    * link to read the rest. One that cannot be read may have one: [[readPackage]] reports it.
+    */
+  def hasEarly(dir: Path): Boolean =
+    def start(version: Long) = s"""{"format":"$BodyFormat","version":$version,""".getBytes(UTF_8)
+    !Using(Files.newInputStream(dir.resolve(BodyFile)))(_.readNBytes(start(FormatVersion).length)).toOption
+      .exists(bytes => (FormatVersion until FuseVersion).exists(v => start(v).sameElements(bytes)))
 
   /** Read a complete compiled package from `dir`. */
   def readPackage(dir: Path): Either[PackageError, PackageArtifact] =
@@ -209,7 +214,7 @@ object PackageCodec:
       _ <-
         if fmt == expectedFormat then Right(()) else Left(bad(s"unexpected format `$fmt` (expected `$expectedFormat`)"))
       ver <- num(fs, "version").toRight(bad("missing `version`"))
-      _ <- if ver >= FormatVersion && ver <= latest then Right(())
+      _ <- if ver == FormatVersion || ver == latest then Right(())
       else Left(PackageError.UnsupportedVersion(file, fmt, ver))
     yield fs
 
@@ -853,16 +858,10 @@ object PackageCodec:
       BodyFormat,
       "interfaceHash" -> b.interfaceHash,
       encodeBodyPayload(b),
-      if b.link.isEmpty then FormatVersion else RelinkVersion
+      if b.fuse.isDefined then FuseVersion else FormatVersion
     )
 
   private def encodeBodyPayload(b: BodyTier): Value =
-    val link = b.link.map(l =>
-      "link" -> obj(
-        "llvmHash" -> Value.Str(l.llvmHash),
-        "origins" -> Value.Obj(l.origins.toList.sorted.map((clone, of) => clone -> Value.Str(of)))
-      )
-    )
     val fields = List(
       "pkg" -> Value.Str(b.pkg),
       "bodies" -> Value.Arr(b.bodies.sortBy(_.name).map(sb =>
@@ -875,7 +874,8 @@ object PackageCodec:
         )
       ))
     )
-    obj(fields ++ link*)
+    val fuse = b.fuse.map(f => "fuse" -> obj("llvmHash" -> Value.Str(f.llvmHash), "core" -> EarlyCodec.encode(f.early)))
+    obj(fields ++ fuse*)
 
   private def decodeBody(fs: Map[String, Value]): Option[BodyTier] =
     for
@@ -886,12 +886,12 @@ object PackageCodec:
           bh <- str(bfs, "bodyHash"); fn <- bfs.get("fn").flatMap(CoreCodec.decodeFn)
         yield ShippedBody(n, sym, pub, bh, fn)
       )
-      link <-
-        if num(fs, "version").contains(FormatVersion) then Some(None)
-        else
-          for l <- fs.get("link").flatMap(asObj); hash <- str(l, "llvmHash"); origins <- strMap(l, "origins")
-          yield Some(RelinkTier(origins, hash))
-    yield BodyTier(pkg, ih, bs, link)
+      version <- num(fs, "version")
+      fuse <- fs.get("fuse").fold(Option.when(version != FuseVersion)(None))(v =>
+        for f <- asObj(v); hash <- str(f, "llvmHash"); core <- f.get("core"); early <- EarlyCodec.decode(pkg, core)
+        yield Some(FuseTier(early, hash))
+      )
+    yield BodyTier(pkg, ih, bs, fuse)
 
   private def optStr(o: Option[String]): Value = o.fold[Value](Value.Null)(Value.Str(_))
   private def strMap(fs: Map[String, Value], k: String): Option[Map[String, String]] =

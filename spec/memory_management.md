@@ -2,11 +2,13 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.102
+**Status:** Draft v0.5.103
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2027-01-01
 
-**Changes from v0.5.101.** Rule MM16.4: the GPU has no file system, so a program that performs `FileSystem` is refused there (`B004`).
+**Changes from v0.5.102.** Rule MM16.4: the GPU has no file system, so a program that performs `FileSystem` is refused there (`B004`).
+
+**Changes from v0.5.101.** Rule PR5.6.a: a closure is followed out of a flat value of one word that code for all types built and that code for a known type takes apart. Before, where only one of the two functions had a clone, the call of such a closure could have no branch for it, and gave a wrong result.
 
 **Changes from v0.5.100.** Rule MM4.2: in a program that is compiled whole, a cell on a frame may borrow a heap reference (case 1). New Rule PR8.2.d: a function borrows a parameter that is in the way of that, where every call gives a value that outlives it. Rules MM13.3 and PR6.1.a follow. No program changes its result. A cell that borrows is never rebuilt in place.
 

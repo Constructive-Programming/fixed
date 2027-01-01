@@ -44,8 +44,12 @@ private[backend] trait Methods:
       symbols.variantsOf(d).forall(v => symbols.fieldsOf(v.id).size == 1)
     case _ => false
 
+  private[backend] def isCodata(t: Type): Boolean = shape(t).fold(t match
+    case Type.TypeRef(d, _) => fixed.typer.Codata.is(symbols, d)
+    case _                  => false)(_.codata)
+
   /** Whether values of type `t` are codata or have some in them. */
-  private[backend] def codata(t: Type): Boolean = names(t)(_ => false)
+  private[backend] def codata(t: Type): Boolean = shape(t).fold(names(t)(_ => false))(_.mentions)
 
   /** Whether `t` names codata, or a type that `other` holds of. */
   private def names(t: Type)(other: SymbolId => Boolean): Boolean =
@@ -57,10 +61,10 @@ private[backend] trait Methods:
     * data types it is in.
     */
   private[backend] def carries(t: Type, seen: Set[SymbolId] = Set.empty): Boolean =
-    names(t)(d =>
+    shape(t).fold(names(t)(d =>
       !seen(d) && symbols(d).kind == SymKind.Data &&
         symbols.variantsOf(d).exists(v => symbols.fieldsOf(v.id).exists(f => carries(f.info, seen + d)))
-    )
+    ))(_.carries)
 
   /** Whether function `id`, at type arguments `at`, takes or gives codata: its clones are what fusion reads (Rule
     * 7.7.d).

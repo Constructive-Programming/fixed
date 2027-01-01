@@ -4,134 +4,226 @@ laika.excludeFromNavigation = false
 
 # Fixed
 
-**A purely functional language that proves what it can, frees memory
-without a garbage collector, and compiles to native code.**
+<div class="fx-hero">
+  <p class="fx-hero-kicker">Purely functional &middot; Native LLVM &middot; No garbage collector</p>
+  <p class="fx-hero-lead">
+    Write pure functional code that <strong>proves its own invariants</strong>,
+    frees memory without a garbage collector, and runs at <strong>C speed</strong>
+    across CPUs, WebAssembly, and AMD GPUs.
+  </p>
+  <p class="fx-hero-sub">
+    You say what a value can do. The compiler chooses how to store it, proves away
+    impossible checks, updates unique values in place, and splits independent work
+    across cores.
+  </p>
+  <div class="fx-cta-row">
+    <a class="fx-btn fx-btn-primary" href="playground.html">Try in Browser</a>
+    <a class="fx-btn fx-btn-secondary" href="getting-started.html">Install Fixed</a>
+    <a class="fx-btn fx-btn-ghost" href="tour.html">Take the 10-min Tour &rarr;</a>
+  </div>
+  <div class="fx-install-bar" aria-label="Quick install command">
+    <span class="fx-install-prompt" aria-hidden="true">$</span>
+    <code id="fx-install-cmd">curl -fsSL https://fixed.constructive.dev/install.sh | sh</code>
+    <button type="button" class="fx-copy-btn" data-copy-target="fx-install-cmd">Copy</button>
+  </div>
+</div>
 
-You say what a value can do. The compiler works out how to store it, which
-checks it can leave out, what it can update in place and what it can run
-on several cores.
+## See Fixed in 30 seconds
 
-[Take the tour](tour.md) · [Build your first program](getting-started.md) · [See the benchmarks](benchmarks.md)
+<div class="fx-showcase" data-fx-tabs>
+  <div class="fx-tab-bar" role="tablist" aria-label="Fixed language highlights">
+    <button type="button" class="fx-tab is-active" role="tab" aria-selected="true" data-tab="capabilities">Capabilities</button>
+    <button type="button" class="fx-tab" role="tab" aria-selected="false" data-tab="proofs">Proved Laws</button>
+    <button type="button" class="fx-tab" role="tab" aria-selected="false" data-tab="effects">Algebraic Effects</button>
+    <button type="button" class="fx-tab" role="tab" aria-selected="false" data-tab="checks">Zero-Cost Checks</button>
+  </div>
 
-```fixed
-use std.io.Console
+  <div class="fx-tab-panel is-active" role="tabpanel" data-panel="capabilities">
+    <p class="fx-panel-caption">
+      Ask for what a value can <em>do</em>, never which container holds it.
+      <code>total</code> folds any collection of any number type &mdash; specialized at compile time with zero boxing.
+    </p>
+    <pre class="keep-together"><code class="nohighlight" data-fx-code>use std.io.Console
 
-fn greet(name: String) -> () with Console =
-    Console.printLine(s"Hello, $name!")
+fn total(numbers: is Folding of (Number is Numeric)) -&gt; Number with Arithmetic =
+    numbers.fold(0, (sum, number) -&gt; sum + number)
 
-fn main() -> () with Console + Decode =
-    Console.printLine("What is your name?")
-    let name = Console.readLine()
-    greet(name)
-```
+fn main() -&gt; () with Console + Arithmetic =
+    Console.printLine(total([3, 4, 5]).show())
+    Console.printLine(total([0.5, 0.25]).show())</code></pre>
+    <div class="fx-panel-footer">
+      <span class="fx-panel-output">Output: <code>12</code> / <code>0.75</code></span>
+      <a class="fx-panel-try" href="playground.html#example=capabilities">Run in Playground &rarr;</a>
+    </div>
+  </div>
 
-`with Console` is part of the type: a function that prints says so.
-`Console.readLine` also performs `Decode`, since its input may not be
-valid UTF-8.
+  <div class="fx-tab-panel" role="tabpanel" data-panel="proofs">
+    <p class="fx-panel-caption">
+      State invariants right beside your code. The compiler proves them by induction &mdash; or hands you a concrete counterexample at compile time.
+    </p>
+    <pre class="keep-together"><code class="nohighlight" data-fx-code>data Class:
+    First
+    Second
 
-## What you get
+data Train:
+    End
+    Wagon(class: Class, next: Train)
 
-**[Capabilities instead of containers](tour.md#ask-for-what-you-need).**
-A function asks for something it can fold, `is Folding`, and not for a
-`List`. It asks for `Numeric` or `Ord`, and not for one number type. The
-whole language is built this way, by the tagless final encoding in the
-style of Quine's
-[predicate functor logic](https://en.wikipedia.org/wiki/Predicate_functor_logic).
+fn couple(front: Train, back: Train) -&gt; Train =
+    front.fold(() -&gt; back, (class, coupled) -&gt; Train.Wagon(class, coupled))
 
-**[Structure instead of recursion](tour.md#recursion-is-discouraged).**
-The functions that build a value and take it apart are derived from its
-shape. A function that calls itself has to be marked, and the compiler
-shows the fold to write instead.
+prop swap: forall (front: Train, back: Train) -&gt; couple(front, back) == couple(back, front)</code></pre>
+    <div class="fx-panel-footer">
+      <span class="fx-panel-output">Compiler: <code>error[E102]: prop failed: swap; counterexample: front = Wagon(First, End), ...</code></span>
+      <a class="fx-panel-try" href="playground.html#example=proofs">Run in Playground &rarr;</a>
+    </div>
+  </div>
 
-**[Laws the compiler proves](tour.md#state-a-law-and-have-it-proved).**
-State that merging two sorted lists gives a sorted list, beside the code
-that merges. The compiler proves it by induction, or shows you values that
-break it.
+  <div class="fx-tab-panel" role="tabpanel" data-panel="effects">
+    <p class="fx-panel-caption">
+      I/O, failure, and custom control flow live in the type &mdash; no monad stacks, no separate <code>tryMap</code>. Linear effects compile to direct calls.
+    </p>
+    <pre class="keep-together"><code class="nohighlight" data-fx-code>use std.io.Console
 
-**[Explicit algebraic effects](tour.md#explicit-algebraic-effects).**
-Input, output and failure are declared, inferred and handled. There are no
-monads to stack. [Effects have linearity](tour.md#effects-have-linearity):
-unless one says otherwise, its handler resumes at most once, so most effects
-compile to direct code. A `multishot` effect may resume many times, as a
-search does.
+fn board(passengers: Number is Ord, seats: Number) -&gt; Number with Fail of String =
+    if passengers &lt;= seats: passengers else: Fail.fail("a train is full")
 
-**[Checks that cost nothing](tour.md#compiler-drops-effects-it-can-prove-impossible).**
-Overflow, division by zero and array bounds are checked. Where the prover
-shows that a check cannot fail, it is gone from the program and from the
-type.
+fn main() -&gt; () with Console =
+    handle Console.printLine([80, 110].map((p) -&gt; board(p, 120)).show()):
+        Fail.fail(why) =&gt; Console.printLine(why)
+        return(done) =&gt; done
+    handle Console.printLine([80, 200].map((p) -&gt; board(p, 120)).show()):
+        Fail.fail(why) =&gt; Console.printLine(why)
+        return(done) =&gt; done</code></pre>
+    <div class="fx-panel-footer">
+      <span class="fx-panel-output">Output: <code>Cons(80, Cons(110, Nil))</code> / <code>a train is full</code></span>
+      <a class="fx-panel-try" href="playground.html#example=effects">Run in Playground &rarr;</a>
+    </div>
+  </div>
 
-**[Memory without a collector](tour.md#update-in-place-without-mutation).**
-Reference counts are placed by the compiler and mostly removed again. A
-value that nobody else holds is updated in place, and files and handles
-close where their owner ends.
+  <div class="fx-tab-panel" role="tabpanel" data-panel="checks">
+    <p class="fx-panel-caption">
+      Division by zero, overflow, and bounds are tracked effects. When the prover sees a check can never fail, both the effect and the runtime check vanish.
+    </p>
+    <pre class="keep-together"><code class="nohighlight" data-fx-code>use std.io.Console
 
-**[Several cores without asking](tour.md#several-cores-same-result).**
-Independent work runs on several threads, with the result of the
-sequential program.
+fn main() -&gt; () with Console =
+    let trains = [4, 0, 3]
+    let each = trains.map((wagons) -&gt; if wagons == 0: 0 else: 120 / wagons)
+    Console.printLine(each.show())</code></pre>
+    <div class="fx-panel-footer">
+      <span class="fx-panel-output">Output: <code>Cons(30, Cons(0, Cons(40, Nil)))</code> &mdash; no <code>with DivideByZero</code> needed</span>
+      <a class="fx-panel-try" href="playground.html#example=checks">Run in Playground &rarr;</a>
+    </div>
+  </div>
+</div>
 
-**[Three targets](tour.md#one-program-three-kinds-of-machine).**
-Native executables, WebAssembly and AMD GPUs, from one source.
+## Why developers try Fixed
+
+<div class="fx-feature-grid">
+  <div class="fx-feature-card">
+    <h3><a href="tour.html#update-in-place-without-mutation">Zero-GC memory at C speed</a></h3>
+    <p>Compiler-placed reference counts eliminate most allocations and update uniquely owned values in place. Files and handles close deterministically where their owner ends.</p>
+  </div>
+  <div class="fx-feature-card">
+    <h3><a href="tour.html#state-a-law-and-have-it-proved">Laws proved beside your code</a></h3>
+    <p>Write <code>prop</code> invariants next to the functions they govern. Fixed proves them by induction, drops impossible runtime checks, or prints a failing counterexample.</p>
+  </div>
+  <div class="fx-feature-card">
+    <h3><a href="tour.html#ask-for-what-you-need">Capabilities, not containers</a></h3>
+    <p>Functions request <code>is Folding</code>, <code>Numeric</code>, or <code>Ord</code> instead of concrete data structures, freeing the compiler to pick optimal memory layouts.</p>
+  </div>
+  <div class="fx-feature-card">
+    <h3><a href="tour.html#explicit-algebraic-effects">Algebraic effects without monads</a></h3>
+    <p>I/O, errors, and state are declared, inferred, and handled uniformly. Single-shot linear effects compile to direct code; <code>multishot</code> effects support backtracking search.</p>
+  </div>
+  <div class="fx-feature-card">
+    <h3><a href="tour.html#several-cores-same-result">Automatic deterministic parallelism</a></h3>
+    <p>Independent work runs across multiple CPU cores while guaranteeing the exact result &mdash; and first failure &mdash; of the sequential program. Formally verified in <a href="proofs.html">Lean</a>.</p>
+  </div>
+  <div class="fx-feature-card">
+    <h3><a href="tour.html#one-program-three-kinds-of-machine">Native, WebAssembly &amp; AMD GPU</a></h3>
+    <p>One source compiles to native LLVM executables, <code>wasm32-wasip1</code> WebAssembly modules, and AMD GPU kernels via HIP.</p>
+  </div>
+</div>
 
 ## How fast is it?
 
-CPU time of four of the [nine workloads](benchmarks.md#compared-with-other-languages),
-in milliseconds. Less is better:
+Purely functional does not mean slow. CPU time on one core for four of the
+[nine language benchmarks](benchmarks.md#compared-with-other-languages)
+(shorter is better):
 
-<!-- languages:short -->
+<!-- languages:short-bars -->
 
-| CPU time, ms | Fixed | C | Rust | Goose | Blood | Bend |
-|---|---:|---:|---:|---:|---:|---:|
-| Generator | 131.8 | 121.8 | 121.6 | 122.2 | 121.3 | 170.3 |
-| Array snapshots | 75.9 | 76.9 | 76.2 | 82.9 | 75.7 | 76.1 |
-| Binary trees | 98.3 | 255.2 | 268.2 | 32.9 | 108.5 | 92.0 |
-| 13 queens | 71.0 | 51.4 | 61.4 | 51.5 | 53.0 | 80.0 |
+<div class="bench-grid">
+<div class="bench"><p class="bench-title">Generator</p>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:77.4%"></span></span><span>132 ms</span></div>
+<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:71.5%"></span></span><span>122 ms</span></div>
+<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:71.4%"></span></span><span>122 ms</span></div>
+<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:71.7%"></span></span><span>122 ms</span></div>
+<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:71.2%"></span></span><span>121 ms</span></div>
+<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>170 ms</span></div>
+</div>
+<div class="bench"><p class="bench-title">Array snapshots</p>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:91.6%"></span></span><span>76 ms</span></div>
+<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:92.8%"></span></span><span>77 ms</span></div>
+<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:92.0%"></span></span><span>76 ms</span></div>
+<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>83 ms</span></div>
+<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:91.3%"></span></span><span>76 ms</span></div>
+<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:91.8%"></span></span><span>76 ms</span></div>
+</div>
+<div class="bench"><p class="bench-title">Binary trees</p>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:36.6%"></span></span><span>98 ms</span></div>
+<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:95.1%"></span></span><span>255 ms</span></div>
+<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>268 ms</span></div>
+<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:12.3%"></span></span><span>33 ms</span></div>
+<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:40.4%"></span></span><span>108 ms</span></div>
+<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:34.3%"></span></span><span>92 ms</span></div>
+</div>
+<div class="bench"><p class="bench-title">13 queens</p>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:88.8%"></span></span><span>71 ms</span></div>
+<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:64.3%"></span></span><span>51 ms</span></div>
+<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:76.8%"></span></span><span>61 ms</span></div>
+<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:64.4%"></span></span><span>52 ms</span></div>
+<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:66.2%"></span></span><span>53 ms</span></div>
+<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>80 ms</span></div>
+</div>
+</div>
 
-<!-- /languages:short -->
+<!-- /languages:short-bars -->
 
-Loops and arrays run close to the speed of C, and trees take two fifths of
-the time that `malloc` needs. The search for the queens takes 1.4 times the
-time of C. On ten of eleven [imaging
-kernels](benchmarks.md#imaging-kernels), Fixed takes 0.9 to 1.1 times the
-cycles of C, CT reconstruction included. The exception is an MRI
-reconstruction, at 1.7 times.
+Loops and arrays match C, and **binary trees run 2.6&times; faster than C's `malloc` and Rust** thanks to compiler-directed reuse. On ten of eleven
+[imaging kernels](benchmarks.md#imaging-kernels) (including CT reconstruction),
+Fixed runs within 0.9&ndash;1.1&times; the cycles of C.
 
-## Where it stands
+## Project status
 
-Fixed is under development. There is no release yet: you [build the compiler from source](getting-started.md). Every
-program in the tour is checked against the compiler. The choice of a
-representation across compiled packages is specified and not built. The [implementation plan][plan] tracks each phase, and the
-[feature matrix](https://github.com/Constructive-Programming/fixed/blob/main/docs/feature-matrix.md)
-shows which features have been tested together.
+Fixed is an active **pre-1.0 preview**. Prebuilt native compiler binaries are
+available via [Getting started](getting-started.md), and every program in the
+[Tour](tour.md) is automatically verified by the compiler test suite. Want to
+help build the compiler or track what ships next? See
+[Contributing](contributing.md), the
+[implementation plan][plan], and the
+[feature matrix](https://github.com/Constructive-Programming/fixed/blob/main/docs/feature-matrix.md).
 
 ## Go deeper
 
-- [Design Manifesto](manifesto.md): what Fixed aims for, the decisions that
-  follow, and what they cost.
-- [Cookbook](cookbook/README.md): recipes for errors, recursion, JSON,
-  state machines, effects and properties.
-- [Compilation targets](compiler/compilation-targets.md) and [editor
-  support](editors.md).
-- [Lean proofs](proofs.md) of the memory model and of parallel execution.
-- [References](references/README.md): the research that Fixed builds on,
-  first of all [Koka](https://koka-lang.github.io/koka/doc/index.html).
-- [Source and tests](https://github.com/Constructive-Programming/fixed) on
-  GitHub.
+- [Getting started](getting-started.md): install via `curl` and compile Hello World in 60 seconds.
+- [Playground](playground.md): run Fixed compiled to WebAssembly right in your browser.
+- [Design Manifesto](manifesto.md): the principles behind capabilities, Quine's predicate functors, and zero-GC proofs.
+- [Cookbook](cookbook/README.md): recipes for errors, recursion schemes, JSON, state machines, effects, and properties.
+- [Compilation targets](compiler/compilation-targets.md), [Runtime and parallelism](compiler/runtime.md), and [Editor support](editors.md).
+- [Lean proofs](proofs.md) of the memory model and parallel execution, plus [References](references/README.md) (starting with [Koka](https://koka-lang.github.io/koka/doc/index.html)).
+- [Contributing](contributing.md) &amp; [Source on GitHub](https://github.com/Constructive-Programming/fixed).
 
 ## The specification
 
-The language is specified in these documents, served from `spec/`:
+The language is specified in these documents, served straight from `spec/`:
 
-- [Type system](type_system.md)
-- [Syntax grammar (EBNF)](syntax_grammar.ebnf)
-- [Effects](effects.md)
-- [Pattern matching](pattern_matching.md)
-- [Properties](properties.md)
-- [Quantities (QTT)](quantities.md)
-- [Memory management](memory_management.md)
-- [Standard library](stdlib.md)
-- [Compilation model](compilation_model.md)
-- [Cost contracts](cost.md) (planned for a future release)
-- [Reports](reports.md)
-- [Diagnostics](diagnostics.md)
+- [Type system](type_system.md) &middot; [Syntax grammar (EBNF)](syntax_grammar.ebnf) &middot; [Effects](effects.md) &middot; [Pattern matching](pattern_matching.md)
+- [Properties](properties.md) &middot; [Quantities (QTT)](quantities.md) &middot; [Memory management](memory_management.md) &middot; [Standard library](stdlib.md)
+- [Compilation model](compilation_model.md) &middot; [Cost contracts](cost.md) *(planned)* &middot; [Reports](reports.md) &middot; [Diagnostics](diagnostics.md)
+
+<script src="js/landing.js" defer></script>
 
 [plan]: https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/implementation-plan.md

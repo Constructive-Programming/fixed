@@ -155,7 +155,7 @@ final class FlatValues private (fns: List[Fn], lower: Lower):
 
   /** The witness of [[slotted]]: the numbers of words and references are all that is read of it. */
   private def sized(t: CType.Flat): Atom =
-    Atom.StaticWitness(Size.Words(t.words.map(_.counted), Spare(0, 0, 0)).name)
+    Atom.StaticWitness(Size.Words(t.words.map(_.counted), Spare(0, 0, 0)).name)()
 
   /** The values `as`, on words, as a cell or a closure with one field for each holds them. */
   private def stored(as0: List[Atom], env: Env)(k: List[Atom] => Expr): Expr =

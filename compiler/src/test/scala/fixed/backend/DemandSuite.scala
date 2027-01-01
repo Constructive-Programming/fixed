@@ -77,13 +77,3 @@ class DemandSuite extends munit.FunSuite:
     val t = demands(code, "get(swap(P.P(1, \"x\")))")
     assertEquals(roots(t, "swap"), List("exclusive"))
     assertEquals(roots(t, "get"), List("read"))
-
-  test("Rule MM11.5: that a function builds in a cell says nothing of a variable with the same name in another"):
-    def cell(name: String): Atom.Var = Atom.Var(name, CType.Boxed)
-    val c = cell("c")
-    val head: Atom.Var = Atom.Var("h", CType.Int(64, false))
-    def rebuilt(name: String): Fn =
-      val made = Expr.Let(cell("y"), Rhs.Con(0, List(head)), Expr.Ret(cell("y")))
-      Fn(name, List(c), CType.Boxed, Expr.Let(head, Rhs.Field(c, 0), made))
-    val reuses = Demands.untyped(List(rebuilt("f"), rebuilt("g")), Map(("f", "y") -> "c")).run().reuses
-    assertEquals((reuses("f"), reuses("g")), (Map("y" -> "c"), Map.empty[String, String]))

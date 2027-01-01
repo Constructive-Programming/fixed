@@ -382,10 +382,10 @@ object Yields:
       case _             => Nil
 
     private def atomWitness(t: CType): Atom = t match
-      case CType.Boxed    => Atom.StaticWitness("ref")
-      case CType.Words(_) => Atom.StaticWitness("ref")
+      case CType.Boxed    => Atom.StaticWitness("ref")()
+      case CType.Words(_) => Atom.StaticWitness("ref")()
       case CType.Slot(w)  => Var(w, CType.Witness)
-      case _              => Atom.StaticWitness("imm8")
+      case _              => Atom.StaticWitness("imm8")()
 
     private def sortLive(vs: Iterable[Var]): List[Var] =
       vs.toList.distinct.sortBy(v => (if v.ctype == CType.Witness then 0 else 1, v.name))
@@ -561,7 +561,7 @@ object Yields:
           val yld = fresh("yld", CType.Bool)
           val value = fresh("value", x.ctype)
           Let(yld, yielding, tested(Let(x, Rhs.If(yld, zero, unboxed(value, Ret(value))), cont)))
-      Let(wRef, Rhs.Move(Atom.StaticWitness("ref")), Let(raw, rhs(wRef), back(level)(after)))
+      Let(wRef, Rhs.Move(Atom.StaticWitness("ref")()), Let(raw, rhs(wRef), back(level)(after)))
 
     private def resumeRhs(fromCatch: Boolean, inner: Atom, p: FrameParams, wRet: Atom): Rhs =
       if fromCatch then Rhs.Catch(resume, List(inner, p.wArg, p.arg, wRet))
@@ -589,7 +589,7 @@ object Yields:
           case Some(_)              =>
             val (wRef, raw) = wordSlot()
             val resumed = Let(raw, resumeRhs(fromCatch, inner, p, wRef), wrapped(unboxWordsBind(raw, x, after)))
-            Let(wRef, Rhs.Move(Atom.StaticWitness("ref")), resumed)
+            Let(wRef, Rhs.Move(Atom.StaticWitness("ref")()), resumed)
           case None => Let(x, resumeRhs(fromCatch, inner, p, atomWitness(x.ctype)), back(level)(wrapped(after)))
       }
       Fn(frameName, List(p.kCell, p.wArg, p.arg, p.wRet), p.retT, body)

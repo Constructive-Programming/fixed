@@ -1,0 +1,9 @@
+// range |> filter |> flatMap |> map |> fold over numbers: the stages of bench/runtime/stream.fixed, from the library.
+use STREAM.{range, filter, flatMap, map, fold}
+
+PUB fn checksum(n: u64, start: u64) -> u64 with Diverge =
+    range(0, n)
+        |> filter((x) -> x.and(1) == 1)
+        |> flatMap((x) -> range(0, 2) |> map((k) -> x.wrappingAdd(k)))
+        |> map((x) -> x.wrappingMul(3))
+        |> fold(start, (acc, x) -> acc.wrappingMul(31).wrappingAdd(x) % 1000003)
