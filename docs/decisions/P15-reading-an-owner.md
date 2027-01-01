@@ -1,7 +1,7 @@
 # P15 — To read a resource is an effect
 
-**Status:** Built on 2027-01-01 for resources whose type is known. The owner decided the direction and accepted the program
-that it refuses (§4). Generic code is open (§5).
+**Status:** Built on 2027-01-01, for resources of a known type and then for generic code (§5). The owner decided the
+direction, accepted the program that it refuses (§4), and asked for the same rule in generic code.
 **Specified in:** `spec/quantities.md` Rule Q7.6, `spec/effects.md` Rule E8.8.
 
 ## 1. Problem
@@ -58,14 +58,21 @@ fn local() -> u64 with Console =
 It is the rule for every other effect. `data Box of E: Box(f: () -> u64 with E)` takes the closure, and so do lists, tuples
 and the streams of `std.stream`.
 
-## 5. Open: generic code
+## 5. Generic code
 
-Inside `fn bad(x: T is Num) -> …`, `x` may or may not be a resource. A closure that reads `x` has no entry for it, since
-with one each generic function that captures a value would be held to the rule, at numbers too. So the older analysis
-(`qtt/Keeping.scala`) stays for a value of a type parameter: it follows closures through the expressions of a function, and
-a function that lets one out takes no resource for that parameter (`E072` at the call). It does not see a closure that a
-resuming operation hands to its handler.
+Inside `fn later(x: T is Num) -> …`, `x` may or may not be a resource. The row of `() -> x.num` names `x` all the same.
+The two checks are those of §2, but where one fails, the function is right and takes no resource for `x`: a call with one
+is the error (`E072`, or `E085` where the closure reads no parameter of the function, but one of a lambda in it). A call
+with a number is fine.
 
-A way on is to add the entry there too, and to note a mismatch as "this parameter takes no resource" instead of an error.
-Then one rule would do for both, and the older analysis could go. Each generic function of the prelude would then carry
-such entries, so its cost has to be measured first.
+So a row that has no place for the read of such a value does not make two types differ. The entry is dropped and its owner
+noted (`Unifier.lost`), and the ownership analysis reads the notes. This replaces the analysis that followed closures
+through expressions (`qtt/Keeping.scala`), and closes the way out that it did not see, a resuming operation whose handler
+keeps the closure. §4 holds here too: a function that puts such a closure in a field `f: () -> u64` takes no resource.
+
+Each generic function now has such entries, also those of the prelude. The emitted code is the same, and so is the
+time of a compile, within the 3 % by which two runs differ.
+
+**Open.** In a default body of a capability, `self` has the type `Self`, which the ownership analysis does not follow. A
+body `fn late -> (() -> u64) = () -> self.val` is accepted, also for a resource
+([item 52](../plans/resource-ownership.md)).

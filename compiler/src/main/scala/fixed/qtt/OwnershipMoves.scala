@@ -1,10 +1,10 @@
 package fixed.qtt
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{EffectBound, SymbolId, Type}
+import fixed.core.{Denotation, EffectBound, SymbolId, Type}
 import fixed.diagnostics.DiagCode
 import fixed.source.Span
-import fixed.typer.{Members, OwnerReads, Resolution}
+import fixed.typer.{OwnerReads, Resolution}
 
 /** Moves of a walk: uses of owners, partial moves through field selection, the ends of scopes and the joins of
   * exclusive arms.
@@ -154,112 +154,46 @@ abstract private[qtt] class WalkMoves(
         false
       case _ => live.getOrElse(b.tree, false)
 
-  private val keeping = Keeping(types, typeOf, t => unit.typing.flatMap(_.types.expanded(t)).getOrElse(t))
-
-  /** What the closures read that an owner or a local function of this body keeps, by what binds it. */
-  protected val kept: collection.mutable.Map[Tree, Keeping.Reads] = outer.fold(collection.mutable.HashMap.empty)(_.kept)
-
-  private def names(env: Env): Keeping.Names =
-    env.collect {
-      case (n, Bound.Var(b))        => n -> Keeping.Known(Some(b.tree), kept.getOrElse(b.tree, Map.empty))
-      case (n, Bound.Keeper(reads)) => n -> Keeping.Known(None, reads)
-      case (n, Bound.LocalFn(f, _)) => n -> Keeping.Known(None, kept.getOrElse(f, Map.empty))
-    }.filter((_, k) => k.owner.isDefined || k.reads.nonEmpty)
-
-  protected def keptBy(t: Tree, env: Env): Keeping.Reads = keeping.value(t, names(env))
-  protected def keptWithin(t: Tree, env: Env): Keeping.Reads = keeping.within(t, names(env))
-  protected def capturedBy(f: Tree, env: Env): Keeping.Reads = keeping.captured(f, names(env))
-
-  /** What the name bound at `b`, no owner, stands for where it is a part of a value that keeps `reads`. */
-  protected def plain(b: Tree, reads: Keeping.Reads): Bound =
-    val mine = keeping.part(b, reads)
-    if mine.isEmpty then Bound.Plain else Bound.Keeper(mine)
-
-  /** `at` uses a value that keeps `reads`: each owner in it, or in a part of it, must not have moved. */
-  protected def readable(reads: Keeping.Reads, at: Tree): Unit =
-    for
-      o <- reads.keys
-      b <- binders.get(o)
-      if live.get(o).contains(false) || fields.get(o).exists(_.nonEmpty)
-      if !concrete(b)
-    do stale(b, at)
-
-  /** Evaluate the operands `ts` of one call or built value by `run`. What one of them moves, a closure that another
-    * gives may not read: the receiver has both.
-    */
-  protected def together(ts: List[Tree], env: Env)(run: => Unit): Unit =
-    val before = live
-    run
-    ts.foreach { t =>
-      readable(keptBy(t, env).filter((o, _) => before.getOrElse(o, false)), t)
-    }
-
-  /** A call given `ts` may perform `row`: an abort in it may take their closures to the clause that catches it. */
-  protected def carried(ts: List[Tree], row: List[EffectBound], env: Env): Unit =
-    val out = row.filter(carries)
-    if out.nonEmpty then
-      val reads = ts.foldLeft(Map.empty: Keeping.Reads)((all, t) => all ++ keptBy(t, env))
-      out.foreach { e =>
-        val entered = current.frames.find(f => f.depth >= current.invocation && f.caught.exists(takes(_, e)))
-          .fold(Set.empty)(_.entered)
-        reads.keys.foreach(o => if !entered(o) then binders.get(o).foreach(escaped))
-      }
-
-  /** Whether clause instance `c` catches `e` with a closure in its payload. */
-  private def takes(c: EffectBound, e: EffectBound): Boolean =
-    c.sym == e.sym && (c.args.isEmpty || c.args.exists(types.keepsClosure))
-
-  /** Whether an abort of effect `e` has room for a closure. */
-  private def carries(e: EffectBound): Boolean =
-    symbols.membersOf(e.sym).filter(m => Members.abortive(symbols, e.sym, m.name))
-      .exists(m =>
-        e.args.exists(types.keepsClosure) ||
-          (m.info.function match
-            case Type.ArrowType(l, _, _) => types.keepsClosure(l)
-            case _                       => false)
-      )
-
-  /** `E072` for the use at `at` of a closure that reads owner `b`, which moved. */
-  private def stale(b: Binder, at: Tree): Unit =
-    duplicated(b, at, s"a closure that reads `${b.name}` is used after the ownership of `${b.name}` moved")
-
-  private def escaped(b: Binder): Unit =
-    if !concrete(b) then { val _ = markDup(b.tree) }
-
   /** The owner that symbol `read` binds, while it is in scope: the one introduced where `read` is. */
   def ownerOf(read: SymbolId): Option[Binder] =
     val d = symbols(read)
-    live.keysIterator.flatMap(binders.get).find(b => b.name == d.name && b.tree.span == d.span)
+    live.keysIterator.flatMap(binders.get).find(binds(_, d))
       .orElse(outer.flatMap(_.ownerOf(read)))
 
   private val reported = collection.mutable.Set.empty[SymbolId]
 
   /** Rule Q7.6: no type at `at` names an owner that is not in scope there. */
   protected def scoped(t: Type, at: Tree): Unit =
-    if unit.typing.exists(_.reads) then
-      OwnerReads.in(symbols, t).filter(ownerOf(_).isEmpty).foreach { r =>
-        if reported.add(r) then report(DiagCode.E085, at.span, OwnerReads.message(symbols(r).name))
-      }
+    OwnerReads.in(symbols, t).filter(ownerOf(_).isEmpty).foreach { r =>
+      if reported.add(r) then
+        if unit.typing.exists(OwnerReads.generic(_, r)) then
+          binders.values.filter(binds(_, symbols(r))).foreach(unlent)
+        else report(DiagCode.E085, at.span, OwnerReads.message(symbols(r).name))
+    }
+
+  private def binds(b: Binder, d: Denotation): Boolean = b.name == d.name && b.tree.span == d.span
+
+  override protected def bind(b: Binder, env: Env): Env =
+    val next = super.bind(b, env)
+    if (reported ++ unit.typing.fold(Set.empty)(_.unifier.lost)).exists(r => binds(b, symbols(r))) then unlent(b)
+    next
+
+  /** A closure takes the read of `b`, of a type parameter, out of its scope: the parameter that `b` came from takes no
+    * resource, and without one the type parameter does not.
+    */
+  protected def unlent(b: Binder): Unit = if !markDup(b.tree) then unowed(b.tpe)
 
   /** Rule Q7.6: to perform `row` uses each owner that it reads. */
   protected def readBy(row: List[EffectBound], at: Tree): Unit =
-    if unit.typing.exists(_.reads) then
-      val fx = Type.ArrowType(Type.UnitType, Type.UnitType, fixed.core.EffectRow(row))
-      OwnerReads.in(symbols, fx).flatMap(ownerOf).foreach { b =>
-        if !live.getOrElse(b.tree, true) || fields.get(b.tree).exists(_.nonEmpty) then
-          stale(b, at)
-      }
-
-  /** No closure in the value of `scope` may read owner `b`, which ends with it. A generic source can still be
-    * instantiated with plain data, just as for repeated moves.
-    */
-  protected def outlived(scope: Tree, b: Binder): Unit =
-    if keeping.closure(scope, b.tree, b.name).isDefined then escaped(b)
+    val fx = Type.ArrowType(Type.UnitType, Type.UnitType, fixed.core.EffectRow(row))
+    OwnerReads.in(symbols, fx).flatMap(ownerOf).foreach { b =>
+      if !live.getOrElse(b.tree, true) || fields.get(b.tree).exists(_.nonEmpty) then
+        duplicated(b, at, s"a closure that reads `${b.name}` is used after the ownership of `${b.name}` moved")
+    }
 
   /** The end of scope `scope` at `span` for the binders it introduced: each still live is cleaned there. */
   protected def closeScope(scope: Tree, span: Span, introduced: Iterable[Binder]): Unit =
     introduced.foreach { b =>
-      outlived(scope, b)
       if settle(b, span) then exitItem(scope, b, span)
       live = live - b.tree
     }

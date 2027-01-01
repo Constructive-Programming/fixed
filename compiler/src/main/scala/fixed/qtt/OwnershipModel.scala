@@ -204,23 +204,6 @@ final private[qtt] class Types(symbols: SymbolTable):
     val by = symbols.argumentsOf(data, args)
     satisfies(data, resourceCap).map(_.flatMap(e => rowOf(e.substituted(by))))
 
-  /** The data types with a function in a field, or in a part of one: codata too, whose observations are functions. */
-  private lazy val closures: Set[SymbolId] =
-    @scala.annotation.tailrec
-    def solve(known: Set[SymbolId]): Set[SymbolId] =
-      val next = owed.stored.collect { case (d, fs) if fs.exists(holdsFunction(_, known)) => d }.toSet
-      if next == known then known else solve(next)
-    solve(Set.empty)
-
-  private def holdsFunction(t: Type, known: Set[SymbolId]): Boolean = t match
-    case _: Type.ArrowType     => true
-    case Type.TypeRef(d, args) => known(d) || args.exists(holdsFunction(_, known))
-    case Type.TupleType(ts)    => ts.exists(holdsFunction(_, known))
-    case _                     => false
-
-  /** Whether a value of type `t` may keep a closure. One of a type parameter keeps none that this function made. */
-  def keepsClosure(t: Type): Boolean = holdsFunction(t, closures)
-
   def mandatory(t: Type): Boolean = owed.of(t).release
 
   /** Whether some data type of the program has a release: only then may a type parameter stand for one. */

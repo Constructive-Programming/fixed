@@ -33,7 +33,9 @@ final case class Unifier(
     rowVars: SymbolId => Boolean = _ => false,
     inferredEffects: SymbolId => Boolean = _ => false,
     rowPairs: List[(EffectRow, EffectRow)] = Nil,
-    rowParam: (SymbolId, Int) => Option[SymbolId] = (_, _) => None
+    rowParam: (SymbolId, Int) => Option[SymbolId] = (_, _) => None,
+    generic: SymbolId => Boolean = _ => false,
+    lost: Set[SymbolId] = Set.empty
 ):
 
   def fresh(numeric: Boolean, default: Option[Type]): (Unifier, Type) =
@@ -157,19 +159,25 @@ final case class Unifier(
 
   /** Rule E8.6: two rows are equal as sets. The entries that only one has go to the last free variable of the other. A
     * row with several variables says less than what each stands for in the end, so the pair is looked at again when
-    * everything is solved (`rowPairs`). An effect that is inferred after typing (`Cleanup`) is not compared.
+    * everything is solved (`rowPairs`). An effect that is inferred after typing (`Cleanup`) is not compared. Where a
+    * row has no place for the read of an owner of a `generic` type, the read is `lost`: the owner takes no resource.
     */
   private def unifyRows(x: EffectRow, y: EffectRow, numeric: Type => Boolean): Solved =
     if x == y then Right(this)
     else
       val ((xs, xv), (ys, yv)) = (entries(x), entries(y))
-      val (met, onlyX, left) = xs.foldLeft((this, List.empty[EffectBound], ys)) { case ((u, only, rest), e) =>
+      val (met, alone, left) = xs.foldLeft((this, List.empty[EffectBound], ys)) { case ((u, only, rest), e) =>
         rest.filter(_.sym == e.sym).sortBy(_ != e).iterator
           .flatMap(o => u.unifyAll(e.args, o.args, numeric).toOption.map(_ -> o)).nextOption()
           .fold((u, e :: only, rest)) { (u1, o) => (u1, only, rest.filterNot(_ == o)) }
       }
-      val (onlyY, vars) = (left, xv.lastOption -> yv.lastOption)
-      val noted = if xv.sizeIs > 1 || yv.sizeIs > 1 then met.copy(rowPairs = (x, y) :: met.rowPairs) else met
+      val vars = xv.lastOption -> yv.lastOption
+      val (lostX, onlyX) = if yv.isEmpty then alone.partition(e => generic(e.sym)) else (Nil, alone)
+      val (lostY, onlyY) = if xv.isEmpty then left.partition(e => generic(e.sym)) else (Nil, left)
+      val noted = met.copy(
+        rowPairs = if xv.sizeIs > 1 || yv.sizeIs > 1 then (x, y) :: met.rowPairs else met.rowPairs,
+        lost = met.lost ++ (lostX ++ lostY).map(_.sym)
+      )
       def give(u: Unifier, v: Int, es: List[EffectBound], tail: List[Type]): Solved =
         val row = es.map(u.asType) ++ tail match
           case List(one) => one
