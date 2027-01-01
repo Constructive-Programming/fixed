@@ -20,7 +20,10 @@ final private[qtt] case class HandleFrame(
     /** Whether its resuming clauses may let a continuation-capturing closure escape. */
     escaping: Boolean,
     /** Entered binders live across a multi-shot operation of a handled effect, with the first such site. */
-    across: mutable.LinkedHashMap[Tree, Span] = mutable.LinkedHashMap.empty
+    across: mutable.LinkedHashMap[Tree, Span] = mutable.LinkedHashMap.empty,
+    /** The failures that its clauses catch, and the depth it is at. */
+    caught: Set[EffectBound] = Set.empty,
+    depth: Int = 0
 )
 
 /** The dynamically scoped part of a walk, restored where the construct that set it ends: the effects handled around

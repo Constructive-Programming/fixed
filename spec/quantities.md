@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.6.48
+**Status:** Draft v0.6.49
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
 **Last revised:** 2027-01-01
+
+**Changes from v0.6.48.** Rule Q7.6: a closure that reads an owner is not used after the owner moved or was released (`E072`), and no abort takes it out of the owner's scope (`E085`). Before, as built, both were accepted and read a released resource.
 
 **Changes from v0.6.47.** Rule Q7.6: a closure that reads an owner made in the function may not leave the owner's scope either, whatever value keeps it (`E085`). Before, as built, only a lambda written as the result of the function was refused, and only where it read a parameter; any other read the resource after its release.
 
@@ -635,7 +637,9 @@ A temporary that a member's call, an operator or a `match` only borrows is clean
 
 Moving a field moves just that field. Siblings remain available. Once a field moves, using the whole owner or moving the field again is `error[E072]`. The current compiler also rejects leaving owned parts behind, splitting an owner differently across branches or moving a part needed by the owner's own `release`. A release body may discharge its own fields individually. For a polymorphic owner, an unsafe split makes its originating parameters duplicating, preventing resource instantiations.
 
-A reusable closure cannot leave the scope of a resource that it reads: a borrowed parameter, or an owner that the scope made and cleans where it ends (`error[E085]`). The value of the scope may be the closure, or keep it: a name given to it, a tuple or a data value that holds it, and the result of a call that was given it, where the type of that result holds a function or is codata. So `range(0, 5) |> map((n) -> n.wrappingAdd(h.n))` is no result of a function that made `h`, and `xs.map((n) -> n.wrappingAdd(h.n))` is one. *As built, two ways out are not seen: a closure given to an abortive operation, and one that is called after an explicit `release` of what it reads.* If the captured parameter is polymorphic, infer a duplicate mode for its source. This permits ordinary instantiations and rejects callers that supply a resource (`error[E072]`).
+A reusable closure cannot leave the scope of a resource that it reads: a borrowed parameter, or an owner that the scope made and cleans where it ends (`error[E085]`). The value of the scope may be the closure, or keep it: a name given to it, a tuple or a data value that holds it, and the result of a call that was given it, where the type of that result holds a function or is codata. So `range(0, 5) |> map((n) -> n.wrappingAdd(h.n))` is no result of a function that made `h`, and `xs.map((n) -> n.wrappingAdd(h.n))` is one. An abort is a way out too: a closure in the payload of an abortive operation, or given to a call whose row can abort with one, has to be caught by a `handle` inside that scope (`error[E085]`).
+
+Within the scope, a closure is used only while what it reads is there. After the owner, or a part of it, moved or was released, on any path that leads there, a use of the closure, or of a value that keeps it, is `error[E072]`, as a use of the owner is. One call cannot be given both an owner and a closure that reads it. *As built, one way out is not seen: a closure given to an operation that resumes, which the handler keeps.* If the captured parameter is polymorphic, infer a duplicate mode for its source. This permits ordinary instantiations and rejects callers that supply a resource (`error[E072]`).
 
 When a named function becomes a value, check its contract at instantiation, including through aliases. Reject a duplicating parameter that may receive an owner, a borrowing parameter whose argument requires cleanup under the function-value calling convention, or an affine-only parameter receiving a mandatory resource. If the instantiation needs inferred cleanup evidence that the function type omits, report `error[E072]`. Plain instantiations remain valid.
 
