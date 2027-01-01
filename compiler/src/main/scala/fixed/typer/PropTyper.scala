@@ -343,8 +343,7 @@ object PropTyper:
     val (subject, ways) = t match
       case Some(Trees.Apply(Trees.Ident(f, _), _, _)) => (s"the call of `$f`", calleeBounds)
       case Some(m: Trees.MethodCall)                  =>
-        val operator = s.types.resolution(m).collect { case Resolution.CapMember(_, id) => id }
-          .flatMap(Ranges.operator(s, _, m)).map(symbol)
+        val operator = Ranges.operator(s, m).map(symbol)
         val receiver = s.typeOf(m.receiver).exists(ranged(s, _))
         (s"the call of `${m.method}`", operator.fold(calleeBounds)(wayOut(_, receiver, effects.contains("Overflow"))))
       case Some(m: Trees.MemberCall) => (s"the call of `${m.method}`", calleeBounds)

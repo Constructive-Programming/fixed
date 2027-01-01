@@ -134,7 +134,19 @@ fn main() -> () with Console + Rounding =
 
 It prints `12.5` and `50`. A call performs `Rounding` only where the prover does
 not show that the result is exact: `half(100)` performs nothing, and nor does
-`half(c)` under `if c % 2 == 0`.
+`half(c)` under `if c % 2 == 0`. Arithmetic on floats and decimals has the same
+proofs. Where the operands are literals and integers that became floats, their
+types usually say enough:
+
+```fixed
+fn middle(a: u32, b: u32) -> f64 = (a.toF64() + b.toF64()) / 2.0
+
+fn doubled(x: f64) -> f64 with Rounding =
+    if (-1000.0).ieeeLt(x) && x.ieeeLt(1000.0): x * 2.0 else: rounded(1000.0)
+```
+
+`x * 2.0` performs nothing there, as the condition bounds `x`. Without one it
+performs `Rounding`, because twice a very large `f64` is an infinity.
 
 ## Handlers that resume
 

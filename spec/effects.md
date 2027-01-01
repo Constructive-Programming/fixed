@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.88
+**Status:** Draft v0.3.89
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
 **Last revised:** 2027-01-01
+
+**Changes from v0.3.88.** Rule E3.6.k: the prover removes `Rounding` from arithmetic on floats and decimals whose exact result the type has (user's request of 2027-01-01): `n.toF64() * 0.5` with `n: u32`, and `x * 2.0` where conditions bound `x`. Before, such an operation performed it whatever its values. What the numbers of a type are, the type says itself, by `Precision` (`spec/stdlib.md` Rule S4.9.p). Rule E3.6.e.7: a float that may be negative and is below an integer is, truncated, at most that integer; before, its truncation had no bound from above.
 
 **Changes from v0.3.87.** Rule E3.6.k: the prover removes `Rounding` where it shows that a value is exact (user's request of 2027-01-01): `n.toF64()` with `n` from -2^53 to 2^53, and `rounded(x)` under a condition that a call does not meet. Before, no proof removed it. Rules E3.6.e.1 and E3.6.e.4: the effect summary table covers it as the other two; and a call in a body of a `fn` whose effect is never removable, or that has no body, has an entry, that the conditions which lead to it do not hold, as an operation performed by name has, and neither has one under no condition. `f64.fromI64(n)` and `f32.fromI64(n)` perform no `Overflow`, as Rule E3.6.c says; as built, they did.
 
@@ -502,6 +504,7 @@ Only a condition known to be true counts. One known to be false does not state i
 The goals of Rule E3.6.e.6 and of reads (`spec/stdlib.md` Rules S4.16.e and S4.16.f) take `u.truncateToU64()`, `u.truncateToI64()` and `u.truncateToU8()` as one integer `d` wherever they are written, with these premises:
 
 - `d < e` where `u.ieeeLt(e.toF64())` and `u` is not negative: known to be at least a literal that is not negative, or the conversion of an unsigned integer;
+- `d <= e` where `u.ieeeLt(e.toF64())` and `u` may be negative;
 - `e <= d` where `e.toF64().ieeeLt(u)`;
 - the same for a whole literal in place of `e.toF64()`; `ieeeLe` gives `d <= e` and `e <= d` for one of at most 2^24, which both float types have exactly.
 
@@ -552,7 +555,7 @@ It is performed by:
 
 | Operation | On | Not performed where |
 |---|---|---|
-| `+`, `-`, `*`, `/` and `add`, `sub`, `mul`, `div` | `f32`, `f64`, `Decimal64` | |
+| `+`, `-`, `*`, `/` and `add`, `sub`, `mul`, `div` | `f32`, `f64`, `Decimal64` | the prover shows that the type has the exact result (below) |
 | `checkedAdd`, `checkedSub`, `checkedMul`, `checkedDiv` | the same | |
 | `sqrt`, `sin`, `cos`, `exp`, `log` | `f32`, `f64` | |
 | `roundTo` (`spec/stdlib.md` Rule S4.9.o) | `f32`, `f64`, `Decimal64` | |
@@ -574,7 +577,14 @@ Nothing else performs it *(author's choices)*: `%` and `-a`, which are exact; co
 - `Decimal64.fromI64(n)` and `fromU64(n)`: `n` is from -10^16 to 10^16. `Decimal64.fromDecimal(digits, exponent)`: `digits` is, and `exponent` is at least -398. The bodies in the prelude say so with `if … : d else: rounded(d)`, and nothing in the compiler knows these numbers.
 - Any `fn` or member of a program that calls `rounded` under a condition: a call performs `Rounding` unless the caller shows that the condition does not hold there.
 
-So `n.toF64()` with `n: u64 is below(1000)` performs nothing, and `(n % 1000).toF64()` with any `n`. The prover reads no float and no digits of a decimal, so it never shows that `+`, `-`, `*`, `/`, `parse` or `roundTo` is exact: `x * 2.0` performs `Rounding`. Nor does it where the operation is in a lambda whose element it knows nothing of.
+- `+`, `-`, `*` or `/` on a type that satisfies `Precision` (`spec/stdlib.md` Rule S4.9.p), which states its radix, its `whole` and its `places`: the exact result is one of the type's numbers, and then the operation gives it. Two ways show it *(author's choices)*:
+  1. **Both operands are values the prover reads:** a literal (at a float type, the float it gives), an integer that became a value of the type (`toF64`, `toF32`, `fromI64`, `fromU64`, `fromDecimal` with a constant exponent), a `let` of one of these, a negation of one, or such an operation on two of them. Each is an integer, its digits, times a power of the radix: with `n: u32`, `n.toF64() * 0.5 + 1.0` is `(n + 2) * 2^-1`. The goal is that the digits of each result in it are from `-whole` to `whole`, with at most `places` of them after the point. The types of the integers settle most goals, and the prover the rest, from what is known there. A divisor is a constant, and its prime factors are those of the radix: `/ 4.0` at any of the three types, `/ 100.0` at `Decimal64` alone, and `/ 3.0` at none.
+  2. **One operand is a float that the prover does not read, the other a constant power of the radix:** `x * 2.0`, `x / 4.0`. That keeps the digits of `x`, so the goal is that the result is neither too great nor too small. Where it makes `x` greater, conditions bound `x` on both sides (Rule E3.6.e.7), its distance from zero times the power below `whole`; where it makes it smaller, they show that `x` is at least 1 or at most -1. By 1 or -1 it needs no condition.
+- A conversion to a float type from a type with `Precision` whose numbers are all among those of the target: `f32` to `f64`.
+
+So `n.toF64()` with `n: u64 is below(1000)` performs nothing, and `(n % 1000).toF64()` with any `n`, and `cents / 100.0` with `cents = Decimal64.fromI64(c.toI64())` and `c: i32`. What integers decide and the prover does not show is an entry of the effect summary table, which the callers may prove.
+
+`x * 2.0` with an `x: f64` of which nothing is known performs `Rounding`, and not for want of a proof: twice 10^308 is beyond `f64`, which gives an infinity, and half of the least `f64` above zero is zero. Nothing shows that `parse`, `roundTo` or an operation on two unknown floats is exact. Nor does the prover show it where the operation is in a lambda whose element it knows nothing of, or of a product of two integers that conditions bound and not their types, as for the `Overflow` of `a * b`. The effect `Overflow` of `Decimal64` stays: only `Rounding` is removed, which aborts nothing, so that a type whose `Precision` is wrong loses a mark and no check.
 
 ```fixed
 data Cents:

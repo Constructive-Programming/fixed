@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.80
+**Status:** Draft v0.3.81
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2027-01-01
+
+**Changes from v0.3.80.** New Rule S4.9.p (user's request of 2027-01-01 for proofs that arithmetic on floats and decimals is exact): `cap Precision`, the numbers that a type which rounds has. `f32`, `f64` and `Decimal64` satisfy it.
 
 **Changes from v0.3.79.** §4.9 (user's request of 2027-01-01): a literal may have an exponent, `fromDecimal` takes one (`fromDecimal(digits, exponent)`, `1.25` is `fromDecimal(125, -2)`), and `FromDecimal` extends `FromInteger`. A type has literals where it satisfies `FromInteger`, no longer where it satisfies `Numeric`: `BigDecimal`, which satisfies `FromDecimal`, and a type parameter bounded by `Decimal` have them. New Rule S4.15.g. Rule S4.20.g: the exponents at which a literal performs `Overflow`.
 
@@ -277,6 +279,7 @@ It does **not** specify:
 | `ToFloat`     | cap  | A number as a float, `toF64`, `toF32` (Rule S4.9.j); every numeric type satisfies it |
 | `ToInteger`   | cap  | An integer in another integer type, its value unchanged, `toU16`, `toI64` (Rule S4.9.l); every integer type satisfies it |
 | `Rounded`     | cap  | A number with a given count of digits after the point: its text, `fixed`, `scientific` (Rule S4.10.c), and its value, `roundTo` (Rule S4.9.o); `f32`, `f64` and `Decimal64` satisfy it |
+| `Precision`   | cap  | Which numbers a type that rounds has: `radix`, `whole`, `places` (Rule S4.9.p); `f32`, `f64` and `Decimal64` satisfy it |
 | `Hexadecimal` | cap  | The digits of an integer in base 16, `hex` (Rule S4.10.c); every integer type satisfies it |
 | `Bits`        | cap  | Exact-width mask and total shift operations: `and`, `or`, `xor`, `not`, `shiftLeft`, `shiftRightLogical` (Rule S4.9.m); every integer type satisfies it |
 | `SignedBits`  | cap  | Extends `Bits` with `shiftRightArithmetic` (Rule S4.9.m); signed integer types only |
@@ -1086,6 +1089,25 @@ pub cap Rounded:
 
 It rounds to the nearest, and of two as near to the one whose last digit is even, as every operation here does. `f32`, `f64` and `Decimal64` satisfy it. At `Decimal64` the result is exact: `(2.675 is Decimal64).roundTo(2)` is `2.68`, and `19.99 * 1.21` rounded to 2 is `24.19`. A float type does not have most decimals, so there the result is the float nearest to the decimal that `fixed(n)` writes: `(2.675).roundTo(2)` is `2.67`, since the `f64` is below 2.675. NaN and the infinities stay as they are. It follows that `x.roundTo(n).fixed(n)` is `x.fixed(n)`, which `modes/decimal64_places` checks on values and no law states *(as built)*. The result is never beyond the range of the type, so no `Overflow` is performed. To round to tens or hundreds a program divides first: `(x / 100).roundTo(0) * 100`.
 
+**Rule S4.9.p (The numbers of a type that rounds).** A type that satisfies `Precision` says which numbers it has:
+
+```fixed
+pub cap Precision:
+    Self.fn radix -> u64
+    Self.fn whole -> u64
+    Self.fn places -> u64
+```
+
+They are `digits * radix^e`, for every integer `digits` from `-whole` to `whole` and every integer `e` from `-places` to a greatest one that is not negative. The type promises two things: each of its values is one of these or none of the numbers (a NaN, an infinity), and `+`, `-`, `*` and `/` give the exact result where it is one of these. IEEE 754 promises both.
+
+| Type | `radix` | `whole` | `places` |
+|---|---|---|---|
+| `f32` | 2 | 2^24 | 149 |
+| `f64` | 2 | 2^53 | 1074 |
+| `Decimal64` | 10 | 10^16 | 398 |
+
+The compiler reads the three to show that an operation performs no `Rounding` (`spec/effects.md` Rule E3.6.k), and it knows these numbers from nowhere else. A program's own type may satisfy it, and its `rounded` is then removed the same way. Nothing checks the promise *(as built)*: no law states it, and one that is wrong removes a mark that should stay. Each body is a constant; of one that is not, the compiler reads nothing.
+
 ### 4.10 `cap Show`
 
 ```fixed
@@ -1788,6 +1810,7 @@ pub Decimal64 satisfies Eq              // derived: equality of values, by Rule 
 pub Decimal64 satisfies Substitutive
 pub Decimal64 satisfies Ord             // `compare` by value; its laws assumed (Rule S4.20.d)
 pub Decimal64 satisfies Show            // the canonical text of Rule S4.15.c
+pub Decimal64 satisfies Precision       // radix 10, whole 10^16, places 398 (Rule S4.9.p)
 pub Decimal64 satisfies Rounded         // `fixed`, `scientific`, `roundTo` (Rules S4.10.c, S4.9.o)
 pub Decimal64 satisfies Limits          // ±9.999999999999999e384
 pub Decimal64 satisfies Numeric

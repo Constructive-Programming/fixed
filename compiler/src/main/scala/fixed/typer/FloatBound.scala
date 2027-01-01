@@ -100,7 +100,8 @@ final private[typer] class FloatBounds(
   private val reading = scala.collection.mutable.Set.empty[String]
 
   /** The float `u` truncated to a `vt`, one variable wherever it is written. It is at least each integer `u` is known to
-    * be at least; where `u` is not negative, it is below each that `u` is below, since it is not above `u`.
+    * be at least, and at most each that `u` is at most; where `u` is not negative, it is below each that `u` is below,
+    * since it is not above `u`.
     */
   def truncated(u: Tree, scope: Map[String, SymbolId], vt: VarType): Term =
     goal.path(u, scope).filter(_ => FloatBound.isFloat(s, u)).fold(goal.fresh(vt)) { p =>
@@ -110,12 +111,13 @@ final private[typer] class FloatBounds(
         val known = of(u, scope)
         val above = known.collect { case (b, code) if b.positive => code }
         for
-          (b, code) <- known if !b.upper || above.nonEmpty
+          (b, code) <- known
           e <- b.integer.flatMap(goal.term(_, _))
-          op = if !b.upper then CmpOp.Ge else if b.strict then CmpOp.Lt else CmpOp.Le
+          below = b.upper && b.strict && above.nonEmpty
+          op = if !b.upper then CmpOp.Ge else if below then CmpOp.Lt else CmpOp.Le
         do
           val bound = goal.reliance.on(code, List(Formula.Cmp(op, Term.Var(name), e)))
-          goal.hyps ++= goal.reliance.on(if above.contains(Nil) then Nil else above.flatten, bound)
+          goal.hyps ++= goal.reliance.on(if !below || above.contains(Nil) then Nil else above.flatten, bound)
         val _ = reading.remove(name)
       Term.Var(name)
     }

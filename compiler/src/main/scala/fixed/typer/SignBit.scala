@@ -29,7 +29,7 @@ private[typer] object SignBit:
   /** `entry`, the obligation of `goal`, if `goal` says that a value is at most some number and nothing in the obligation
     * can prove it, so that the prover is not asked: it has no variable of a type within that number, and no constant
     * from 2 to one more than that number (`v < 2^63`) in a premise or in the value. Most goals of a function that its
-    * callers prove are so, and most of an integer that becomes a float ([[Ranges.held]]).
+    * callers prove are so, and most of an integer that becomes a float ([[Exactness]]).
     */
   def unbounded(goal: Formula, entry: => Option[Obligation]): Option[Obligation] =
     val most = goal match

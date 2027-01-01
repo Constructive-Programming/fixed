@@ -170,7 +170,7 @@ class FloatsSuite extends munit.FunSuite, TyperTestSupport:
     val orders =
       "fn d() -> f32 with Rounding =\n    let z = 2.0\n    let r = z.sqrt()\n    let _ = takesF32(z)\n    r\n" +
         "fn e() -> f32 with Rounding =\n    let z = 2.0\n    let _ = takesF32(z)\n    z.sqrt()\n" +
-        "fn g() -> f32 with Rounding =\n    let z = 2.0\n    let _ = z.show()\n    let _ = z.add(1.0)\n    takesF32(z)\n" +
+        "fn g() -> f32 with Rounding =\n    let z = 2.0\n    let _ = z.show()\n    let _ = z.add(0.1)\n    takesF32(z)\n" +
         "fn h() -> f64 with Rounding =\n    let n = 4\n    (n + 2.5).sqrt()\n"
     assertEquals(diags(takes + orders), Nil, "the call and the use fix f32 in either order")
     val twice = "cap Twice:\n    fn twice -> Self\ni64 satisfies Twice:\n    fn twice -> i64 = self\n"

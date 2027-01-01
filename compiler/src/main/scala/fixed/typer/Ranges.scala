@@ -37,7 +37,7 @@ object Ranges:
       case _                                                                   => false
     OpenTypes.of(s, t.span, ty) match
       case _ if MemberBodies.literal(t).isDefined => folded(s, t)
-      case f if Unifier.isFloat(f)                => rounded(s, t)
+      case f if Unifier.isFloat(f)                => Exactness.shown(rounded(s, t), t, Some(f))
       case Type.PrimType(n)                       =>
         bounded(n).fold(s) { vt =>
           if constant(s, t) then folded(s, t)
@@ -134,6 +134,12 @@ object Ranges:
       case Nil if name == "negate" => Some(Trees.UnaryOp(Trees.UnaryOperator.Neg, t.receiver, t.span))
       case _                       => None
     }
+
+  /** [[operator]] of the member that the call `t` was resolved to. */
+  private[typer] def operator(s: TyperState, t: Tree): Option[Tree] = t match
+    case m: Trees.MethodCall =>
+      s.types.resolution(m).collect { case Resolution.CapMember(_, id) => id }.flatMap(operator(s, _, m))
+    case _ => None
 
   /** The binary operator each member of `Numeric` with `Overflow` or `DivideByZero` stands for. */
   private val binary =
@@ -457,7 +463,7 @@ object Ranges:
     * table may remove its effects there, which must be shown absent (`spec/properties.md` Rule P4.2).
     */
   def builderCall(s: TyperState, t: Tree, on: Option[Type] = None)(using ctx: Context): TyperState =
-    run(s, t, on).fold(s) { (id, args) =>
+    val called = run(s, t, on).fold(s) { (id, args) =>
       val fits = !s.known.reaches(id, ctx.caller)
       lazy val now = s.types.boundOf(id).flatMap(summaryOf(s, id, _))
       val taken = Option.when(fits)(s.known.summaries.get(id).orElse(now)).flatten
@@ -472,6 +478,7 @@ object Ranges:
       ReadTables.call(called, t, site)
       has(called, t, taken.map(_ => Elem(t, ctx, args, Some(id))))
     }
+    Exactness.shown(called, t, on)
 
   /** The `fn` call `t` names, if it calls one by name. */
   private[typer] def callee(s: TyperState, t: Trees.Apply)(using ctx: Context): Option[SymbolId] = t.fn match
@@ -767,44 +774,23 @@ object Ranges:
     case _ if ctx.erased                                     => s
     case _ => Effects.perform(s, EffectRow(effect(s, "Rounding").toList), t.span)
 
-  /** [[exact]] of a typed call `t` of the member that `origin` names, if it names one. */
+  /** A typed call `t` of the member that `origin` names of the primitive type `on`, without an effect that it cannot
+    * perform there ([[exact]], [[Exactness]]).
+    */
   def exactly(typed: (TyperState, Type), t: Tree, on: Type, origin: Resolution)(using Context): (TyperState, Type) =
     origin match
-      case Resolution.CapMember(_, m) => (exact(typed._1, t, on, typed._1.symbols(m)), typed._2)
-      case _                          => typed
+      case Resolution.CapMember(_, m) =>
+        (Exactness.shown(exact(typed._1, t, on, typed._1.symbols(m)), t, Some(on)), typed._2)
+      case _ => typed
 
-  /** `s` without the `Rounding` of `t`, a call of a prelude member on the primitive type `on` whose result every such
-    * value has: all of an integer type's, and a conversion to a float type whose significand holds each value, or this
-    * one, which the prover shows ([[held]]).
+  /** `s` without the effects that `t`, a call of a prelude member on the primitive type `on`, never performs: no member
+    * of an integer type rounds but its conversion to a float, and a float has a number near every integer.
     */
-  private def exact(s: TyperState, t: Tree, on: Type, member: Denotation)(using Context): TyperState =
-    def done = dropped(s, t.span, List("Rounding"))
-    def most(float: String) = BigInt(1) << (if float == "f32" then 24 else 53)
-    (s.unifier.resolve(on), s.symbols.preludeName(member.owner), t) match
-      case (Type.PrimType(n), "ToFloat", m: Trees.MethodCall) =>
-        val to = member.name.stripPrefix("to").toLowerCase
-        if n == "f32" || n == to || bounded(n).exists(_.hi <= most(to)) then done
-        else if bounded(n).isDefined then held(s, t, m.receiver, most(to))
-        else s
-      case (Type.PrimType(n @ ("f32" | "f64")), "FromInteger", c: Trees.MemberCall) =>
-        c.args.toList.flatten.headOption.fold(s)(held(dropped(s, t.span, List("Overflow")), t, _, most(n)))
-      case (Type.PrimType(n), _, _) if bounded(n).isDefined => done
-      case _                                                => s
-
-  /** `t`, the conversion of integer `n` to a type that has every integer from `-most` to `most`: the goal that `n` is
-    * one, whose proof removes `Rounding`.
-    */
-  private def held(s: TyperState, t: Tree, n: Tree, most: BigInt)(using ctx: Context): TyperState =
-    val g = RangeGoal(s, ctx, t.span)
-    val goal = g.term(n, ctx.local).map(v =>
-      Formula.And(Formula.Cmp(CmpOp.Ge, v, Term.Const(-most)), Formula.Cmp(CmpOp.Le, v, Term.Const(most)))
-    )
-    g.assumeFacts()
-    goal.filterNot(_ => ctx.erased).zip(effect(s, "Rounding")).fold(s) { (fits, e) =>
-      g.left(fits, "Rounding").fold(dropped(s, t.span, List("Rounding")))(ob =>
-        EffectTables.enter(s, t.span, e.sym, List(ob))
-      )
-    }
+  private def exact(s: TyperState, t: Tree, on: Type, member: Denotation): TyperState =
+    (s.unifier.resolve(on), s.symbols.preludeName(member.owner)) match
+      case (Type.PrimType("f32" | "f64"), "FromInteger")                       => dropped(s, t.span, List("Overflow"))
+      case (Type.PrimType(n), cap) if bounded(n).isDefined && cap != "ToFloat" => dropped(s, t.span, List("Rounding"))
+      case _                                                                   => s
 
   private def isArith(op: Trees.BinOperator): Boolean =
     import Trees.BinOperator.*

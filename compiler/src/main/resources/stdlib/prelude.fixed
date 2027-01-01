@@ -449,6 +449,14 @@ cap Rounded:
     fn scientific(places: u64) -> String
     fn roundTo(places: u64) -> Self with Rounding
 
+// The numbers of a type that rounds (spec/stdlib.md Rule S4.9.p): `digits * radix^e`, for every `digits` from -whole to
+// whole and every `e` from -places to a greatest one, which is not negative. An operation whose exact result is one of
+// them gives it. By these constants the compiler shows that an operation rounds nothing (spec/effects.md Rule E3.6.k).
+cap Precision:
+    Self.fn radix -> u64
+    Self.fn whole -> u64
+    Self.fn places -> u64
+
 // The digits of an integer in base 16; of a negative one, those of its two's complement (spec/stdlib.md Rule S4.10.c).
 cap Hexadecimal:
     fn hex -> String
@@ -1794,6 +1802,10 @@ Decimal64 satisfies Rounded:
         $pointed(b >= 9223372036854775808, ds, 0, places.wrappingAdd(1), 1).concat("e")
             .concat($exponentText(whole.wrappingSub(1)))
     fn roundTo(places: u64) = $marked($d64($d64To(self.bits, places)))
+Decimal64 satisfies Precision:
+    Self.fn radix = 10
+    Self.fn whole = 10000000000000000
+    Self.fn places = 398
 Decimal64 satisfies Limits:
     Self.fn min = $d64(17869024322337701887)
     Self.fn max = $d64(8645652285482926079)
@@ -1865,6 +1877,14 @@ u32 satisfies Show:
     fn show = $natural(self.toU64(), false)
 u64 satisfies Show:
     fn show = $natural(self, false)
+f32 satisfies Precision:
+    Self.fn radix = 2
+    Self.fn whole = 16777216
+    Self.fn places = 149
+f64 satisfies Precision:
+    Self.fn radix = 2
+    Self.fn whole = 9007199254740992
+    Self.fn places = 1074
 f32 satisfies Show:
     fn show = $shownFloat(self.toF64())
 f64 satisfies Show:
