@@ -21,7 +21,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       check(name, java.nio.file.Files.readString(Path.of("examples", s"$name.fixed")), golden("out"), golden("in"))
   }
 
-  /** Every runtime benchmark in `bench/runtime`, each against its committed result. */
+  /** Every runtime benchmark in `bench/runtime`, each against its committed result; [[LoansSuite]] has four of them. */
   private val runtime = Path.of("bench", "runtime")
 
   /** Reuses without a test, `rc == 1` tests passed, tests failed, and witness calls. */
@@ -221,7 +221,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     */
   private val digits = Map("strings" -> (5888890 + 5), "records" -> 115, "generic_sum" -> 13)
 
-  corpus(runtime).foreach { name =>
+  corpus(runtime).filterNot(LoansSuite.benchmarks.contains).foreach { name =>
     test(s"$runtime/$name prints its expected result"):
       val input = java.nio.file.Files.readString(runtime.resolve(s"$name.input"))
       val shown =
@@ -341,7 +341,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
   }
 
   test("every benchmark has its reuse sites and allocations pinned"):
-    val bench = corpus(runtime).toSet
+    val bench = corpus(runtime).toSet -- LoansSuite.benchmarks.keySet
     assertEquals(bench, reuseSites.keySet)
     assertEquals(bench, allocations.keySet ++ placed.keySet)
 
