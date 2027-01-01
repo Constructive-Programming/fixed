@@ -169,6 +169,18 @@ static __attribute__((noinline)) void free_moved(fx_header *h, uint32_t moved) {
     STAT(count.free++);
 }
 
+/* Test builds: what a static or frame cell refers to has no count. */
+static inline void check_uncounted(fx_header *h, uint32_t refs) {
+#ifdef FX_CHECK_FREE
+    for (; refs; refs &= refs - 1) {
+        fx_header *c = slot_at(h, __builtin_ctz(refs));
+        fx_dup(c); /* stops on a freed cell or an unfilled hole */
+        if (c && c->rc > 0) fx_die("internal error: a static or frame cell refers to a counted cell", 103);
+    }
+#endif
+    (void)h, (void)refs;
+}
+
 /* The end of a cell taken apart: freed with its other children where it is uniquely held (a free,
    not a count operation); released where it is shared, and the moved references duplicated. A static or
    frame cell needs neither: it refers only to static and frame cells (spec/memory_management.md Rule
@@ -185,13 +197,7 @@ void fx_drop_moved(fx_header *h, uint32_t moved) {
         dup_moved(h, moved);
         return;
     }
-#ifdef FX_CHECK_FREE
-    for (uint32_t refs = moved; refs; refs &= refs - 1) {
-        fx_header *c = slot_at(h, __builtin_ctz(refs));
-        fx_dup(c); /* stops on a freed cell or an unfilled hole */
-        if (c && c->rc > 0) fx_die("internal error: a static or frame cell refers to a counted cell", 103);
-    }
-#endif
+    check_uncounted(h, moved);
 }
 
 /* Code the compiler proved unreachable (a `match`'s excluded arm, a type with no value): test builds stop
@@ -207,7 +213,14 @@ void *fx_reuse_excl_moved(fx_header *h, uint32_t moved) {
     check_filled(h);
     check_live(h);
 #ifdef FX_CHECK_EXCL
-    if (h->rc != 1) fx_die("internal error: reused a cell that is not exclusively owned", 103);
+    /* A frame cell may be built again in place, a static one not: only FX_CHECK_FRAME tells them apart. */
+#ifdef FX_CHECK_FRAME
+    bool frame = on_frame_stack(h);
+#else
+    bool frame = h->rc < 0;
+#endif
+    if (h->rc != 1 && !frame) fx_die("internal error: reused a cell that is not exclusively owned", 103);
+    if (frame) check_uncounted(h, h->refs | moved);
 #endif
     STAT(count.reuse_excl++);
     return reclaim_but(h, moved);
@@ -236,8 +249,7 @@ void *fx_reuse(fx_header *h) { return fx_reuse_moved(h, 0); }
 void *fx_alloc_at(void *token, uint32_t tag, uint32_t refs, int64_t payload) {
     if (!token) return fx_alloc(tag, refs, payload);
     check_not_aborting();
-    fx_header *h = (fx_header *)token;
-    h->rc = 1;
+    fx_header *h = (fx_header *)token; /* its count is 1, or a frame cell's (fx_reuse_excl_moved) */
     h->tag = (uint16_t)tag; /* the block keeps its size */
     h->refs = refs;
     return h;

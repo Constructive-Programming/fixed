@@ -754,7 +754,7 @@ def main (args : List String) : IO UInt32 := do
     for (k, n) in counts.mergeSort (·.1 ≤ ·.1) do println! "  {n} {k}"
   -- The programs are there to do each of these.
   let all := ["a call given an area", "a call given its caller's destination", "a call given null", "a frame cell with a hole", "a hole of an outer frame filled",
-    "a closure asked for its code"]
+    "a closure asked for its code", "a frame cell taken without a test"]
   if count ≥ 1000 then for what in all do
     if (did.lookup what).isNone then println! "no program does this: {what}"; return 1
   return if faults = 0 then 0 else 1

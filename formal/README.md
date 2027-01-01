@@ -267,6 +267,8 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
 - `exec_no_leak`: once such a program owns nothing, no counted cell is left.
 - `held_live`, `part_lend`: a part of a value lives as long as the program owns the value, and a `dup` and a `drop` of
   the part between leave the heap as it was. So the compiler may leave both out (Rule PR5.4.b).
+- `rebuild_ok` (`Cells.lean`): a frame cell rebuilt in place from cells of its own scope and static ones leaves
+  every count exact, and held nothing that has one (Rule MM11.4, F3).
 - `exclusive_iff` (`Cells.lean`): a count of 1 is exclusive ownership (Q4.1.b, PR6.3).
 - `reset_ok`: resetting a frame owes no drop, given what a frame cell may hold as
   built (Rule MM4.2). With `fill_ok` this covers frame cells with holes (Rule MM7.1):
@@ -548,7 +550,15 @@ on a frame, and needs no `drop`. The checker accepts
   not go into it. A function does not give its own frame to itself in tail position, as that
   frame ends. Code called through a pointer, and a runtime function that takes over its
   arguments, are given no cell that may be on a frame;
-- *reuse:* no frame or destination cell is taken without a test (`fx_reuse_excl`). With the
+- *reuse:* a cell that may be on a frame is taken without a test (`fx_reuse_excl`) only where it is one of an
+  argument, and the new cell then takes static ones and cells of the same area only. Which arguments of a function are
+  of one area at every call is assumed and withdrawn as the rest is: both on the heap, both cells of the caller's own
+  frame that reach no other, or both of arguments of the caller for which the same holds. After that nobody reads the
+  cell, or one that it reaches or is reached from, in the caller either, nor is one given to another parameter of the
+  same call. What a function that takes a whole value may have reused includes every cell that shares a part with it:
+  the checker follows a part through a cell it is put into, the result of branches, a hole that a callee fills, and the
+  result of a call, for which it finds which arguments may share a cell with it (`Sig.shares`). It takes two fields read
+  out of one cell for different cells: that a cell reused without a test was held once is not looked for (below). A text (`fx_str_append`) is never on a frame: no `k` makes one. With the
   test, a frame cell is left alone and the new one is made on the heap;
 - *an abort:* after a call that may have aborted before it filled a hole, the cell is not read
   or handed on before a test says that no abort is pending. A handler tests at once whether
@@ -572,8 +582,8 @@ put in, three that disregard one rule, and three of the right programs of
 `Counting/Examples.lean` with faults put in. It runs each on up to 60 paths and fails if the
 checker accepts one that a run stops, which it first makes small. It counts how many
 accepted programs ran well and did each of these: gave a call an area, its caller's
-destination, or null; took the address of a hole of a frame cell; filled one of an outer
-frame. It fails if no program does one of these.
+caller's destination, or null; took the address of a hole of a frame cell; filled one of an outer
+frame; took a frame cell without a test. It fails if no program does one of these.
 
 ```sh
 cd formal && lake build counting-runs && .lake/build/bin/counting-runs [programs] [seed]
@@ -587,7 +597,7 @@ faults is that test, and faults put into `Rc.scala` on purpose
 (`docs/plans/implementation-plan.md`, "Lean proofs"). The test covers small programs, runs
 a `switch` by its cell's number of fields, as the export has no tags, and gives no verdict
 on a run that is too long or goes wrong in a way the checker does not look for. The checker
-does not look for: that a cell reused without a test (`fx_reuse_excl`), or an array
+does not look for: that a heap cell reused without a test (`fx_reuse_excl`), or an array
 written without one (`fx_array_alone`), is held once, which `FX_CHECK_EXCL` tests at run time; which of the two scratch stacks a cell is
 on (`FX_CHECK_FRAME`), as a run has a frame for each call; reading a field of the null an
 aborted call returned; the witness a slot's `dup` goes through; the order of drops; code generation after it.

@@ -27,17 +27,43 @@ structure Facts where
   long : Bool := true
   /-- It outlives this call. -/
   outlives : Bool := true
+  /-- Static, or a cell of the function's own frame; so is all that it reaches. -/
+  mine : Bool := false
+  /-- Static, or of the area of one of these arguments, and so is all that it reaches: `Sig.apart` says which
+      arguments may be of different ones. -/
+  from' : Option (List Nat) := none
   deriving BEq, Repr, Inhabited
 
 def Facts.both (a b : Facts) : Facts :=
-  ⟨a.free && b.free, a.lasting && b.lasting, a.dest && b.dest, a.long && b.long, a.outlives && b.outlives⟩
+  { free := a.free && b.free, lasting := a.lasting && b.lasting, dest := a.dest && b.dest, long := a.long && b.long
+    outlives := a.outlives && b.outlives, mine := a.mine && b.mine
+    from' := do let is ← a.from'; return is.foldr .insert (← b.from') }
 
-def static : Facts := { free := true, dest := true }
+/-- What holds of a value of which `a` and `b` both hold. -/
+def Facts.also (a b : Facts) : Facts :=
+  { free := a.free || b.free, lasting := a.lasting || b.lasting, dest := a.dest || b.dest, long := a.long || b.long
+    outlives := a.outlives || b.outlives, mine := a.mine || b.mine, from' := a.from' <|> b.from' }
+
+def static : Facts := { free := true, dest := true, mine := true, from' := some [] }
+
+def Facts.isStatic (f : Facts) : Bool := f.free && f.lasting
+
+/-- Both come from arguments of one area, of which some pairs may not be (`apart`). -/
+def together (apart : List (Nat × Nat)) (v w : Facts) : Bool :=
+  match v.from', w.from' with
+  | some is, some js => is.all fun i => js.all fun j => !apart.contains (min i j, max i j)
+  | _, _ => false
+
+/-- No cell that one of the two reaches is of another area than one that the other reaches, the heap being one. -/
+def near (apart : List (Nat × Nat)) (v w : Facts) : Bool :=
+  v.isStatic || w.isStatic || v.lasting && w.lasting || v.mine && w.mine || together apart v w
 
 /-- Whether a cell may hold a value, by what is known of the two (Rules MM4.1, MM4.2). A heap cell holds no
-    frame cell, which it may outlive; a frame cell nothing counted, as its reset gives nothing up. -/
-def holds (cell v : Facts) : Bool :=
-  v.free && v.lasting || cell.lasting && v.lasting || cell.dest && v.dest || !cell.outlives && v.free
+    frame cell, which it may outlive; a frame cell nothing counted, as its reset gives nothing up. A cell of the
+    area of an argument holds cells of that area, which is on the heap or on a frame as a whole. -/
+def holds (apart : List (Nat × Nat)) (cell v : Facts) : Bool :=
+  v.free && v.lasting || cell.lasting && v.lasting || cell.dest && v.dest || !cell.outlives && v.free ||
+    together apart cell v
 
 /-- What a function given `to` knows of an argument. A hole has the facts of its cell. -/
 def Facts.sent (f : Facts) (to : Place) (hole : Bool) : Facts :=
@@ -69,11 +95,15 @@ structure State where
   lender : List (Var × Var) := []
   /-- The others that it is a part of on some path. -/
   also : List (Var × List Var) := []
+  /-- Values that may share a frame cell, by more than what one was read out of: the first is a part of the second. -/
+  within : List (Var × Var) := []
   /-- The variable that holds field `slot` of a variable. -/
   part : List ((Var × Nat) × Var) := []
   /-- Values no count changes: static and frame cells, and what is no reference. A frame cell that is moved
       into another cell with a hole still open leaves the list until that is filled. -/
   free : List Var := []
+  /-- A cell of the function's own frame may have been filled with one of another area. -/
+  mixed : Bool := false
   /-- What else is known of a value; `known` reads it. -/
   facts : List (Var × Facts) := []
   /-- Reuse tokens. -/
@@ -105,6 +135,13 @@ structure Sig where
   /-- It lends its result, a part of these parameters. -/
   lends : Bool := false
   source : List Nat := []
+  /-- The pairs of arguments, the smaller first, that may lie in different areas at a call; one and itself, where its
+      cells may be of several. -/
+  apart : List (Nat × Nat) := []
+  /-- The arguments whose cells it may take without a test: on a frame too, nobody reads one after that. -/
+  spent : List Nat := []
+  /-- The arguments that may share a frame cell with the result. -/
+  shares : List Nat := []
   /-- Its destination is an area at every call. -/
   area : Bool := false
   /-- Entered with no abort pending, it leaves none. -/
@@ -113,7 +150,8 @@ structure Sig where
 
 inductive Demotion where
   | param (f : String) (i : Nat) (known : Facts) | ret (f : String) (known : Facts) | area (f : String) | quiet (f : String)
-  | source (f : String) (i : Nat)
+  | source (f : String) (i : Nat) | apart (f : String) (pair : Nat × Nat) | spent (f : String) (i : Nat)
+  | shares (f : String) (i : Nat)
   deriving Repr, Inhabited
 
 structure Global where
@@ -141,7 +179,7 @@ def State.isFree (s : State) (x : Var) : Bool := s.free.contains (s.root x)
 def State.known (s : State) (x : Var) : Facts :=
   let f := (s.facts.lookup (s.root x)).getD {}
   let free := s.isFree x
-  { f with free, dest := f.dest || free && f.lasting }
+  { f with free, dest := f.dest || free && f.lasting, mine := f.mine && !s.mixed || free && f.lasting }
 
 /-- What `x` was read out of. -/
 def State.lenders (s : State) (x : Var) : List Var := (s.lender.lookup x).toList ++ (s.also.lookup x).getD []
@@ -178,6 +216,35 @@ def State.origins (s : State) (ends : Var → Bool) : Nat → Var → List Var
 
 /-- The variables that own `x`, one for each value that it may be a part of. -/
 def State.owners (s : State) (x : Var) : List Var := s.origins (fun r => s.own.contains r || s.free.contains r) fuel x
+
+/-- Each field read, with what it was read out of, where the two may share a frame cell. -/
+def State.reads (s : State) : List (Var × Var) :=
+  (s.part.map fun ((y, _), z) => (z, y)).filter fun (z, y) => !(s.known z).lasting && !(s.known y).lasting
+
+/-- The other pairs of values that may share a frame cell, the first a part of the second. -/
+def State.links (s : State) : List (Var × Var) :=
+  let lent := (s.lender ++ s.also.flatMap fun (z, ys) => ys.map (z, ·)).filter fun (z, y) =>
+    !(s.known z).lasting && !(s.known y).lasting && !s.part.any fun ((y', _), z') => z' = z && y' = y
+  s.within ++ lent
+
+/-- `seen`, and what the pairs lead to from there, in either direction. A value marked was reached from a field read
+    out of it: its other fields are other cells. -/
+partial def linked (links reads : List (Var × Var)) (seen : List (Var × Bool)) : List (Var × Bool) :=
+  let more := seen.flatMap fun (x, field) =>
+    links.filterMap (fun (z, y) => if z = x then some (y, false) else if y = x then some (z, false) else none) ++
+      reads.filterMap fun (z, y) => if z = x then some (y, true) else if y = x && !field then some (z, false) else none
+  let more := more.eraseDups.filter fun (y, field) => !seen.contains (y, false) && !(field && seen.contains (y, true))
+  if more.isEmpty then seen else linked links reads (more ++ seen)
+
+/-- What may reach a cell of `x`; with `deep` unset, `x` itself: then its parts are left out. -/
+def State.kin (s : State) (x : Var) (deep : Bool) : List Var :=
+  let r := s.root x
+  let up := List.filter fun (_, y) => deep || y ≠ r
+  (linked (up s.links) (up s.reads) [(r, false)]).map (·.1)
+
+/-- `x` may share frame cells with each of `ys`, or be one of them. -/
+def State.tie (s : State) (x : Var) (ys : List Var) : State :=
+  { s with within := (ys.filter fun y => !(s.known y).lasting).flatMap (fun y => [(s.root y, x), (x, s.root y)]) ++ s.within }
 
 /-- `x` may reach an unfilled hole. A cell with one has one reference, so what reaches it holds it. -/
 def State.holed (s : State) (x : Var) : Bool :=
@@ -255,6 +322,8 @@ def lend (s : State) (into : Var) (a : Atom) : State :=
   | .var x .counted =>
     let r := s.root x
     let moved := s.free.contains r && s.aborted.holed r
+    let s := if (s.known r).lasting then s else
+      { s with within := (r, into) :: s.links.filter (fun l => l.1 = r && !s.within.contains l) ++ s.within }
     if s.usable fuel r && !moved then s else
       { s with lender := (r, into) :: s.lender.filter (·.1 ≠ r), free := if moved then s.free.filter (· ≠ r) else s.free }
   | _ => s
@@ -269,7 +338,7 @@ def settle (s : State) : State :=
 def store (s : State) (cell : Facts) (a : Atom) : M Unit := do
   if let .var x .counted := a then
     let v := s.known x
-    unless s.markers.contains (s.root x) || holds cell v do
+    unless s.markers.contains (s.root x) || holds g.sig.apart cell v do
       throw <| if !cell.lasting && !v.free then
         s!"{shown names x}, a counted reference, is stored in a cell that may be on a frame"
       else s!"{shown names x}, which may be on a frame, is stored in a cell that may outlive it"
@@ -278,16 +347,27 @@ def store (s : State) (cell : Facts) (a : Atom) : M Unit := do
 def lasts (s : State) (a : Atom) (what : String) : M Unit := do
   if let .var x .counted := a then unless (s.known x).lasting do throw s!"{shown names x}, which may be on a frame, {what}"
 
-/-- A cell `x` with fields `as`; `area`: this function's destination is one. -/
-def build (s : State) (x : Var) (place : Place) (area : Bool) (as : List Atom) : M State := do
+/-- `y` may be taken without a test: on a frame too it is gone then, with what it is a part of, and with its parts if
+    a callee takes it (`deep`), which may take them as well. -/
+def spend (s : State) (y : Var) (deep : Bool) : M State := do
+  if (s.known y).lasting then return s
+  let gone := s.kin y deep
+  for (p, i) in g.self.params.zipIdx do if gone.contains p.var then
+    if p.borrowed then throw s!"{shown names y}, which is lent, is reused without a test"
+    unless g.sig.spent.contains i do demote (.spent g.self.name i)
+  return { s with free := s.free.filter fun z => (s.known z).isStatic || !gone.contains z }
+
+/-- A cell `x` with fields `as`, in the memory of a cell of which `old` is known if that was taken without a test;
+    `area`: this function's destination is one. -/
+def build (s : State) (x : Var) (place : Place) (area : Bool) (as : List Atom) (old : Option Facts := none) : M State := do
   let marker := fun (a : Atom) => match a with | .var y _ => s.markers.contains (s.root y) | _ => false
   let blanks := (as.zipIdx.filter fun (a, _) => match a with | .var _ _ => false | _ => true).map fun (_, i) => (x, i)
   let holes := (as.zipIdx.filter fun (a, _) => marker a).map fun (_, i) => (x, some i)
-  let cell : Facts := if as.isEmpty then static else match place with
+  let cell : Facts := if as.isEmpty then static else old.getD <| match place with
     | .heap => {}
-    | .own => { free := true, lasting := false, long := false, outlives := false }
+    | .own => { free := true, lasting := false, long := false, outlives := false, mine := as.all fun a => marker a || (known s a).mine }
     | .dest => { free := area, lasting := false, dest := true }
-  for a in as do store names s cell a
+  for a in as do store g names s cell a
   let s1 ← takeAll names s as "is stored"
   let s2 := give s1 x .counted cell
   let s3 := as.foldl (fun s a => if marker a then s else lend s x a) s2
@@ -308,7 +388,12 @@ def pass (s : State) (f : String) (sig : Sig) (to : Place) (jump : Bool) (as : L
     let v := match a with | .var h .hole => s.known h | _ => known s a
     if jump ∧ ¬ v.outlives then throw s!"an argument for {(sig.params.getD i default).var |> shown names} is a cell of the frame that ends"
     let sent := v.sent to (p.cls = .hole)
+    let sent := { sent with mine := v.isStatic, from' := some [i] }
     if p.cls ≠ .other ∧ assumed.both sent != assumed then demote (.param f i sent)
+    if p.cls ≠ .other then
+      for ((b, q), j) in ((as.zip sig.params).zipIdx).drop i do
+        let w := match b with | .var h .hole => s.known h | _ => known s b
+        if q.cls ≠ .other ∧ !sig.apart.contains (i, j) ∧ !near g.sig.apart v w then demote (.apart f (i, j))
     if let .var h .hole := a then
       unless s.open'.contains (s.root h, none) do throw s!"hole {shown names h} passed twice"
       let keeper := match as[i - 1]? with | some (.var k .counted) => s.root k | _ => outer
@@ -316,11 +401,19 @@ def pass (s : State) (f : String) (sig : Sig) (to : Place) (jump : Bool) (as : L
         throw s!"hole {shown names h} passed without the value that holds it"
       s := { s with open' := s.open'.erase (s.root h, none), unsure := (s.lender.lookup (s.root h)).toList ++ s.unsure }
   for (a, holder) in as.zip holders do if holder then filled names s a s!"is passed to {f}"
-  for ((a, p), holder) in (as.zip sig.params).zip (holders ++ [false]) do
+  -- What one parameter takes without a test, no other one is given: not the cell, nor what shares one with it.
+  for (a, i) in as.zipIdx do
+    if let .var x .counted := a then if sig.spent.contains i && !(s.known x).lasting then
+      for (b, j) in as.zipIdx do
+        if let .var y .counted := b then
+          if i ≠ j && !(s.known y).isStatic && (s.kin x true).contains (s.root y) then
+            throw s!"{shown names y} is passed to {f} beside {shown names x}, which that may reuse without a test"
+  for (((a, p), holder), i) in ((as.zip sig.params).zip (holders ++ [false])).zipIdx do
     unless p.borrowed do
       s ← takeAtom names s a s!"is passed to {f}"
       -- The callee may give it up unfilled, which no count shows.
       if let .var x _ := a then if holder then s := { s with free := s.free.filter (· ≠ s.root x) }
+      if sig.spent.contains i then if let .var x .counted := a then s ← spend g names s x true
   for (a, p) in as.zip sig.params do
     if p.borrowed then if let .var x .counted := a then need names s x s!"is lent to {f}"
   -- The callee may have kept a second reference: no field of it becomes a hole any more.
@@ -348,10 +441,21 @@ def call (s : State) (x : Var) (c : Cls) (f : String) (to : Place) (last : Bool)
   unless to = .own || to = .dest && g.sig.area do if sig.area then demote (.area f)
   let jump := last && f == g.self.name
   if jump && to = .own then throw s!"{f} is given the frame that ends"
-  let s ← pass names s f sig to jump as
+  let given := as.map fun a => match a with | .var h .hole => s.known h | _ => known s a
+  -- What the function makes in this frame may hold what it is given of an outer one.
+  let pure := given.all fun v => v.mine || !v.free
+  let back := match sig.ret.from' with
+    | some is => (is.map (given.getD · {})).foldl Facts.both static
+    | none => { lasting := false, long := false, outlives := false }
+  let framed := as.zipIdx.filterMap fun | (.var y .counted, i) => if (s.known y).lasting then none else some (s.root y, i) | _ => none
+  let s ← pass g names s f sig to jump as
+  let s := { s with mixed := s.mixed || !pure && as.any fun | .var _ .hole => true | _ => false }
   let s := if sig.lends ∧ (c = .counted ∨ c = .words) then
       borrow s x (sig.source.filterMap fun i => match (as[i]? : Option Atom) with | some (.var y .counted) => some y | _ => none)
-    else give s x c (sig.ret.got to g.sig.area)
+    else give s x c (({ sig.ret.got to g.sig.area with mine := to matches .own && sig.ret.dest && pure, from' := none }).also back)
+  let s := if (s.known x).lasting then s else s.tie x ((framed.filter (sig.shares.contains ·.2)).map (·.1))
+  -- What it was given may be in a hole that it filled.
+  let s := as.foldl (fun s a => match a with | .var h .hole => s.tie (s.root h) (framed.map (·.1)) | _ => s) s
   return if sig.quiet then { s with unsure := [] } else pend s x
 
 def isPanic (f : String) : Bool := f.startsWith "fx_panic" && f ≠ "fx_panic_begin"
@@ -419,15 +523,16 @@ partial def rhs (s : State) (x : Var) (c : Cls) (last : Bool) : Rhs → M (Optio
   | .con place as | .closure _ place as => do
     enter s "a cell is made"
     if place = .dest && !g.self.dest then throw "a cell is made in the destination of a function without one"
-    some <$> build names s x place g.sig.area as
+    some <$> build g names s x place g.sig.area as
   | .reuse tok as => do
     enter s "a cell is made"
     match tok with
     | .var t _ =>
       unless s.tokens.contains (s.root t) do throw s!"{shown names t} is reused, but no reuse token"
-      let s ← build names s x .heap false as
+      let old := (s.facts.lookup (s.root t)).getD {}
+      let s ← build g names s x .heap false as old
       let s ← take names s t "is reused"
-      return some { s with free := s.free.erase x, own := if s.own.contains x then s.own else x :: s.own }
+      return some <| if old.free then s else { s with free := s.free.erase x, own := if s.own.contains x then s.own else x :: s.own }
     | _ => throw "reuse of no variable"
   | .field o i => do
     match o with
@@ -465,7 +570,8 @@ partial def rhs (s : State) (x : Var) (c : Cls) (last : Bool) : Rhs → M (Optio
       let some cell := s.lender.lookup r | throw "a hole without a cell"
       if let .var z .counted := v then
         if s.owner fuel y = s.root z then throw s!"{shown names z} is filled into itself"
-      store names s (s.known r) v
+      store g names s (s.known r) v
+      let s := { s with mixed := s.mixed || (s.known r).mine && !(known s v).mine }
       let s ← takeAtom names { s with open' := s.open'.erase (r, none) } v "is filled in"
       return some (settle (lend s cell v))
     | _ => throw "a fill of no hole"
@@ -510,8 +616,12 @@ partial def rhs (s : State) (x : Var) (c : Cls) (last : Bool) : Rhs → M (Optio
       if f.startsWith "fx_reuse" then
         match as with
         | .var y _ :: _ =>
-          if f.startsWith "fx_reuse_excl" then lasts names s (.var y .counted) "is reused without a test"
+          let old := s.known y
+          let excl := f.startsWith "fx_reuse_excl"
+          if excl && !old.lasting then
+            unless together g.sig.apart old old do throw s!"{shown names y}, which may be on a frame, is reused without a test"
           let s ← take names s y "is taken for reuse"
+          let s ← if excl then spend g names { s with facts := (x, old) :: s.facts } y false else pure s
           let s ← movedOut names s y mask
           return some { s with own := x :: s.own, tokens := x :: s.tokens }
         | _ => throw "reuse of no variable"
@@ -520,7 +630,8 @@ partial def rhs (s : State) (x : Var) (c : Cls) (last : Bool) : Rhs → M (Optio
         if c = .counted && f != "fx_ev_back" then enter s s!"{f} makes a value"
         for a in as do filled names s.aborted a s!"is passed to {f}"
         let (lends, takes) := lentOf lent as
-        for a in takes do lasts names s a s!"is passed to {f}"
+        -- A text is appended to in place only where its count is 1; none is on a frame, as no `k` makes one.
+        unless f.startsWith "fx_str_append" do for a in takes do lasts names s a s!"is passed to {f}"
         -- What is lent has to live though the rest is gone: the runtime may free that before it reads on.
         let s ← takeAll names s takes s!"is passed to {f}"
         for a in lends do if let .var y .counted := a then need names s y s!"is lent to {f}"
@@ -563,6 +674,7 @@ partial def branches (s : State) (x : Var) (c : Cls) (last : Bool) (bs : List (S
   let out := fun (a : Atom) (t : State) => do
     let known := known t a
     let t := { t with tests := [] }
+    let t := match a with | .var y _ => t.tie x [y] | _ => t
     filled names t.aborted a "is a branch's result"
     if let .var y .words := a then
       if (t.lender.lookup (t.root y)).isNone && t.isFree y then return ({ t with free := x :: t.free }, known)
@@ -625,8 +737,12 @@ partial def branches (s : State) (x : Var) (c : Cls) (last : Bool) (bs : List (S
       match parts with
       | y :: more => if known.free then { t with lender := (x, y) :: t.lender, also := (x, more) :: t.also } else t
       | [] => t
+  -- What the branches linked stays so, though the variables between are gone. With no frame cell there is nothing to ask.
+  let within := if ends.all (·.facts.all (·.2.lasting)) then s.within else
+    let reads := s.reads
+    (ends.flatMap fun t => t.links ++ t.reads.filter (!reads.contains ·)).eraseDups
   return some (result { s with
-    own, pending, tests := [], kept := first.kept, free := gone ++ s.free.filter (!moved.contains ·)
+    own, pending, mixed := ends.any (·.mixed), within, tests := [], kept := first.kept, free := gone ++ s.free.filter (!moved.contains ·)
     blanks := s.blanks.filter fun b => ends.all (·.blanks.contains b)
     open' := left, unsure := (unsure.filter (s.usable fuel)).eraseDups
     lender := ((one.lender.map (·.1)).filter fun z => s.own.contains z && !own.contains z || moved.contains z).filterMap (fun z =>
@@ -657,6 +773,10 @@ def function (entry : Bool) : M Unit := do
     unless known.outlives do throw s!"returns {match a with | .var y _ => shown names y | _ => "?"}, a cell of the frame that ends"
     if !f.lends && sig.ret.both known != sig.ret then demote (.ret f.name known)
     if sig.quiet && !quiet then demote (.quiet f.name)
+    if let .var y .counted := a then unless known.lasting do
+      let kin := t.kin y true
+      for (p, i) in f.params.zipIdx do
+        if kin.contains p.var && !sig.shares.contains i then demote (.shares f.name i)
     match a, t.pending with
     | .var y .counted, .maybe zs =>
       unless free || (zs.map t.root).contains (t.root y) do
@@ -732,8 +852,8 @@ def program (p : Program) : List String := Id.run do
   for f in p.fns do
     let entry := entries.contains f.name
     let facts := f.params.zipIdx.map fun (_, i) =>
-      { static with free := if entry then i = 0 && closed.contains f.name else called.contains f.name }
-    sigs := sigs.insert f.name { params := f.params, facts, ret := { static with free := !entry }, dest := f.dest, area := f.dest && !entry && called.contains f.name, lends := f.lends }
+      { static with from' := some [i], free := if entry then i = 0 && closed.contains f.name else called.contains f.name }
+    sigs := sigs.insert f.name { params := f.params, facts, ret := { static with free := !entry, from' := if entry then none else some [] }, dest := f.dest, area := f.dest && !entry && called.contains f.name, lends := f.lends }
   let mut errors := []
   for _ in [0:1000] do
     errors := []
@@ -747,9 +867,12 @@ def program (p : Program) : List String := Id.run do
         sigs := match d with
           | .param h i known => set h fun s => { s with facts := s.facts.modify i known.both }
           | .ret h known => set h fun s => { s with ret := s.ret.both known }
+          | .apart h pair => set h fun s => { s with apart := s.apart.insert pair }
+          | .spent h i => set h fun s => { s with spent := s.spent.insert i }
+          | .shares h i => set h fun s => { s with shares := s.shares.insert i }
           | .area h => set h fun s => { s with area := false }
           | .quiet h => set h fun s => { s with quiet := false }
-          | .source h i => set h fun s => { s with source := if s.source.contains i then s.source else i :: s.source }
+          | .source h i => set h fun s => { s with source := s.source.insert i }
     unless again do return errors.reverse
   return "what holds of the functions is not found" :: errors.reverse
 

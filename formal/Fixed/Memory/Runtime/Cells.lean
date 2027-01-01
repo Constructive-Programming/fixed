@@ -395,6 +395,23 @@ theorem allocAt_ok (val : Valid h (p :: (targets ss ++ rs))) (t : Token h p ss.l
     · exact ⟨_, hp⟩
     · exact val.live q (by simp [hq])
 
+/-- A frame cell built again in place, of cells of its own scope and static ones (Rule MM11.4): every count stays
+    exact, and no count shows what it held. -/
+theorem rebuild_ok {s : Nat} {old : List Slot} (val : Valid h (targets ss ++ rs)) (hp : h.cells p = some ⟨.frame s, old⟩)
+    (len : old.length = ss.length)
+    (near : ∀ q ∈ targets ss, ∃ d, h.cells q = some d ∧ (d.count = .static ∨ d.count = .frame s)) :
+    (∃ h', rebuild h p ss = some h' ∧ Valid h' (targets old ++ rs)) ∧
+      ∀ q ∈ targets old, ∀ n s', h.cells q ≠ some ⟨.counted n, s'⟩ := by
+  refine ⟨⟨h.put p (some ⟨.frame s, ss⟩), by simp only [rebuild, hp]; rw [ite_eq_left len], ?_⟩, fun q hq n s' e => ?_⟩
+  · refine put_ok val hp (fun q => ?_) (fun q hq => ?_) fun q hq => ?_
+    · simp only [List.count_append]; omega
+    · rcases List.mem_append.mp hq with hq | hq
+      · exact (val.points p _ hp q hq).imp fun _ h => h.1
+      · exact val.live q (List.mem_append_right _ hq)
+    · obtain ⟨d, hd, e | e⟩ := near q hq <;> exact ⟨d, hd, by simp [e, Count.kind, Kind.mayPoint]⟩
+  · obtain ⟨d, hd, m⟩ := val.points p _ hp q hq
+    rw [e] at hd; cases hd; exact m
+
 theorem set_targets_count : ∀ (ss : List Slot) (i : Nat), (∃ s, ss[i]? = some s ∧ s.target = none) →
     (targets (ss.set i (.ref v))).count q = (targets ss).count q + if v = q then 1 else 0
   | [], _, ⟨_, hs, _⟩ => by simp at hs

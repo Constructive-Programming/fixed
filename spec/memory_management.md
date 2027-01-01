@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.99
+**Status:** Draft v0.5.100
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
-**Last revised:** 2026-12-31
+**Last revised:** 2027-01-01
+
+**Changes from v0.5.99.** Rules PR6.3.b and MM11.4: a function that only takes the cells of a parameter apart and rebuilds them in place may be given cells of the caller's frame (F3). Rule PR6.3: the count word of a reused cell is left as it is. No program changes its result.
 
 **Changes from v0.5.98.** Rule PR8.2.b: `s.concat(x.show())` for a `u32` `x` writes the digits at the end of the text it makes, and makes no text for `x.show()` alone. Rule MM14.3: a handler whose whole continuation is known makes no continuation cell. Rule MM3.4: a list that the same function writes out and folds may not be built. Rules MM5.4, MM5.5, MM6.1 to MM6.4, MM16.1, MM16.2, MM18.5 and PR7.3.a say what of them is not built. No program changes its result.
 
@@ -822,12 +824,20 @@ Reuse is **hybrid**: static where exclusivity is proved, dynamic for shared heap
 
 The last two are built by score within the clone budget (Rules CM5.3, CM5.4). For a cell the test costs 2 to 3 cycles (§21). For an array that a loop writes it costs more, as it stands between the loop's reads and writes at each element: without it `mri_sense` takes 17 % fewer cycles and `median_filter` 11 % (`docs/plans/flat-values.md`, step 4).
 
+**Rule PR6.3.b (reuse of a frame cell, as built).** A caller may give a parameter `p` of `f` cells of its own frame, though `f` rebuilds them in place, where all of this holds:
+
+1. Every reuse of a cell of `p` in `f` is unconditional. A test would fail on a frame cell, whose count is the sentinel, and the new cell would be on the heap. A cell with a field of a type that `f` does not know does not count either: its size may differ, so the new cell may be a fresh one on the heap.
+2. `f` keeps and returns no cell of `p`, before or after it is rebuilt. Each use of one is a read, a `match`, a field of a cell rebuilt in the memory of such a parameter, or an argument for which this rule holds in turn.
+3. The fields given to a rebuilt cell are static or come from such parameters. The parameters whose cells `f` may link in this way lie in one area at each call: a caller that has one of them on its frame has all of them there, or static.
+
+A list that is folded once so lies on the frame of the function that made it: the derived `fold` turns it round in place first (`spec/type_system.md` Rule 7.4.b.3). `fx_reuse_excl` and `fx_alloc_at` leave the count word alone, so a rebuilt heap cell still has count 1, and a rebuilt frame cell the sentinel. Not built: a list that the callee returns rebuilt (condition 2), and frame cells in what a `fip fn` reaches or in a lane.
+
 ### 11.4 Reuse across regions (Rule MM11.4)
 
 A reuse token carries the class of the cell it reuses. Reuse is legal only if the new fields satisfy Rule MM4.1 for the **reused cell's** region:
 
 - Reusing a `Heap` cell requires every new pointer field to target `Heap`, `Static` or a counted `Region` edge.
-- Reusing a `Frame(s)` cell requires every new pointer field to target `Frame(s)`, an outer `Frame` region, `Region`, `Heap` or `Static`.
+- Reusing a `Frame(s)` cell requires every new pointer field to target `Frame(s)`, an outer `Frame` region, `Region`, `Heap` or `Static`. *As built,* `Frame(s)` or `Static` only: the code that reuses the cell knows its area as that of an argument (Rule PR6.3.b), and no outer one.
 
 If the check fails, the token is dropped and the constructor allocates fresh in the class assigned to its result.
 

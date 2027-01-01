@@ -1,0 +1,10 @@
+// A list of texts that is folded once lies on the frame, its texts static; each is appended to in the fold.
+use std.io.Console
+data S:
+    End
+    M(name: String, n: u64, t: S)
+fn joined(s: S) -> String = s.fold(() -> "", (x, n, t) -> x.concat(n.show()).concat(t))
+fn mk(n: u64) -> S = S.M("a", n, S.M("b", n.wrappingAdd(1), S.M("c", 3, S.End)))
+fn main() -> () with Console =
+    Console.printLine(joined(mk(5)))
+    Console.printLine(joined(mk(7)))

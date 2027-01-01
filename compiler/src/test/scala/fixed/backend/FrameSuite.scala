@@ -450,6 +450,40 @@ class FrameSuite extends fixed.SlowTests:
     assertEquals(counts("allocs"), counts("frees"))
     assertEquals(counts("frame_allocs"), counts("frame_frees"))
 
+  test(
+    "a list that is only taken apart and rebuilt in place is on the frame, with all that it is linked to, or on the heap"
+  ):
+    val (out, counts, _) = ran("frame_reuse", Mode.Default, checks = true)
+    assertEquals(out, Files.readString(modes.resolve("frame_reuse.expected")))
+    assertEquals(counts("allocs"), counts("frees"))
+    assertEquals(counts("reuse_test_pass") + counts("reuse_test_fail"), 0L)
+    assertEquals(counts("frame_allocs"), 800L)
+
+  test("a checked build rebuilds a frame cell without a test, and stops on a static one"):
+    def rebuild(cell: String) =
+      s"""|@fx_frame_a = external thread_local(localexec) global { ptr, ptr, ptr }
+          |@static = private global { i64, i16, i16, i32, i64 } { i64 -1, i16 1, i16 0, i32 0, i64 0 }
+          |declare ptr @fx_frame_alloc(ptr, i32, i32, i64)
+          |declare void @fx_frame_reset(ptr, ptr)
+          |declare ptr @fx_reuse_excl(ptr)
+          |declare ptr @fx_alloc_at(ptr, i32, i32, i64)
+          |declare void @fx_drop(ptr)
+          |
+          |define i8 @"fx_u_main"() {
+          |  %m = load ptr, ptr @fx_frame_a
+          |  %f = call ptr @fx_frame_alloc(ptr @fx_frame_a, i32 1, i32 0, i64 8)
+          |  %t = call ptr @fx_reuse_excl(ptr $cell)
+          |  %c = call ptr @fx_alloc_at(ptr %t, i32 2, i32 0, i64 8)
+          |  call void @fx_drop(ptr %c)
+          |  call void @fx_frame_reset(ptr @fx_frame_a, ptr %m)
+          |  ret i8 0
+          |}
+          |""".stripMargin
+    val (code, _, err) = run("rebuild-frame", rebuild("%f"), checks = true)
+    assertEquals(code, 0, err)
+    assertEquals(Native.counters(err).get("allocs"), Some(0L), err)
+    assertEquals(run("rebuild-static", rebuild("@static"), checks = true)._1, 103)
+
   private def v(name: String, t: CType = CType.Boxed): Atom.Var = Atom.Var(name, t)
 
   private def bind(lets: (Atom.Var, Rhs)*)(e: Expr): Expr = lets.foldRight(e) { case ((x, rhs), b) =>
@@ -526,6 +560,19 @@ class FrameSuite extends fixed.SlowTests:
       placedCore(Fn("owner", Nil, CType.Unit, bind(withHole() ++ filled*)(unit)))(sets).areas("owner"),
       Map.empty
     )
+
+  /** A value with a field of a type the code does not know may be built in a fresh heap cell, not in the one it reuses. */
+  test("a frame cell rebuilt in place is given no cell that may be a fresh one"):
+    def placed(field: CType) =
+      val (p, q, w, f) = (v("p"), v("q"), v("w", CType.Witness), v("f", field))
+      val inner = v("x") -> Rhs.Reuse(q, 1, List(f), unconditional = true)
+      val outer = v("y") -> Rhs.Reuse(p, 1, List(inner._1), unconditional = true)
+      val g = Fn("g", List(p, q, w, f), CType.Unit, bind(inner, outer)(unit))
+      val cells = List("a", "b").map(x => v(x) -> Rhs.Con(1, List(Atom.StrC("s"))))
+      val call = v("r", CType.Unit) -> Rhs.Call("g", List(v("a"), v("b"), Atom.UnitC, Atom.UnitC), runtime = false)
+      placedCore(Fn("own", Nil, CType.Unit, bind(cells :+ call*)(unit)))(g).areas("own").keySet
+    assertEquals(placed(CType.Boxed), Set("a", "b"))
+    assertEquals(placed(CType.Slot("w")), Set.empty)
 
   test("a static result of a function without a destination may be a field of a frame cell"):
     val empty = Fn("empty", Nil, CType.Boxed, bind(v("e") -> Rhs.Con(0, Nil))(Expr.Ret(v("e"))))
