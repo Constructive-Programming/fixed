@@ -46,21 +46,26 @@ Built here, 31 rounds in random order, one core.
 | Fixed effects, base | 34.19 | 383.5 | 118.9 |
 | Fixed effects, new | 13.28 | 225.1 | 42.9 |
 
-## Hosted run
+## Hosted runs
 
-The [base run](https://github.com/Constructive-Programming/fixed/actions/runs/53177406511) is `main` at `3f87ccf6` on an
-AMD EPYC 7763, the [new run](https://github.com/Constructive-Programming/fixed/actions/runs/53204919594) the branch at
-`cbcf71cb`, with `main` merged in, on an AMD EPYC 9V45. Both have 21 rounds and correct answers. The machines differ, so
-compare the ratios and not the times. A ratio below one favors Fixed.
+21 rounds on an AMD EPYC 7763, all answers correct: the
+[base](https://github.com/Constructive-Programming/fixed/actions/runs/53177406511) is `main` at `3f87ccf6`, and the
+[new run](https://github.com/Constructive-Programming/fixed/actions/runs/53210169414) the branch at `dc465351`, with
+`main` at `580ad190` merged in. A ratio below one favors Fixed.
 
 | Program | Fixed, ms | Goose, ms | Fixed / Goose | Fixed / Rust |
 |---|---:|---:|---:|---:|
-| `subset-sum`, direct | 39.00 to 10.30 | 22.19 to 17.93 | 1.76 to 0.58 | 1.01 to 0.33 |
-| `subset-sum`, effects | 42.94 to 12.61 | 22.19 to 17.93 | 1.93 to 0.70 | 1.11 to 0.40 |
+| `subset-sum`, direct | 39.00 to 15.16 (-61.1%) | 22.19 to 22.43 | 1.76 to 0.67 | 1.01 to 0.39 |
+| `subset-sum`, effects | 42.94 to 19.30 (-55.1%) | 22.19 to 22.43 | 1.93 to 0.85 | 1.11 to 0.50 |
 
-Other ratios moved in both directions, such as `closures` against C from 0.80 to 1.04 and `decimal` against Goose from
-1.13 to 0.95. This change is not the cause: built here from `main` at `580ad190` and from the branch, the other 41
-programs have the same instructions in their code and run as many, within 1%. They also run as many as at `3f87ccf6`.
+Every other program stays within 1.0% of its time in the base run, but for the histogram on four CPUs, which is 2.2%
+faster. No ratio to another language is clearly worse.
+
+An [earlier run](https://github.com/Constructive-Programming/fixed/actions/runs/53204919594) at `cbcf71cb` was given an
+AMD EPYC 9V45. There the direct version took 10.30 ms, 0.58 times Goose, and the one with effects 12.61 ms, 0.70 times.
+
+Built here from `main` at `580ad190` and from the branch, the other 41 programs have the same instructions in their code
+and run as many, within 1%.
 
 ## Continuations
 

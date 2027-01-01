@@ -149,8 +149,8 @@ fn main() -&gt; () with Console =
 
 ## How fast is it?
 
-Purely functional does not mean slow. One highlight from each of the four
-[benchmark categories](benchmarks.md) (shorter is better):
+Purely functional does not mean slow. One highlight from each
+[benchmark category](benchmarks.md) (shorter is better):
 
 <div class="bench-grid">
 <!-- languages:hero-trees -->
@@ -188,18 +188,28 @@ Purely functional does not mean slow. One highlight from each of the four
 <p class="bench-title"><code>points</code> (CPU cycles vs C)</p>
 <div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:17.0%"></span></span><span>0.17&times; C</span></div>
 <div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>1.00&times; C</span></div>
-<p class="bench-note">5.9&times; faster than C (0.12&times; instructions) via list fusion; 14 of 19 runtime programs match or beat C.</p>
+<p class="bench-note">5.9&times; faster than C (0.12&times; instructions) via list fusion; 18 of 21 runtime programs match or beat C.</p>
 </div>
 <div class="bench bench-card">
 <p class="bench-cat"><a href="benchmarks.html#imaging-kernels">Imaging kernels</a></p>
-<p class="bench-title"><code>filter_grid</code> (CPU cycles vs C)</p>
-<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:88.0%"></span></span><span>0.88&times; C</span></div>
+<p class="bench-title"><code>filter_chain</code> (CPU cycles vs C)</p>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:85.0%"></span></span><span>0.85&times; C</span></div>
 <div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>1.00&times; C</span></div>
-<p class="bench-note">12% faster than C with proved bounds; <code>phantom_fbp</code> reaches 11.9&times; automatic speedup on 16 threads.</p>
+<p class="bench-note">15% fewer cycles than C with proved bounds; <code>octree_cast</code> reaches 11.8&times; automatic speedup on 16 threads.</p>
+</div>
+<div class="bench bench-card" style="grid-column: 1 / -1">
+<p class="bench-cat"><a href="benchmarks.html#a-search-with-effects">A search with effects</a></p>
+<p class="bench-title">Subset sum (effects in Fixed, direct calls elsewhere)</p>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:30.8%"></span></span><span>19.3 ms</span></div>
+<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:61.8%"></span></span><span>38.8 ms</span></div>
+<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:35.7%"></span></span><span>22.4 ms</span></div>
+<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:55.6%"></span></span><span>34.9 ms</span></div>
+<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>62.8 ms</span></div>
+<p class="bench-note">2.0&times; faster than Rust and 1.2&times; faster than Goose, with a handler that resumes each choice twice (hosted AMD EPYC 7763, 1 core).</p>
 </div>
 </div>
 
-See [all four benchmark suites](benchmarks.md) for every workload, memory
+See [all benchmark suites](benchmarks.md) for every workload, memory
 profile, multi-core scaling table, and how to reproduce them.
 
 ## Project status
