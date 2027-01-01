@@ -23,14 +23,14 @@ object Relink:
     * shipped Core calls them, but has only the functions. None where a link needs more than that to compile the package
     * again: `fip` marks, the identities of failures, the printers of payloads, which functions may not end, the laws by
     * which a loop forks, or, for a clone that owns more than a cell, types: without, it would test each count again.
-    * The lanes that fill an array need none of these.
+    * The lanes that fill an array need none of these. None, too, where `main` runs what [[apply]] does not take.
     */
   def origins(a: Analysed, ir: String): Option[Map[String, String]] =
     val plain = a.flat && a.fips.isEmpty && a.nested.isEmpty && a.arithmetic.isEmpty && a.diagnosticWitnesses.isEmpty &&
       a.failureKeys.isEmpty && a.diverging.isEmpty && !forks(ir) && !a.fns.exists(f => Versions.byParts(f.name))
     val made = a.fns.map(f => f.name -> Kept.origin(f.instance)).filter(_ != _).toMap
     val shipped = a.fns.filter(f => f.name == f.instance).map(_.name).toSet -- made.keySet
-    Option.when(plain && made.values.forall(shipped))(made)
+    Option.when(plain && takes(a.fns, linked = false) && made.values.forall(shipped))(made)
 
   /** The functions that `main` runs, of all `parts`, with no clones and under names of their own; None if they are not all
     * there, or hold what this does not take.
@@ -41,20 +41,27 @@ object Relink:
     val all = root.map(Names(_, "")) ++ others.zipWithIndex.map((p, i) => Names(p, s".p${i + 1}"))
     val symbols = all.flatMap(n => n.part.fns.map((symbol, f) => symbol -> n.fn(f.name)))
     val fns = all.flatMap(n => n.part.fns.map((_, f) => n.renamed(f, symbols.toMap)))
-    val byName = fns.map(f => f.name -> f).toMap
-    val run = Core.reach(Set("main"), byName)
+    val run = reached(fns)
+    val names = fns.map(_.name).toSet
     Option.when(
-      root.sizeIs == 1 && byName.size == fns.size && symbols.toMap.size == symbols.size && run.forall(byName.contains)
-    )(fns.filter(f => run(f.name))).filter(_.forall(f => Core.lets(f.body).forall((_, r) => takes(r))))
+      root.sizeIs == 1 && names.size == fns.size && symbols.toMap.size == symbols.size && run.forall(names)
+    )(fns.filter(f => run(f.name))).filter(takes(_, linked = true))
       .map(Program(_, all.flatMap(_.reused).toMap))
 
   /** Whether LLVM IR `ir` forks ([[Forks]]). */
   def forks(ir: String): Boolean = ir.contains("@fx_fork(")
 
-  private def takes(r: Rhs): Boolean =
+  private def reached(fns: List[Fn]): Set[String] = Core.reach(Set("main"), fns.map(f => f.name -> f).toMap)
+
+  /** Whether this takes all that `main` runs of `fns`; once `linked`, no call into another package is left. */
+  private def takes(fns: List[Fn], linked: Boolean): Boolean =
+    val run = reached(fns)
+    fns.forall(f => !run(f.name) || Core.lets(f.body).forall((_, r) => takes(r, linked)))
+
+  private def takes(r: Rhs, linked: Boolean): Boolean =
     val code = r match
       case _: Rhs.Catch | _: Rhs.Closure | _: Rhs.CallClosure | _: Rhs.CallTable => false
-      case Rhs.Call(f, _, true) => !Exports.imported(f) && !LocalClauses.machinery(f)
+      case Rhs.Call(f, _, true) => !(linked && Exports.imported(f)) && !LocalClauses.machinery(f)
       case _                    => true
     code && Core.atoms(r).forall { case _: Atom.StaticTable | _: Atom.DynTable => false; case _ => true }
 

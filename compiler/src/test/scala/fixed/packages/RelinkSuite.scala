@@ -187,7 +187,7 @@ class RelinkSuite extends fixed.SlowTests:
         "    let j = if s == \"b\": Job.Job((x) -> x) else: Job.Job((x) -> go(x, s, 0))\n" +
         "    Console.printLine(match j:\n        Job.Job(f) => f(100).show())"
     )
-  )()
+  )(at => assertEquals(body(at, "app").link, None))
   asBefore(
     "no cell would borrow",
     two + "pub fn once(s: String, i: u64) -> u64 = if s == \"\": i else: i % 3\n",

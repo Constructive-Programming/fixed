@@ -373,7 +373,8 @@ together if each ships what that needs and the program then has a cell that borr
 tables are not taken, so any program that reads a number with `u64.parse` is linked as before. In a warm process the
 new step took 21 ms of a link of 199 ms where it was used, 18 of 229 where it found nothing to gain, and 110 of 1,977
 for the largest package of the tests that it reads. The part `link` adds 0.3% to the size of the package directories.
-Where a body tier has no such part, the link sees that from its first bytes and reads no more of it.
+Where a body tier has no such part, the link sees that from its first bytes and reads no more of it. A package
+whose own `main` runs a handler or an unknown closure gets no such part, as it could not be used.
 
 ## Fields of a one-word record
 
