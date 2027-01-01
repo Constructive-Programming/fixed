@@ -423,6 +423,17 @@ duplications over one million iterations. A list that is written out in
 the function that folds it is not built: the two folds make no allocation
 for each iteration, where they made four.
 
+## The performance gate
+
+Every change to the compiler is compared with the commit before it, on
+the same machine. A change that costs a program more than 1% in
+instructions or cells, or the compiler more than 5% in memory, is
+blocked. So is one that is more than 20% slower, in run time or in build
+time, than a baseline that moves every week and with every release. The
+author can accept a loss by giving its reason in the commit message. The
+[limits and the way to run it](https://github.com/Constructive-Programming/fixed/blob/main/bench/comparison/README.md#the-performance-gate)
+are in the repository.
+
 ## Hosted runs
 
 The workflow
