@@ -207,7 +207,11 @@ void *fx_reuse_excl_moved(fx_header *h, uint32_t moved) {
     check_filled(h);
     check_live(h);
 #ifdef FX_CHECK_EXCL
-    if (h->rc != 1) fx_die("internal error: reused a cell that is not exclusively owned", 103);
+    bool mine = h->rc == 1;
+#ifdef FX_CHECK_FRAME
+    mine = mine || on_frame_stack(h); /* a frame cell, unlike a static one, may be built again in place */
+#endif
+    if (!mine) fx_die("internal error: reused a cell that is not exclusively owned", 103);
 #endif
     STAT(count.reuse_excl++);
     return reclaim_but(h, moved);
@@ -236,8 +240,7 @@ void *fx_reuse(fx_header *h) { return fx_reuse_moved(h, 0); }
 void *fx_alloc_at(void *token, uint32_t tag, uint32_t refs, int64_t payload) {
     if (!token) return fx_alloc(tag, refs, payload);
     check_not_aborting();
-    fx_header *h = (fx_header *)token;
-    h->rc = 1;
+    fx_header *h = (fx_header *)token; /* its count is 1, or a frame cell's (fx_reuse_excl_moved) */
     h->tag = (uint16_t)tag; /* the block keeps its size */
     h->refs = refs;
     return h;

@@ -172,12 +172,15 @@ object Frames:
     * given when it is built or filled in later, or of the caller's cell with the hole `x`; `Arg`, argument `i` of the
     * direct call of `f` bound to `y`; `Read`, a `match`, a read of a field that is not a reference or, of a hole's
     * address, its fill; `Shown`, printed by the runtime, which may count on the word before the cell; `Result`, the
-    * function's result; `Out`, anything else.
+    * function's result; `Rebuilt(x)`, the cell `x` is built in its memory with no test, and `Put(x)`, a field of such an `x`
+    * ([[inPlace]]); `Out`, anything else.
     */
   private enum Use:
     case Into(x: String)
     case In(x: String)
     case Arg(f: String, i: Int, y: String)
+    case Rebuilt(x: String)
+    case Put(x: String)
     case Read, Shown, Result, Out
 
   /** A function's uses, the variables each variable flows into, and its `let`s. */
@@ -214,6 +217,22 @@ object Frames:
     /** `roots` and every variable that holds one of them or a part of one. */
     def group(roots: Set[String]): Set[String] = closure(roots, into)
 
+    private val homes = uses.collect { case (v, Use.Rebuilt(x)) => (v, x) }
+    private lazy val onward = (flows ++ homes).groupMap(_._1)(_._2)
+    private lazy val origin = (flows ++ homes).groupMap(_._2)(_._1)
+
+    /** [[group]], with the cells built in the memory of one of them. */
+    def rebuilt(roots: Set[String]): Set[String] = closure(roots, onward)
+
+    def usesOf(group: Set[String]): List[Use] = group.toList.flatMap(byVar.getOrElse(_, Nil)).distinct
+
+    /** The fields that a cell built in place is given. */
+    def put(x: String): Set[String] = uses.collect { case (v, Use.Put(`x`)) => v }.toSet
+
+    /** The arguments of each direct call, by the variable it binds. */
+    lazy val calls: Map[String, List[Atom]] =
+      defs.collect { case (y, Rhs.Call(_, as, false)) => y -> as; case (y, Rhs.Catch(_, as)) => y -> as }
+
     /** Whether every variable of `group` holds only what `held` holds. */
     def only(group: Set[String], held: Set[String]): Boolean =
       group.forall(z => sources.getOrElse(z, Nil).forall(held))
@@ -234,19 +253,22 @@ object Frames:
       }.distinct
 
     /** The constructors, the calls and the parameters that the values of `vs` come from or are read out of, but static
-      * cells; none where one may come from anything else.
+      * cells; none where one may come from anything else. With `inPlace`, a cell built in the memory of another comes
+      * from where that does, and none may have a hole, as what fills that is not looked at.
       */
-    def origins(vs: Set[String]): Option[Set[String]] =
-      closure(vs, sources).foldLeft(Option(Set.empty[String])) { (acc, z) =>
+    def origins(vs: Set[String], inPlace: Boolean = false): Option[Set[String]] =
+      closure(vs, if inPlace then origin else sources).foldLeft(Option(Set.empty[String])) { (acc, z) =>
         acc.flatMap(found =>
           if params.contains(z) then Some(found + z)
           else
             defs.get(z).collect {
-              case Rhs.Con(_, Nil) | Rhs.Closure(_, Nil, _) | _: Rhs.Static | Rhs.Call("fx_hole", _, true) => found
-              case _: Rhs.Con | Rhs.Call(_, _, false)                                                      => found + z
-              case Rhs.Field(o, _, _) if Core.countedVar(o).isDefined                                      => found
-              case _: Rhs.Hole                                                                             => found
-              case _: Rhs.Move | _: Rhs.If | _: Rhs.Switch | Rhs.Call(Accessors.openGet, _, true)          => found
+              case Rhs.Con(_, Nil) | Rhs.Closure(_, Nil, _) | _: Rhs.Static                       => found
+              case Rhs.Call("fx_hole", _, true) if !inPlace                                       => found
+              case Rhs.Reuse(_, _, _, true) if inPlace                                            => found
+              case _: Rhs.Con | Rhs.Call(_, _, false)                                             => found + z
+              case Rhs.Field(o, _, _) if Core.countedVar(o).isDefined                             => found
+              case _: Rhs.Hole                                                                    => found
+              case _: Rhs.Move | _: Rhs.If | _: Rhs.Switch | Rhs.Call(Accessors.openGet, _, true) => found
             }
         )
       }
@@ -331,7 +353,9 @@ object Frames:
           case Rhs.Fill(h: Atom.Var, v) => all(List(h), Use.Read) ++ all(List(v), Use.In(h.name))
           case Rhs.Call(f, as, false)   => args(f, as)
           case Rhs.Catch(f, as)         => args(f, as)
-          case other                    => all(Core.atoms(other), Use.Out)
+          case Rhs.Reuse(c, _, fs, true) if c.tpe == CType.Boxed && !fs.exists(_.tpe.slot) =>
+            all(List(c), Use.Rebuilt(x.name)) ++ all(fs, Use.Put(x.name))
+          case other => all(Core.atoms(other), Use.Out)
         here ++ uses(body, into)
 
   /** The `let`s of `e`, each with whether its value is the function's result; `last`, whether that of `e` is. */
@@ -427,6 +451,62 @@ object Frames:
       }
     }
 
+  /** The parameters whose cells a function may take apart and rebuild in place with no test, and keeps no other way (the
+    * owner's decision F3): each with those whose cells it may link to them, itself included. All of them have to lie in
+    * the same area, as a cell refers only to cells of its own area and static ones (Rule MM11.4). What is put into a
+    * rebuilt cell is static or comes from such a parameter. A caller may then give them cells of its frame: nothing is
+    * counted or freed there, and the new cell lies where the old one did.
+    *
+    * Grown from none kept and none linked until both agree with the call graph.
+    */
+  private def inPlace(
+      facts: Map[String, Facts],
+      keeps: Set[(String, Int)],
+      judged: Set[String]
+  ): Map[(String, Int), Set[Int]] =
+    val all = facts.view.filterKeys(f => !judged(f) && !Forks.lane(f)).toMap
+    val calls = all.map((f, fs) => f -> fs.calls)
+
+    def next(now: (Set[(String, Int)], Map[(String, Int), Set[Int]])) =
+      val (kept, mates) = now
+      val found = all.toList.flatMap { (f, fs) =>
+        /** The parameters that `v` comes from, if from nothing else but static cells. */
+        def from(vs: Set[String]): Option[Set[Int]] =
+          fs.origins(vs, inPlace = true).filter(_.forall(fs.params.contains)).map(_.map(fs.params))
+        fs.params.toList.filter((p, _) => fs.fn.params(fs.params(p)).ctype == CType.Boxed).map { (p, i) =>
+          val group = fs.rebuilt(Set(p))
+          val links = fs.usesOf(group).map {
+            case Use.Into(_) | Use.Read | Use.Shown => Some(Set.empty[Int])
+            case Use.Rebuilt(x)                     => from(fs.put(x))
+            case Use.Put(x)                         => from(Set(x))
+            case Use.Arg(g, j, y)                   =>
+              if !all.contains(g) || kept((g, j)) then None
+              else from(mates.getOrElse((g, j), Set(j)).filter(_ != j).flatMap(k => followed(List(calls(f)(y)(k)))))
+            case _ => None
+          }
+          (f, i) -> links.foldLeft(Option(Set(i)))((a, b) => a.flatMap(x => b.map(x ++ _)))
+        }
+      }
+      val lost = found.collect { case (p, None) => p }.toSet
+      val linked = found.collect { case (p, Some(js)) => p -> js }.toMap
+      val grown = mates.map { case (p @ (f, i), js) =>
+        val more = js ++ linked.getOrElse(p, Set.empty)
+        p ->
+          (more ++ more.flatMap(j => mates.getOrElse((f, j), Set(j))) ++
+            linked.collect { case ((`f`, j), ks) if ks(i) => j })
+      }
+      (
+        kept ++ lost ++ grown.collect { case (p @ (f, _), js) if js.exists(j => kept((f, j)) || lost((f, j))) => p },
+        grown
+      )
+
+    val boxed = all.toList.flatMap((f, fs) => fs.params.values.map(f -> _))
+    val (kept, mates) = Core.fix((
+      boxed.filter((f, i) => all(f).fn.params(i).ctype != CType.Boxed).toSet,
+      boxed.map(p => p -> Set(p._2)).toMap
+    ))(next)
+    mates.filter((p, _) => keeps(p) && !kept(p))
+
   /** A constructor or a call that may have an area, or a parameter whose argument may be of the destination: what its
     * fields come from ([[Facts.origins]]), and the uses that may keep it or a part of it.
     */
@@ -496,6 +576,7 @@ object Frames:
 
     val inResult = returned(facts)
     val lent = (g: String, i: Int) => facts.contains(g) && !keeps((g, i))
+    val rebuilding = inPlace(facts, keeps, judged)
     val candidates = facts.map { (f, fs) =>
       val framed = memory.framed.getOrElse(f, Set.empty)
       val dest = if heap(f) then Set.empty else inResult(f) -- framed
@@ -519,7 +600,9 @@ object Frames:
           (p, _) <- if heap(f) then Nil else fs.params.toList
           content <- fs.origins(fs.content(p))
         yield p -> Root(Area.Dest, content, fs.keeping(fs.group(Set(p)), lent))
-      f -> (built ++ taken).filterNot((_, r) => r.uses.contains(Use.Out)).toMap
+      f -> (built ++ taken).filterNot((_, r) =>
+        r.uses.exists { case Use.Out | Use.Rebuilt(_) | Use.Put(_) => true; case _ => false }
+      ).toMap
     }
 
     /** The functions that may pass their destination on. */
@@ -559,7 +642,11 @@ object Frames:
 
       def fits(f: String, area: Area)(use: Use): Boolean =
         use match
-          case Use.In(z)        => whole(now, f, Set(z), area)
+          case Use.In(z) => whole(now, f, Set(z), area)
+          case Use.Arg(g, i, y) if area == Area.Own && !judged(f) && rebuilding.contains((g, i)) =>
+            (rebuilding((g, i)) - i).forall(k =>
+              facts(f).origins(followed(List(facts(f).calls(y)(k))).toSet).exists(whole(now, f, _, Area.Own))
+            )
           case Use.Arg(g, i, y) =>
             areas(f).get(y).contains(area) && areas.get(g).exists(_.contains(facts(g).fn.params(i).name))
           case Use.Result => area == Area.Dest

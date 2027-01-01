@@ -168,7 +168,11 @@ def takeApart (v : Value) (mask : Nat) (take exclusive : Bool) : R Value := do
   let .ref p n := v | throw (.outside "no cell taken apart")
   let c ← cell p n "takes apart"
   let m ← moving mask c.slots
-  if exclusive then if let .frame _ := c.count then bad "takes a frame cell without a test"
+  if exclusive then if let .frame _ := c.count then
+    note "a frame cell taken without a test"
+    setHeap ((← get).heap.put p (some { c with slots := Fixed.Memory.Runtime.emptied c.slots }))
+    modify fun s => { s with uses := (p, n + 1) :: s.uses.filter (·.1 ≠ p) }
+    return .token (some p)
   if exclusive && c.count ≠ .counted 1 then throw (.outside "a cell taken without a test is held twice")
   let (h, tok) ← heap "reuse" (Fixed.Memory.Runtime.reuse · p m)
   setHeap (if take then h else if tok.isSome then h.put p none else h)
@@ -265,7 +269,8 @@ partial def rhs (fns : List Fn) (act : Activation) (env : Env) (cls : Cls) : Rhs
     match v with
     | .token none => alloc (.counted 1) ss
     | .token (some p) =>
-      let some h := Fixed.Memory.Runtime.allocAt (← get).heap p ss | throw (.outside "a cell of another size")
+      let h := (← get).heap
+      let some h := Fixed.Memory.Runtime.allocAt h p ss <|> Fixed.Memory.Runtime.rebuild h p ss | throw (.outside "a cell of another size")
       setHeap h
       value p
     | _ => bad "reuses what is no token"

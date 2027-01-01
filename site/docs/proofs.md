@@ -73,7 +73,8 @@ library, that proves properties of small models of Fixed.
   one for the result and one for its own cells, a return frees its own cells
   and nothing else, at any depth of calls. The compiler passes that place to
   functions it calls directly, for a cell that is in the result on every path;
-  one rebuilt in place is on the heap for now. A
+  one that is taken apart and rebuilt in place, as a list is when it is folded,
+  stays in the frame it was made in (`rebuild_ok`). A
   builder that fails part-way frees what it built. During cleanup
   every release is attempted once and no failure is lost. A multi-shot
   continuation is a normal counted cell whose slot 0 is the inner

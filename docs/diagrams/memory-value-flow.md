@@ -97,7 +97,7 @@ flowchart TD
 
         subgraph ColGive["one: GIVE\nExclusively owned | callee takes"]
             direction TB
-            G_Frame["Frame(f) / Dest on a stack:\n• No RC operations (built)\n• Freed by the reset of the scope (built)\n• Reuse in place: decided (F3), not built"]
+            G_Frame["Frame(f) / Dest on a stack:\n• No RC operations (built)\n• Freed by the reset of the scope (built)\n• Reuse in place without a test, for an argument\nthat the callee only rebuilds (F3, Rule PR6.3.b; built)"]
             G_Region["Region(r): not built\n• One region reference released when consumed\n• Reuse in place within the region"]
             G_Heap["Heap:\n• No dup\n• Reuse in place without a test (fx_reuse_excl)\nfrom the exclusive version or clone (built)\n• Freed at its last use"]
         end
@@ -137,7 +137,7 @@ When a value crosses a call, the contract looks different from the two sides:
 | :--- | :--- | :--- | :--- | :--- |
 | **none** | `0` | — | — | The value is erased: no runtime bytes. Built for demand-0 parameters. |
 | **1. Lend** | `read` | **Lend** $\implies$ value is **Lent**<br>*(the caller keeps ownership)* | **Borrow** $\implies$ value is **Borrowed**<br>*(the callee reads it, does not keep it)* | **0 RC operations** at the call, in every class. Built for direct calls where some caller keeps the argument alive (`spec/memory_management.md` §13.4). |
-| **2. Give** (one) | `exclusive` | **Give** $\implies$ value is **Given**<br>*(the caller hands over its exclusive ownership)* | **Take** $\implies$ value is **Taken**<br>*(the callee owns it alone and may rebuild it in place)* | **No `dup`**; a heap cell is reused in place without a run-time test (built). A frame cell is not reused yet (F3). |
+| **2. Give** (one) | `exclusive` | **Give** $\implies$ value is **Given**<br>*(the caller hands over its exclusive ownership)* | **Take** $\implies$ value is **Taken**<br>*(the callee owns it alone and may rebuild it in place)* | **No `dup`**; a heap cell is reused in place without a run-time test (built). A frame cell too, where the callee only rebuilds it and does not return it (F3, Rule PR6.3.b). |
 | **3. Hold** (many) | `own`, shared | **Share** $\implies$ value is **Shared**<br>*(the caller, or others, still hold it)* | **Hold** $\implies$ value is **Held**<br>*(the callee keeps a counted reference)* | **Perceus RC traffic** (`dup` / `drop`) on heap cells; reuse after a run-time `rc == 1` test (built). A frame cell has no count. |
 
 ---
@@ -272,18 +272,18 @@ sequenceDiagram
 
 ## 4. Functional But In-Place (FBIP) & Perceus Reuse
 
-A cell that dies where a constructor of the same size is built is rebuilt in place, with no allocation and no free (`spec/memory_management.md` §11). Built for heap cells:
+A cell that dies where a constructor of the same size is built is rebuilt in place, with no allocation and no free (`spec/memory_management.md` §11). Built for heap cells, and the first for frame cells too:
 - **Exclusively owned (Give / Take):** reuse with no run-time test.
 - **Shared (Share / Hold):** reuse after a run-time `rc == 1` test; when the cell is shared, its count is decremented and a fresh cell is allocated.
 
-Frame cells are not reused yet (F3), and an immediate has no cell to reuse.
+A frame cell has no count to test, so it is reused only where it is exclusively owned, and where the callee neither keeps nor returns it (F3, Rule PR6.3.b). An immediate has no cell to reuse.
 
 ```mermaid
 flowchart TD
     %% Built (compiler at 7a6e07b), except the dashed grey box.
     Op["A cell dies where a constructor of the same size is built:\nList.Cons(x, xs) rebuilt as List.Cons(f(x), ys)"]
     ClassCheck{"Where does the dying cell live?"}
-    FrameCell["Frame cell: never reused today\n(reuse in place decided, F3, not built)"]
+    FrameCell["Frame cell: only given to code that reuses it\nwithout a test (Frames.inPlace, Rule PR6.3.b)"]
     ImmCheck["Immediate: no cell, nothing to reuse"]
     DemandCheck{"Exclusively owned?\n(demand inference and ownership versions,\nat compile time)"}
 
@@ -297,15 +297,13 @@ flowchart TD
     ClassCheck -- "Frame" --> FrameCell
     ClassCheck -- "immediate" --> ImmCheck
     ClassCheck -- "Heap" --> DemandCheck
+    FrameCell --> Unconditional
     DemandCheck -- "Yes (demand exclusive)" --> Unconditional
     DemandCheck -- "No (shared)" --> RuntimeTest
 
     Unconditional --> InPlace
     RuntimeTest -- "Yes (rc == 1)" --> InPlace
     RuntimeTest -- "No (rc > 1)" --> FreshAlloc
-
-    classDef notBuilt fill:#f4f4f4,stroke:#999,stroke-dasharray:5 5,color:#555
-    class FrameCell notBuilt
 ```
 
 ---
