@@ -48,8 +48,8 @@ To measure: that `chunks` then `unchunk` fuses, and the size of a chunk at which
 | `H` is in the seed of an `unfold` | refused: `E072`, as a step may run more than once, and `E080` |
 | A function makes `H`, and returns a stream with a stage that reads it | refused: `E085`, as the stream would read `H` after its release |
 
-**What is left of that gap.** The last row was accepted until 2027-01-01. Two ways out still are, and no stream is needed
-for them: a closure given to an abort, and one called after an explicit release ([item 52](resource-ownership.md)).
+**What is left of that gap.** The last row was accepted until 2027-01-01. One way out still is, and no stream is needed for
+it: a closure given to an operation that resumes, whose handler keeps it ([item 52](resource-ownership.md)).
 
 **Why a stage that owns a resource is hard.** A stream is a value: it can be read twice, or left half-read by `take` and
 `head`. So neither "at the end of the stream" nor "when the value is dropped" is a moment that always comes once.

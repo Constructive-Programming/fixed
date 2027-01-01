@@ -1,0 +1,33 @@
+// Frame cells built again in place (spec/memory_management.md Rules PR6.3.b, MM11.4). FrameSuite counts the cells.
+use std.io.Console
+
+data L:
+    E
+    C(h: u64, t: L)
+
+fn upto(n: u64) -> L = L.unfold(n, (i, build) -> if i == 0: L.E else: L.C(i, build(i - 1)))
+
+fn sum(xs: L) -> u64 = xs.fold(() -> 0, (h, t) -> h.wrappingAdd(t))
+
+// Links each cell of `xs`, in its own memory, to `acc`, so both have to lie in one area.
+rec fn weigh(xs: L, acc: L) -> u64 with Diverge =
+    match xs:
+        L.E => sum(acc)
+        L.C(h, t) => weigh(t, L.C(h.wrappingMul(2), acc))
+
+// As `weigh`, but the cells are returned: a caller does not keep them on its frame.
+rec fn onto(xs: L, acc: L) -> L with Diverge =
+    match xs:
+        L.E => acc
+        L.C(h, t) => onto(t, L.C(h.wrappingMul(2), acc))
+
+// Both lists are on this frame: 200 cells.
+fn local(n: u64) -> u64 with Diverge = weigh(upto(n), upto(n))
+
+// `acc` is on the heap, so the list made here is too.
+fn mixed(n: u64, acc: L) -> u64 with Diverge = weigh(upto(n), acc)
+
+fn main() -> () with Console + Diverge =
+    Console.printLine(sum(upto(100)).show())
+    Console.printLine(local(100).show())
+    Console.printLine(mixed(100, onto(upto(100), L.E)).show())

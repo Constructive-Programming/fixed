@@ -154,7 +154,8 @@ a called function would need it.
 the integer list was on a frame. With two `fold`s it was on the heap and so was a copy of it. The derived `fold` of
 linear data reverses the list and then folds from its end, so that the native stack stays bounded (`spec/type_system.md`
 Rule 7.4.b.3). The first `fold` must not change the list, so it copies it; the second reverses the original in place.
-Cells reused in place are never on a frame, so all four allocations of a round were on the heap.
+Cells reused in place were never on a frame then, so all four allocations of a round were on the heap. Since
+2027-01-01 they may be (see "Frame cells reused in place").
 
 Where the list is written out in the function that folds it, `Spines` runs the two loops while compiling
 (`spec/compilation_model.md` Rule CM5.5). It takes the branch of each cell in sight, puts the fields it was built with
@@ -207,10 +208,10 @@ allocation sites:
 
 These count places in the programs, not allocations. None of the following was changed. Each needs a design of its own:
 
-- A frame cell that holds a borrowed heap reference, and frame cells reused in place (F2 and F3 in
-  `docs/decisions/P6-resolution-round-2026-11-20.md`). They would put `rstr`, and folds of lists that come from
-  elsewhere, on frames. Both change what a reset of a frame may forget and which cells `Reuse` may meet, which the
-  counted checker and the tests of the runtime rule out today.
+- A frame cell that holds a borrowed heap reference (F2 in `docs/decisions/P6-resolution-round-2026-11-20.md`). It
+  would put `rstr`, and folds of lists that come from elsewhere, on frames. It changes what a reset of a frame may
+  forget, which the counted checker rules out today. Frame cells reused in place (F3) are built since 2027-01-01; see
+  "Frame cells reused in place" below.
 - A bounded copy to the heap at the end of a scope (F4), and with it `W110`. A [census](#a-census-for-the-bounded-copy)
   found no program here that it would help.
 - A value that a loop carries is always long-lived (`spec/memory_management.md` Rules MM5.1 and MM5.2), also where each
@@ -262,11 +263,8 @@ checker stays in force. The prototype failed three tests in `FrameSuite`, two fo
 and one for a checked parameter. Both `fip` suites passed (48 tests). Address, undefined-behavior and leak checks
 passed on `rstr`, `pstr`, `retain` and `points` with a separate allocation per cell.
 
-Defer in-place reuse on frames (F3). Flat accumulator state already avoids heap traffic in the loop. The
-left-fold control used one heap allocation and seven million frame allocations. The single and repeated
-right folds used 3,500,001 and 7,000,001 heap allocations. First find this pattern on a measured hot path.
-Safe reuse would also need unconditional exclusivity, equal sizes, a common area and a way to distinguish
-a mutable frame cell from a static cell. The shared count sentinel alone cannot establish that.
+In-place reuse on frames (F3) was deferred here at first. It is built since; "Frame cells reused in place" below
+has the numbers.
 
 ### A census for the bounded copy
 
@@ -315,6 +313,33 @@ The census does not see constructors in baseline versions whose layout a witness
 have no child, nor paths that end because a called function aborts. It says nothing about programs outside this
 repository. A reason to look again would be a measured program with a record of more than eight words, a closure, or a
 node of a recursive type with no child cell that is built often and seldom leaves.
+
+## Frame cells reused in place
+
+Built on 2027-01-01 (`spec/memory_management.md` Rules PR6.3.b and MM11.4, decision F3). A function that takes the cells
+of a parameter apart and rebuilds each in its own memory with no test does not keep them, so a caller may have them on
+its frame. The common case is a list that is folded once: the derived `fold` turns it round in place first.
+`Frames.inPlace` finds these parameters, and for each the others whose cells may be linked to it, which have to lie in
+the same area at each call. Only reuse that is unconditional counts.
+
+| Program | Heap cells before | after | Instructions | Cycles | Peak memory |
+|---|---|---|---|---|---|
+| a list of 7 cells made and folded, 1,000,000 times | 3,500,001 | 1 | -17.6% | -19% | 3.8 to 1.7 MB |
+| `modes/kept_loops` | 15,000,042 | 11,000,044 | -6.9% | -32% | 100 to 164 MB |
+| `bench/runtime/rbset` | 200,002 | 200,002 | -1.7% | -1.5% | same |
+
+Medians of five runs on a shared machine; the instruction counts are steady, the cycles less so. Every other program of
+`bench/runtime` and `bench/imaging` has the same output, the same number of cells and instructions within 0.01%: none of
+them folds a list once that a call made. `rbset` gains from a store that is gone: `fx_alloc_at` no longer writes a count
+that is right already. Compiling lists of 50, 200 and 400 cells written out, and three larger programs, takes between
+1.6% fewer and 1.6% more instructions.
+
+`kept_loops` needs more memory as it has lists of a million cells both on the heap and, one after another, on the frame.
+Memory freed on the heap is not used for frames, nor the other way round. This is so of every frame cell; the area is
+still reset between two lists, so it holds the largest only.
+
+Not covered: a list that the callee rebuilds and returns (`onto(xs, acc)` in `modes/frame_reuse`), and code that reuses
+after a test. Both stay on the heap.
 
 ## Fields of a one-word record
 

@@ -378,7 +378,8 @@ handle after it was released or moved is an error (Rule Q7.6).
 
 A closure may read a handle as long as the handle lives. It may not leave
 the function that opened the handle, neither alone nor inside another
-value such as a stream: that is `E085`. Return what the closure
+value such as a stream or a failure: that is `E085`. Nor may it be used
+after the handle was released or moved (`E072`). Return what the closure
 computes, or let the caller open the handle and lend it.
 
 The body of a capability's member has the same obligations: a handle it

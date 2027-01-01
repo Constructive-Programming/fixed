@@ -25,7 +25,7 @@ abstract class ModesCorpus(share: Int) extends munit.FunSuite, EmitHarness:
     "match_guards" -> ((0L, 40L), (0L, 40L)),
     "held_parts" -> ((90101L, 91249L), (179863L, 181011L)),
     "kept_source" -> ((13L, 108L), (128L, 291L)),
-    "kept_loops" -> ((9L, 7000004L), (6000017L, 13000016L))
+    "kept_loops" -> ((7L, 7000009L), (6000017L, 13000016L))
   )
 
   private val programs = Path.of("compiler", "src", "test", "fixed", "modes")

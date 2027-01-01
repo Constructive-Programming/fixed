@@ -155,6 +155,13 @@ def allocAt (h : Heap) (token : Addr) (slots : List Slot) : Option Heap :=
     else none
   | _ => none
 
+/-- `fx_reuse_excl_moved` and then `fx_alloc_at` on a frame cell: another cell of the same size in its memory. No
+    count is read or written, and what it held is uncounted. -/
+def rebuild (h : Heap) (p : Addr) (slots : List Slot) : Option Heap :=
+  match h.cells p with
+  | some ⟨.frame s, ss⟩ => if ss.length = slots.length then some (h.put p (some ⟨.frame s, slots⟩)) else none
+  | _ => none
+
 /-- `fx_fill`, or the plain store where the marker was left out: in a heap cell or a frame cell. -/
 def fill (h : Heap) (p : Addr) (i : Nat) (v : Addr) : Option Heap :=
   match h.cells p with

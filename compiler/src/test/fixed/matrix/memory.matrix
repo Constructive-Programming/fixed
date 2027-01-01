@@ -75,7 +75,7 @@ rec fn bump(a: Array of $a, xs: L of u64, f: $a -> $a$row) -> Array of $a with O
 @main  + OutOfBounds
 @shown all(1000, pick(3)).show()
 @mode known
-=> 1001/1001/2006/0/0 | 512/1/515/0/0 | 1001/1001/1006/0/0 | 2/2001/1004/0/0
+=> 1001/1001/2006/0/0 | 512/1/515/0/0 | 1/2001/1006/0/0 | 2/2001/1004/0/0
 
 ## row Overflow, known type
 @a u64
@@ -86,7 +86,7 @@ rec fn bump(a: Array of $a, xs: L of u64, f: $a -> $a$row) -> Array of $a with O
 @main  + OutOfBounds + Overflow
 @shown all(1000, pick(3)).show()
 @mode known
-=> 1001/1001/2006/0/0 | 512/1/515/0/0 | 1001/1001/1006/0/0 | 2/2001/1004/0/0
+=> 1001/1001/2006/0/0 | 512/1/515/0/0 | 1/2001/1006/0/0 | 2/2001/1004/0/0
 
 ## row Fail, known type
 @a u64
@@ -101,7 +101,7 @@ rec fn bump(a: Array of $a, xs: L of u64, f: $a -> $a$row) -> Array of $a with O
         return(v) => v
     ).show()
 @mode known
-=> 1001/1001/2006/0/0 | 512/1/515/0/0 | 1001/1001/1006/0/0 | 2/2001/1004/0/0
+=> 1001/1001/2006/0/0 | 512/1/515/0/0 | 1/2001/1006/0/0 | 2/2001/1004/0/0
 
 ## row handles a failure, known type
 @a u64
@@ -112,7 +112,7 @@ rec fn bump(a: Array of $a, xs: L of u64, f: $a -> $a$row) -> Array of $a with O
 @main  + OutOfBounds
 @shown all(1000, pick(3)).show()
 @mode known
-=> 1001/1001/2006/0/0 | 512/1/515/0/0 | 1001/1001/1006/0/0 | 2/2001/1004/0/0
+=> 1001/1001/2006/0/0 | 512/1/515/0/0 | 1/2001/1006/0/0 | 2/2001/1004/0/0
 
 ## row Console, known type
 @a u64
@@ -123,7 +123,7 @@ rec fn bump(a: Array of $a, xs: L of u64, f: $a -> $a$row) -> Array of $a with O
 @main  + OutOfBounds
 @shown all(1000, pick(3)).show()
 @mode known
-=> 1001/1001/2006/0/0 | 512/1/515/0/0 | 1001/1001/1006/0/0 | 2/2001/1004/0/0
+=> 1001/1001/2006/0/0 | 512/1/515/0/0 | 1/2001/1006/0/0 | 2/2001/1004/0/0
 
 ## row Diverge, known type
 @a u64
@@ -134,7 +134,7 @@ rec fn bump(a: Array of $a, xs: L of u64, f: $a -> $a$row) -> Array of $a with O
 @main  + OutOfBounds + Diverge
 @shown all(1000, pick(3)).show()
 @mode known
-=> 1001/1001/2006/0/0 | 512/1/515/0/0 | 1001/1001/1006/0/0 | 2/2001/1004/0/0
+=> 1001/1001/2006/0/0 | 512/1/515/0/0 | 1/2001/1006/0/0 | 2/2001/1004/0/0
 
 ## row closure chosen at run time, known type
 @a u64
@@ -145,7 +145,7 @@ rec fn bump(a: Array of $a, xs: L of u64, f: $a -> $a$row) -> Array of $a with O
 @main  + OutOfBounds
 @shown all(1000, pick(3)).show()
 @mode known
-=> 1001/1001/2006/0/0 | 512/1/515/0/0 | 1001/1001/1006/0/0 | 2/2001/1004/0/0
+=> 1001/1001/2006/0/0 | 512/1/515/0/0 | 1/2001/1006/0/0 | 2/2001/1004/0/0
 
 ## row pure, generic
 @a A
@@ -156,7 +156,7 @@ rec fn bump(a: Array of $a, xs: L of u64, f: $a -> $a$row) -> Array of $a with O
 @main  + OutOfBounds
 @shown all(1000, pick(3)).show()
 @mode known
-=> 1001/1001/2006/0/0 | 512/1/515/0/0 | 1001/1001/1006/0/0 | 2/2001/1004/0/0
+=> 1001/1001/2006/0/0 | 512/1/515/0/0 | 1/2001/1006/0/0 | 2/2001/1004/0/0
 
 ## row Overflow, generic
 @a A
@@ -167,7 +167,7 @@ rec fn bump(a: Array of $a, xs: L of u64, f: $a -> $a$row) -> Array of $a with O
 @main  + OutOfBounds + Overflow
 @shown all(1000, pick(3)).show()
 @mode known
-=> 1001/1001/2006/0/0 | 512/1/515/0/0 | 1001/1001/1006/0/0 | 2/2001/1004/0/0
+=> 1001/1001/2006/0/0 | 512/1/515/0/0 | 1/2001/1006/0/0 | 2/2001/1004/0/0
 
 ## row Fail, generic
 @a A
@@ -182,7 +182,7 @@ rec fn bump(a: Array of $a, xs: L of u64, f: $a -> $a$row) -> Array of $a with O
         return(v) => v
     ).show()
 @mode known
-=> 1001/1001/2006/0/0 | 512/1/515/0/0 | 1001/1001/1006/0/0 | 2/2001/1004/0/0
+=> 1001/1001/2006/0/0 | 512/1/515/0/0 | 1/2001/1006/0/0 | 2/2001/1004/0/0
 
 ## row handles a failure, generic
 @a A
@@ -193,7 +193,7 @@ rec fn bump(a: Array of $a, xs: L of u64, f: $a -> $a$row) -> Array of $a with O
 @main  + OutOfBounds
 @shown all(1000, pick(3)).show()
 @mode known
-=> 1001/1001/2006/0/0 | 512/1/515/0/0 | 1001/1001/1006/0/0 | 2/2001/1004/0/0
+=> 1001/1001/2006/0/0 | 512/1/515/0/0 | 1/2001/1006/0/0 | 2/2001/1004/0/0
 
 ## row Console, generic
 @a A
@@ -204,7 +204,7 @@ rec fn bump(a: Array of $a, xs: L of u64, f: $a -> $a$row) -> Array of $a with O
 @main  + OutOfBounds
 @shown all(1000, pick(3)).show()
 @mode known
-=> 1001/1001/2006/0/0 | 512/1/515/0/0 | 1001/1001/1006/0/0 | 2/2001/1004/0/0
+=> 1001/1001/2006/0/0 | 512/1/515/0/0 | 1/2001/1006/0/0 | 2/2001/1004/0/0
 
 ## row Diverge, generic
 @a A
@@ -215,7 +215,7 @@ rec fn bump(a: Array of $a, xs: L of u64, f: $a -> $a$row) -> Array of $a with O
 @main  + OutOfBounds + Diverge
 @shown all(1000, pick(3)).show()
 @mode known
-=> 1001/1001/2006/0/0 | 512/1/515/0/0 | 1001/1001/1006/0/0 | 2/2001/1004/0/0
+=> 1001/1001/2006/0/0 | 512/1/515/0/0 | 1/2001/1006/0/0 | 2/2001/1004/0/0
 
 ## row closure chosen at run time, generic
 @a A
@@ -226,7 +226,7 @@ rec fn bump(a: Array of $a, xs: L of u64, f: $a -> $a$row) -> Array of $a with O
 @main  + OutOfBounds
 @shown all(1000, pick(3)).show()
 @mode known
-=> 1001/1001/2006/0/0 | 512/1/515/0/0 | 1001/1001/1006/0/0 | 2/2001/1004/0/0
+=> 1001/1001/2006/0/0 | 512/1/515/0/0 | 1/2001/1006/0/0 | 2/2001/1004/0/0
 
 ## row pure, generic, shared version
 @a A
