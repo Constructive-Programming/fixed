@@ -194,6 +194,8 @@ A release link compiles all packages of a program as one (`spec/compilation_mode
 
 **Built, 2027-01-01** (Rule CM8.9; `backend/LinkUnits.scala`, `backend/ThinLink.scala`), for programs that are linked as they were compiled too.
 
+The samples and the code of the programs are in [packages-2027-01-01.md](../baselines/packages-2027-01-01.md).
+
 Times of a link in ms, each after a real edit, with warm JVMs on four cores and the median of six rounds (`bench/packages/times.py`). `Before fusion` links the packages' own LLVM IR as one module, `one module` is the link of Rule CM8.7 before this step, and `units` is this step. The client is the application, and the library is the source of `std.stream` or the functions of the program in a package of their own:
 
 | Link | | Nothing new | Client edited | Library edited | First link |

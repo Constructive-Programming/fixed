@@ -1083,7 +1083,7 @@ A release build strips `inspect` and `trace` unless a flag keeps them; the table
 - **What is kept** is the bitcode and the object of each unit, in the folder `link` of the application's compiled package, beside its artifacts: nothing of a program goes to the user's cache.
 - **Keys.** Bitcode is found by the hash of the LLVM IR, of the version of `clang` with its flags, the processor among them, and of the runtime's source with the headers it includes. Both are found by the name of the unit too, which is in them. An object is found by the hash of its bitcode, of what `ld.lld` said of the unit, and of the bitcode of each unit that it takes from. So a library whose body changed makes an application's object stale only if the application has code of it, or uses other names of it than before.
 - **Safety.** A file ends up in the folder only after the whole link succeeded. Each has the hash of its content, and one that does not match is made again. A file is written under another name and then renamed, and a link works on copies of its own, so links at the same time can share a folder. The folder keeps the 1,024 files used last.
-- **Otherwise** a link makes everything again, as one module: with `--dev`, `--target`, `--sysroot` or `--save-temps`, for a `.ll` output, without `ld.lld`, and where a step fails, so that the message is that of the ordinary build.
+- **Otherwise** a link makes everything again, as one module: with `--dev` or `--target`, for a `.ll` output, without `ld.lld`, and where a step fails, so that the message is that of the ordinary build.
 
 A link reads all packages and runs the compiler's own passes over the program each time; only the work of `clang` is kept.
 
