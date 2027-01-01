@@ -56,6 +56,11 @@ class ParserSuite extends FunSuite with ParserTestSupport:
           ) => ()
       case other => fail(s"expected FnDecl with `with Console + Fail of E`, got $other")
 
+  test("an exponent of more than nine digits is T023"):
+    val at = "fn f() -> f64 = ".length
+    assertEquals(errorsAt(parseResult("fn f() -> f64 = 1e1000000000\n")), List((DiagCode.T023, at)))
+    assertEquals(errorsAt(parseResult("fn f() -> f64 = 2.5e-999999999\n")), Nil)
+
   test("named alias parameter"):
     single(parseClean("fn foo(n: N is Numeric) -> N = n\n")) match
       case Trees.FnDecl(

@@ -58,6 +58,40 @@ class LiteralRangeSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(diags(most), Nil)
     val more = "fn f() -> Decimal64 = 922337203685477580.8\n"
     assertEquals(diags(more), List((DiagCode.T023, more.indexOf("92"))))
+    assertEquals(diags("fn f() -> Decimal64 = -922337203685477580.8\n"), Nil)
+
+  test("a literal at a type that only `FromInteger` reaches has no operator, and is no pattern"):
+    val good = List(
+      "fn f() -> BigDecimal = 7\n",
+      "fn f() -> BigDecimal = -1.25e-400\n",
+      "fn f(x: BigDecimal) -> bool = x < 3 || 0.5 == x\n",
+      "fn f() -> BigDecimal =\n    let x = 1e3\n    x\n",
+      "fn f(x: D is Decimal) -> D with Overflow + Rounding = if x.isInteger(): 2 else: -3\n"
+    )
+    good.foreach(code => assertEquals(diags(code), Nil, code))
+    val bad = List(
+      "fn f(x: BigDecimal) -> BigDecimal = x + 1\n" -> "x + 1",
+      "fn f(x: BigDecimal) -> BigDecimal = 1 + x\n" -> "1 + x",
+      "fn f() -> BigDecimal = 1 + 2\n" -> "1 + 2",
+      "fn f() -> BigDecimal = -0\n" -> "0",
+      "fn f() -> BigDecimal =\n    let x = 1 + 2\n    x\n" -> "x\n",
+      "fn f(x: BigDecimal) -> u64 = match x:\n    3 => 1\n    _ => 2\n" -> "3 =>",
+      "fn f() -> String = 1e3\n" -> "1e3",
+      "fn f() -> u64 = 1e3\n" -> "1e3"
+    )
+    bad.foreach((code, at) => assertEquals(diags(code).take(1), List((DiagCode.T002, code.lastIndexOf(at))), code))
+
+  test("a literal beyond the range of a float type is T023"):
+    val bad = List(
+      "fn f() -> f64 = 1e309\n" -> "1e",
+      "fn f() -> f32 = -3.5e38\n" -> "3.5",
+      "fn f() -> f32 =\n    let x = 1e39\n    x\n" -> "1e",
+      "fn f() -> BigDecimal = 12345678901234567891e-3\n" -> "1234"
+    )
+    bad.foreach((code, at) => assertEquals(diags(code), List((DiagCode.T023, code.indexOf(at))), code))
+    val good =
+      List("f64 = 1.7976931348623157e308", "f64 = 1e-999999999", "f32 = 3.4028235e38", "BigDecimal = 1e999999999")
+    good.foreach(code => assertEquals(diags(s"fn f() -> $code\n"), Nil, code))
 
   test("a variant pattern holding a literal does not cover its variant: E091 at the match"):
     val src = "fn g(m: Maybe of u64) -> u64 =\n    match m:\n        Maybe.Just(0) => 0\n        Maybe.Nothing => 1\n"

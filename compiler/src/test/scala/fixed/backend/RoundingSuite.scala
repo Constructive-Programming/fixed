@@ -25,7 +25,7 @@ class RoundingSuite extends munit.FunSuite, EmitHarness:
       "x.roundTo(2)",
       "Decimal64.fromF64(0.5)",
       "Decimal64.fromI64(10000000000000001)",
-      "Decimal64.fromDecimal(1, 399)"
+      "Decimal64.fromDecimal(1, -399)"
     ),
     "x: String" -> List("f64.parse(x)", "Decimal64.parse(x)"),
     "x: u64" -> List(
@@ -75,7 +75,7 @@ class RoundingSuite extends munit.FunSuite, EmitHarness:
       "f32.fromI64(-16777216)",
       "Decimal64.fromU64(x % 10000000000000001)",
       "Decimal64.fromI64(-10000000000000000)",
-      "Decimal64.fromDecimal(1999, 2)"
+      "Decimal64.fromDecimal(1999, -2)"
     ),
     "x: T is Numeric" -> List("-x", "x % x", "x.wrappingMul(x)")
   )

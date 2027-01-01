@@ -176,7 +176,7 @@
       "patterns": [
         {
           "name": "constant.numeric.float.fixed",
-          "match": "\\b\\d[\\d_]*\\.\\d[\\d_]*(?:[eE][+-]?\\d+)?\\b"
+          "match": "\\b\\d[\\d_]*(?:\\.\\d[\\d_]*(?:[eE][+-]?\\d+)?|[eE][+-]?\\d+)\\b"
         },
         {
           "name": "constant.numeric.integer.fixed",

@@ -31,8 +31,8 @@ final case class MemberBodies(symbols: Map[(Span, String), SymbolId], runs: Map[
       case Trees.UnaryOp(Trees.UnaryOperator.Neg, e, _) => Some(("negate", SymKind.Method, List(e)))
       case _                                            => None
     for
-      (cap, name, kind, args) <- called.map("Numeric" *: _)
-        .orElse(MemberBodies.literal(t).map(l => (l.cap, l.member, SymKind.StaticMethod, l.args)))
+      (cap, name, kind, args) <- MemberBodies.literal(t).map(l => (l.cap, l.member, SymKind.StaticMethod, l.args))
+        .orElse(called.map("Numeric" *: _))
       owner <- s.symbols.prelude.get(cap)
       entry <- s.members.definedBy(owner, kind, name).headOption
       body <- of(s, on, entry.member.id)
@@ -45,16 +45,22 @@ object MemberBodies:
   val empty: MemberBodies = MemberBodies(Map.empty, Map.empty)
 
   /** The static member of the prelude's capability `cap` that a numeric literal calls at a type other than a primitive
-    * one (`spec/stdlib.md` §4.9), and its arguments.
+    * one (`spec/stdlib.md` §4.9), and its arguments. The sign before a literal is a part of it, but before zero it is
+    * a negation, whose result is `-0.0` at a type that has it.
     */
   final case class Literal(cap: String, member: String, args: List[Trees.IntLit])
 
   def literal(t: Tree): Option[Literal] = t match
     case lit: Trees.IntLit     => Some(Literal("FromInteger", "fromI64", List(lit)))
     case Trees.FloatLit(v, at) =>
-      val places = v.bigDecimal.stripTrailingZeros.scale.max(0)
-      val digits = v.bigDecimal.setScale(places).unscaledValue
-      Some(Literal("FromDecimal", "fromDecimal", List(BigInt(digits), BigInt(places)).map(Trees.IntLit(_, at))))
+      val d = v.bigDecimal.stripTrailingZeros
+      val args = List(BigInt(d.unscaledValue), -BigInt(d.scale))
+      Some(Literal("FromDecimal", "fromDecimal", args.map(Trees.IntLit(_, at))))
+    case Trees.UnaryOp(Trees.UnaryOperator.Neg, lit: (Trees.IntLit | Trees.FloatLit), _) =>
+      literal(lit).collect {
+        case l @ Literal(_, _, n :: rest) if n.value != 0 =>
+          l.copy(args = Trees.IntLit(-n.value, n.span) :: rest)
+      }
     case _ => None
 
   /** The member of `Numeric` that each arithmetic operator runs. */

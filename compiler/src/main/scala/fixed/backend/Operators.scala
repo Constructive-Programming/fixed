@@ -1,6 +1,6 @@
 package fixed.backend
 
-import fixed.ast.Trees
+import fixed.ast.{Tree, Trees}
 import fixed.core.render
 import fixed.typer.MemberBodies
 
@@ -107,12 +107,17 @@ private[backend] trait Operators:
         bind(Rhs.Prim(PrimOp.Checked(PrimOp.Convert, position(l.span), true, false), List(n)), l, sc)(k)
       case c => k(Atom.IntC(v, c))
 
-  /** The call of the member that literal `l` with a point stands for at a type that is no float. */
-  private[backend] def literalCall(l: Trees.FloatLit, sc: Scope)(k: K): Expr =
-    MemberBodies.literal(l).fold(unsupported(l.span, "this literal", k)) { call =>
-      val args = call.args.zip(List(true, false)).map((n, signed) => Atom.IntC(n.value, CType.Int(64, signed)))
-      tableCall(TableCall(typeOf(l, sc), symbols.prelude(call.cap), call.member, args), l, sc)(k)
-    }
+  /** Literal `l` with a point or an exponent, which is `t` with its sign, lowered with value `v`: a constant at a float
+    * type, and the call of the member it stands for at any other.
+    */
+  private[backend] def floatLit(v: BigDecimal, t: Tree, l: Trees.FloatLit, sc: Scope)(k: K): Expr =
+    ctype(typeOf(l, sc), l.span) match
+      case c: CType.Float => k(Atom.FloatC(v, c))
+      case _              =>
+        MemberBodies.literal(t).fold(unsupported(l.span, "this literal", k)) { call =>
+          val args = call.args.map(n => Atom.IntC(n.value, CType.Int(64, signed = true)))
+          tableCall(TableCall(typeOf(l, sc), symbols.prelude(call.cap), call.member, args), l, sc)(k)
+        }
 
   private[backend] def unaryOp(u: Trees.UnaryOp, sc: Scope)(k: K): Expr =
     val op = u.op match

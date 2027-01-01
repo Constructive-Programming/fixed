@@ -32,7 +32,7 @@ private[fixed] object ConstantUses:
     def source(t: Tree): Option[String] =
       t match
         case Whole(n)               => Some(n.toString)
-        case Trees.FloatLit(v, _)   => Some(if v.scale > 0 then v.bigDecimal.toPlainString else s"${v.toBigInt}.0")
+        case Trees.FloatLit(v, _)   => Some(if v.toString.exists(".E".contains(_)) then v.toString else s"$v.0")
         case Trees.UnaryOp(_, a, _) => source(a).map("-" + _)
         case Trees.BoolLit(b, _)    => Some(b.toString)
         case _                      => None

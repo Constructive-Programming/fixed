@@ -119,7 +119,7 @@ class FixedLexer(RegexLexer):
             (r'"', String.Double, "string"),
             (r"'", String.Char, "char"),
             (
-                r"\b\d[\d_]*\.\d[\d_]*(?:[eE][+-]?\d+)?\b",
+                r"\b\d[\d_]*(?:\.\d[\d_]*(?:[eE][+-]?\d+)?|[eE][+-]?\d+)\b",
                 Number.Float,
             ),
             (r"\b\d[\d_]*\b", Number.Integer),

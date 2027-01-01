@@ -1,4 +1,4 @@
-// A literal with a point at a type other than a float (spec/stdlib.md §4.9) is the `fromDecimal` of that type: at
+// A literal with a point or an exponent at a type other than a float (spec/stdlib.md §4.9) is the `fromDecimal` of that type: at
 // `Decimal64`, at a program's own type and at a type parameter, whose table holds it. At a float it is the constant,
 // which is what `fromDecimal` gives.
 use std.io.Console
@@ -7,8 +7,8 @@ data Money:
     Money(mills: i64)
 
 Money satisfies FromDecimal:
-    Self.fn fromDecimal(digits: i64, places: u64) -> Money with Overflow =
-        Money.Money(if places == 1: digits * 100 else: if places == 2: digits * 10 else: digits)
+    Self.fn fromDecimal(digits: i64, exponent: i64) -> Money with Overflow =
+        Money.Money(digits * (if exponent == -3: 1 else: if exponent == -2: 10 else: if exponent == -1: 100 else: 1000))
 
 Money satisfies Show:
     fn show = self.mills.show().concat(" mills")
@@ -53,5 +53,8 @@ fn main() -> () with Console + Arithmetic =
     line([(1234567890.123456789 is Decimal64).show(), (0.000000000000000000000000000001 is Decimal64).show()])
     line([half(3 is Decimal64).show(), half(3.0).show(), half(3.0 is f32).show(), half(3 is Money).show()])
     line([(2.5 is Money).show(), (half(2.5 is Money) + 0.001).show(), [1.5 is Decimal64, 2, 2.25].map((x) -> x * 1.1).show()])
-    line([f64.fromDecimal(-125, 2).show(), f32.fromDecimal(1, 1).show(), f64.fromDecimal(1, 400).show()])
-    line([Decimal64.fromDecimal(5, 399).show(), Decimal64.fromDecimal(15, 399).show(), Decimal64.fromDecimal(7, u64.max).show()])
+    line([f64.fromDecimal(-125, -2).show(), f32.fromDecimal(1, -1).show(), f64.fromDecimal(1, -400).show()])
+    line([Decimal64.fromDecimal(5, -399).show(), Decimal64.fromDecimal(15, -399).show(), Decimal64.fromDecimal(7, i64.min).show()])
+    line([(6.02214076e23 is Decimal64).show(), (-2.5E-3 is Decimal64).show(), (1e384 is Decimal64).show(), (1e-400 is Decimal64).show()])
+    line([(-1.5 is Money).show(), (3e0 is Money).show(), half(-2.5 is Money).show(), half(1e21).show(), (1e-3 is f32).show()])
+    line([f64.fromDecimal(1, 309).show(), f32.fromDecimal(-1, i64.max).show(), f64.fromDecimal(17976931348623157, 292).show()])

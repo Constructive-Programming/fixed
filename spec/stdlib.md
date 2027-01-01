@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.79
+**Status:** Draft v0.3.80
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2027-01-01
+
+**Changes from v0.3.79.** §4.9 (user's request of 2027-01-01): a literal may have an exponent, `fromDecimal` takes one (`fromDecimal(digits, exponent)`, `1.25` is `fromDecimal(125, -2)`), and `FromDecimal` extends `FromInteger`. A type has literals where it satisfies `FromInteger`, no longer where it satisfies `Numeric`: `BigDecimal`, which satisfies `FromDecimal`, and a type parameter bounded by `Decimal` have them. New Rule S4.15.g. Rule S4.20.g: the exponents at which a literal performs `Overflow`.
 
 **Changes from v0.3.78.** Rules S4.9.j, S4.20.c and S4.20.f: a conversion from an integer that the prover shows to be exact performs no `Rounding` (user's request of 2027-01-01; `spec/effects.md` Rule E3.6.k).
 
@@ -266,7 +268,7 @@ It does **not** specify:
 | `PartialOrd`  | cap  | `<=`/`>=` operator support and the laws that tie `<` to `==`, extends `StrictPartialOrd` and `Eq` (§4.8) |
 | `Ord`         | cap  | `compare` and totality, extends `PartialOrd` (§4.8)                     |
 | `FromInteger` | cap  | `fromI64`, the member an integer literal calls; `Numeric` and `Decimal` extend it (§4.9) |
-| `FromDecimal` | cap  | `fromDecimal`, the member a literal with a point calls; `f32`, `f64` and `Decimal64` satisfy it (§4.9) |
+| `FromDecimal` | cap  | `fromDecimal`, the member a literal with a point or an exponent calls; `f32`, `f64`, `Decimal64` and `BigDecimal` satisfy it (§4.9) |
 | `Numeric`     | cap  | `+`/`-`/`*`/`/`/`%` operator support; arithmetic only, extends only `FromInteger` (§4.9) |
 | `Integral`    | cap  | `Numeric` and `Ord` with the laws of a commutative ring with a discrete order; the integer types (Rule S4.9.k) |
 | `Substitutive`| cap  | Equal values cannot be told apart; derived with `Eq`, declared with the props of its readers (§4.7.a) |
@@ -695,8 +697,8 @@ The prover shows the three from the body, in the compiler's tests. The induction
 pub cap FromInteger:
     Self.fn fromI64(n: i64) -> Self with Overflow + Rounding
 
-pub cap FromDecimal:
-    Self.fn fromDecimal(digits: i64, places: u64) -> Self with Overflow + Rounding    // digits / 10^places
+pub cap FromDecimal extends FromInteger:
+    Self.fn fromDecimal(digits: i64, exponent: i64) -> Self with Overflow + Rounding    // digits * 10^exponent
 
 pub cap Numeric extends FromInteger:
     fn add(other: Self) -> Self with Overflow + Rounding
@@ -746,11 +748,13 @@ a % b      ≡   a.rem(b)
 
 Per the v0.4.6 grammar (`UnaryExpr`), prefix `-` is single-arity: `--a` is not admitted; iterate via parens (`-(-a)`) or call `.negate` directly.
 
-Numeric-literal polymorphism (`type_system.md` §5.7) goes through `Self.fn fromI64`: an integer literal in a `Numeric`-bounded position is desugared to `Self.fromI64(LITERAL)`. The member is `FromInteger`'s, which `Numeric` and `Decimal` (§4.15) both extend, so a type that satisfies both has one `fromI64` and one table entry for it (user's request of 2026-12-30; before, each capability declared its own, and a type of both had two members of one name, `E067` at a call, `spec/type_system.md` Rule 6.2.b). The primitive numeric types satisfy `FromInteger`, the compiler providing it with `Numeric`; a satisfaction of `Numeric` or `Decimal` may write `fromI64` in its own block, and a type that satisfies both writes it once. The table of `Numeric` holds the entries of `FromInteger` after its own, `fromI64` last *(author's choice)*.
+Numeric-literal polymorphism (`type_system.md` §5.7) goes through `Self.fn fromI64`: an integer literal at a type parameter or a data type that satisfies `FromInteger` is desugared to `Self.fromI64(LITERAL)`. The member is `FromInteger`'s, which `Numeric` and `Decimal` (§4.15) both extend, so a type that satisfies both has one `fromI64` and one table entry for it (user's request of 2026-12-30; before, each capability declared its own, and a type of both had two members of one name, `E067` at a call, `spec/type_system.md` Rule 6.2.b). The primitive numeric types satisfy `FromInteger`, the compiler providing it with `Numeric`; a satisfaction of `Numeric` or `Decimal` may write `fromI64` in its own block, and a type that satisfies both writes it once. The table of `Numeric` holds the entries of `FromInteger` after its own, `fromI64` last *(author's choice)*.
 
-A literal with a point goes through `Self.fn fromDecimal` of `FromDecimal` in the same way: its digits without the point and without the zeros at its end, and how many of them stood after the point, so `1.25` is `Self.fromDecimal(125, 2)` and `100.0` is `Self.fromDecimal(100, 0)`. The value is the decimal that the program wrote, never a float on the way: `0.1 is Decimal64` is `0.1`. `FromDecimal` is no part of `Numeric`, since an integer type has no such value; generic code writes the bound `N is Numeric + FromDecimal`. `f32`, `f64` and `Decimal64` satisfy it: `f64.fromDecimal(125, 2)` is the float nearest to 1.25, which is the value of the literal `1.25` there, so a literal at `f32` or `f64` stays a constant and calls nothing. A program's type satisfies it with a block of its own. At a type that does not satisfy it the literal is `error[T010]: N does not satisfy FromDecimal`, and one whose digits are more than an `i64` holds is `T023`; at `f32` and `f64` a literal has any number of digits. `BigDecimal` does not satisfy `Numeric`, so no literal has that type *(as built)*.
+A literal with a point or an exponent goes through `Self.fn fromDecimal` of `FromDecimal` in the same way: its digits without the point and without the zeros at its end, and the power of ten that gives them their place, so `1.25` is `Self.fromDecimal(125, -2)`, `100.0` is `Self.fromDecimal(1, 2)` and `6.02e23` is `Self.fromDecimal(602, 21)`. A sign before a literal belongs to it: `-1.25` is `Self.fromDecimal(-125, -2)` and `-5` is `Self.fromI64(-5)`, not a negation, so a type without `Numeric` has negative literals; before zero it is `negate`, which a float has a value for. The value is the decimal that the program wrote, never a float on the way: `0.1 is Decimal64` is `0.1`. `FromDecimal` is no part of `Numeric`, since an integer type has no such value; generic code writes the bound `N is Numeric + FromDecimal`. `f32`, `f64`, `Decimal64` and `BigDecimal` satisfy it: `f64.fromDecimal(125, -2)` is the float nearest to 1.25, which is the value of the literal `1.25` there, so a literal at `f32` or `f64` stays a constant and calls nothing. A program's type satisfies it with a block of its own. At a type that does not satisfy it the literal is `error[T010]: N does not satisfy FromDecimal`, and one whose digits are more than an `i64` holds is `T023`; at `f32` and `f64` a literal has any number of digits, and is `T023` where the nearest value is infinite (`1e400`).
 
-All built-in primitive numeric types — `i8`/`i16`/`i32`/`i64`, `u8`/`u16`/`u32`/`u64`, `f32`/`f64` — satisfy `Numeric` (compiler-provided). A program's data type satisfies it with a `satisfies Numeric` block of its own, as decision item 13 of 2026-12-01, evening, has a program wrap a float to get another arithmetic (a primitive's restating block is `E066`): its values then take the operators, which run the block's members (`a + b` its `add`, `-a` its `negate`), a named bound `T is Numeric` and an anonymous one, and integer literals, each its `fromI64` (`5 is M`, `a + 1` with `a: M`, a literal at `T` where a call passes `M`), in the range of `i64` (`T023`), directly, in a clone and through a table alike (`modes/numeric_data`) *(coordinator's queue, item 28)*. An operator or a literal there is a call of the member it runs and has that call's row whose bound does not reach `Integral` (Rule E3.6.c, item 1): `x + x` performs what the block's `add` performs, nothing where its body performs nothing, as `x.add(x)` does (user's request of 2026-12-30; before, the operator had the requirement's row, as at a type parameter). One whose type is known only once the unit's types are solved has that row too, from the next round (Rule E3.6.e, "When the prover runs"). An integer literal pattern on such a type is `T002` (``match its variants``): a pattern is structural and calls no member. The pattern `1.5` is too. A literal with a point there is the type's `fromDecimal`, where it satisfies `FromDecimal`, and has that call's row as an integer literal has its `fromI64`'s, both without `Rounding` (`spec/effects.md` Rule E3.6.k; `modes/decimal64_literal`). Its `checked…` members are the defaults unless it writes them (`modes/numeric_data`). `Numeric` holds arithmetic only and extends only `FromInteger`, whose one member it declared before (owner's decision of 2026-11-27, "Equality", item 7; the split, user's request of 2026-12-30). The integer types satisfy `Eq`, `PartialOrd` and `Ord` besides, compiler-provided (the prelude writes `u64 satisfies Ord`); `f32` and `f64` satisfy `Numeric` and `StrictPartialOrd`, not `Eq` or a higher order (a program may give them one, with `W112`, Rule S4.9.f), and compare by name besides `<` and `>` (Rule S4.9.f). Generic code that compares writes the bound `N is Numeric + Ord` (or `+ Eq`). Code that uses only `<` and `>` writes `N is Numeric + StrictPartialOrd`, the one such bound a float satisfies.
+A literal needs no more than `FromInteger` of its type, and `FromDecimal` with a point or an exponent; an operator needs `Numeric`. `BigDecimal` satisfies the first two: `19.99 is BigDecimal`, `price < 0.01`, and `1 + 2` there is `T002`. So does a type parameter bounded by `Decimal` have integer literals (`x == 3` with `x: D is Decimal + Eq`), and by `Decimal + FromDecimal` the others; each has the row of the requirement, as at any type parameter.
+
+All built-in primitive numeric types — `i8`/`i16`/`i32`/`i64`, `u8`/`u16`/`u32`/`u64`, `f32`/`f64` — satisfy `Numeric` (compiler-provided). A program's data type satisfies it with a `satisfies Numeric` block of its own, as decision item 13 of 2026-12-01, evening, has a program wrap a float to get another arithmetic (a primitive's restating block is `E066`): its values then take the operators, which run the block's members (`a + b` its `add`, `-a` its `negate`), a named bound `T is Numeric` and an anonymous one, and integer literals, each its `fromI64` (`5 is M`, `a + 1` with `a: M`, a literal at `T` where a call passes `M`), in the range of `i64` (`T023`), directly, in a clone and through a table alike (`modes/numeric_data`) *(coordinator's queue, item 28)*. An operator or a literal there is a call of the member it runs and has that call's row whose bound does not reach `Integral` (Rule E3.6.c, item 1): `x + x` performs what the block's `add` performs, nothing where its body performs nothing, as `x.add(x)` does (user's request of 2026-12-30; before, the operator had the requirement's row, as at a type parameter). One whose type is known only once the unit's types are solved has that row too, from the next round (Rule E3.6.e, "When the prover runs"). An integer literal pattern on such a type is `T002` (``match its variants``): a pattern is structural and calls no member. The pattern `1.5` is too. A literal with a point or an exponent there is the type's `fromDecimal`, where it satisfies `FromDecimal`, and has that call's row as an integer literal has its `fromI64`'s, both without `Rounding` (`spec/effects.md` Rule E3.6.k; `modes/decimal64_literal`). Its `checked…` members are the defaults unless it writes them (`modes/numeric_data`). `Numeric` holds arithmetic only and extends only `FromInteger`, whose one member it declared before (owner's decision of 2026-11-27, "Equality", item 7; the split, user's request of 2026-12-30). The integer types satisfy `Eq`, `PartialOrd` and `Ord` besides, compiler-provided (the prelude writes `u64 satisfies Ord`); `f32` and `f64` satisfy `Numeric` and `StrictPartialOrd`, not `Eq` or a higher order (a program may give them one, with `W112`, Rule S4.9.f), and compare by name besides `<` and `>` (Rule S4.9.f). Generic code that compares writes the bound `N is Numeric + Ord` (or `+ Eq`). Code that uses only `<` and `>` writes `N is Numeric + StrictPartialOrd`, the one such bound a float satisfies.
 
 **Rule S4.9.f (Comparing floats).** A plain float is compared by name (owner's decision of 2026-11-27, "Equality", item 8). The IEEE 754 comparisons are members without laws of a capability that `f32` and `f64` satisfy, the compiler providing them:
 
@@ -1291,6 +1295,7 @@ pub data BigDecimal:
     Large(negative: bool, digits: Array of u8, exponent: i64)
 
 pub BigDecimal satisfies ExactDecimal
+pub BigDecimal satisfies FromDecimal
 pub BigDecimal satisfies Show       // the canonical text
 pub BigDecimal satisfies Eq         // derived: equality of values, by Rule S4.15.a
 pub BigDecimal satisfies Ord        // `compare` is by value; `lt` and `le` from it
@@ -1381,6 +1386,13 @@ does *(author's choice)*; beside `BigDecimal`, such a type makes the program cho
 through the bound has the requirement's row (`spec/effects.md` Rule E3.6.c, item 2), so the second
 declares `Rounding` too: a capability cannot restate the member of another without the effect. A
 program that wants the row empty names the type, `BigDecimal.fromU64(7)`.
+
+**Rule S4.15.g (Literals).** A literal at `BigDecimal` is the decimal written, exactly (§4.9): `7`,
+`-1.25`, `6.02214076e23`, `1e400`. It performs nothing. `fromDecimal(digits, exponent)` is the
+canonical value of `digits` times ten to `exponent` (Rule S4.15.a); it never rounds, and performs
+`Overflow` where the exponent of that value is beyond an `i64`, which the body asks of an `exponent`
+above 9223372036854775788. A literal of more digits than an `i64` holds is `T023`: such a value is
+`parse`d (`modes/big_decimal_literal`).
 
 **As built.** The members are Fixed code in the prelude (`stdlib/prelude.fixed`). `parse` reads the
 bytes of the text (Rule S3.7.c) and copies the digits once, into the array of a `Large` or a
@@ -1832,10 +1844,12 @@ of its sign *(author's choice)*, and neither performs `Rounding`, as a float's d
 and `wrappingRem` is `rem`. The `checked…` members are the defaults of §4.9.
 
 **Rule S4.20.g (Literals).** A literal at `Decimal64` is the decimal written, rounded by Rule S4.20.b:
-`19.99`, `-0.10` (which is `-0.1`), `5`. `fromDecimal(digits, places)` is `digits` divided by ten to
-`places`, rounded once; it performs `Rounding` unless the prover shows that `digits` is from -10^16
-to 10^16 and `places` at most 398, and a literal, which calls it, never does
-(`spec/effects.md` Rule E3.6.k). A literal of more than sixteen digits is rounded without a word
+`19.99`, `-0.10` (which is `-0.1`), `5`, `2.5e-7`. `fromDecimal(digits, exponent)` is `digits` times
+ten to `exponent`, rounded once; it performs `Rounding` unless the prover shows that `digits` is from
+-10^16 to 10^16 and `exponent` at least -398, and a literal, which calls it, never does
+(`spec/effects.md` Rule E3.6.k). `Overflow` it performs where `exponent` is above 365, unless the
+prover shows that it is not, so `1e365` is a value and `1e366` performs `Overflow`, though a
+coefficient of one digit fits up to 384 *(as built)*. A literal of more than sixteen digits is rounded without a word
 *(as built)*: `1234567890.123456789` is `1234567890.123457`.
 
 **Rule S4.20.h (No quantum).** IEEE 754 gives a decimal a *quantum*, the place of its last digit, zeros
@@ -1969,13 +1983,13 @@ the satisfaction is derived, written, or provided by the compiler (`Json satisfi
 ambiguous by them, and is `String`. A satisfaction of another capability counts (`BigDecimal
 satisfies ExactDecimal` makes `BigDecimal` a candidate for `is Decimal + Show + Eq + Ord + Substitutive`), as does `Clone`,
 which is derived only on request *(author's choice)*. So `Decimal64` is a candidate at a choice
-point bounded by `Numeric`, `Parseable`, `ToFloat`, `Limits`, `FromDecimal`, `Rounded` or several of them, the prelude's one,
+point bounded by `Numeric`, `Parseable`, `ToFloat`, `Limits`, `Rounded` or several of them, the prelude's one,
 and canonical there: the result of `fn three() -> is Numeric + ToFloat with Arithmetic = Numeric.fromI64(3)`
 is a `Decimal64` where the program declares no data type of `Numeric`, and was `E060` before. Where
 it declares one, the two give different results, since `Decimal64` rounds, and the program chooses
 (Rule 6.5.5.a of `spec/type_system.md`). It is no candidate
 for a bare `Show`, `Eq` or `Ord`, as `BigDecimal` is none. At a bound that reaches `Decimal` and not
-`ExactDecimal`, `BigDecimal` and `Decimal64` are both candidates, and the program chooses for the
+`ExactDecimal`, and at `FromDecimal` alone, `BigDecimal` and `Decimal64` are both candidates, and the program chooses for the
 same reason (Rule S4.15.f).
 
 **Canonical satisfaction.** A satisfaction is *canonical* when it is declared in its capability's own package. The term means exactly rule 5 of the disambiguation in `spec/type_system.md` Rule 6.5.5 (rule 4 puts a data type of the program's own before it): when representation selection finds two candidates of different data types with equal scores, neither of them the program's own, the canonical one wins. It gives no other preference. A program that declares its own satisfying type competes with the canonical one on score, and wins a tie (rule 4). In the prelude, `Maybe` is canonical for `Optional`, `Order` for `Ordering` and `Tuple` for `Pair`. `Parsed` is the prelude's satisfaction of `Result of (ParseError, A)` (Rule S4.9.d); for a `Result` with another error type there is none, and a program that constructs one through the capability declares a satisfying data type (`examples/03_option_result.fixed` shows the pattern), or the choice point has no viable candidate (`spec/type_system.md` §6.5.3). Until representation selection is built, a type the program declares comes before `Parsed` (Rule S4.9.d); for `Optional`, `Ordering` and `Pair` a program's own satisfying type and the prelude's are both candidates, which the slice does not compile (`B005`).

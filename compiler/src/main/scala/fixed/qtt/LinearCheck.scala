@@ -283,6 +283,7 @@ final private class LinearChecker(unit: Quantified, symbols: SymbolTable, typing
         case Some(Resolution.Arith(o, _)) => o
         case _                            => true
       operand ++ checkedIssues(u, ctx, overflow, zero = false)
+    else if MemberBodies.literal(u).isDefined then operand
     else
       val cap = symbols.prelude("Numeric")
       val mid = symbols.membersOf(cap).find(_.name == "negate").map(_.id)

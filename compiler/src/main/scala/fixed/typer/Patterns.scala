@@ -17,7 +17,7 @@ object Patterns:
       case Trees.BinderPat(name, span) =>
         val (table, id) = s.symbols.enter(name, ctx.owner, SymKind.Local, t, span)
         (s.reservedName(name, span).copy(symbols = table).record(pat, t), ctx.bind(name, id))
-      case Trees.LiteralPat(_, span) if Members.numericData(s, s.unifier.resolve(t)) =>
+      case Trees.LiteralPat(_, span) if Members.satisfyingData(s, s.unifier.resolve(t), "FromInteger") =>
         val shown = s.symbols.render(s.unifier.zonk(t))
         (s.error(DiagCode.T002, span, s"a numeric literal pattern on $shown, a data type: match its variants"), ctx)
       case Trees.LiteralPat(value, _)  => (Typer.typedExpr(s, value, Proto.ExpectedType(t))._1.record(pat, t), ctx)
@@ -409,7 +409,7 @@ object Patterns:
               case None => (s0, Coverage(useful = true, Set.empty))
           else
             resolved match
-              case Type.TypeVar(id) if !s0.unifier.numericVars(id)   => (s0, Coverage(useful = true, Set.empty))
+              case Type.TypeVar(id) if !s0.unifier.isNumber(id)      => (s0, Coverage(useful = true, Set.empty))
               case _: Type.IsBound | _: Type.CapRef | Type.NeverType => (s0, Coverage(useful = true, Set.empty))
               case _                                                 =>
                 if wild(qhead) then useful(s0, defaultRows(expanded), q.tail, rest, at)
@@ -506,7 +506,7 @@ object Patterns:
     case Trees.IntLit(x, _)   => Some(s"int:$x")
     case Trees.FloatLit(x, _) =>
       val z = x.bigDecimal.stripTrailingZeros
-      Some(s"float:${if z.signum == 0 then "0" else z.toPlainString}")
+      Some(s"float:${if z.signum == 0 then "0" else z}")
     case Trees.StringLit(x, _) => Some(s"str:$x")
     case Trees.CharLit(x, _)   => Some(s"char:$x")
     case Trees.BoolLit(x, _)   => Some(s"bool:$x")
@@ -654,7 +654,7 @@ object Patterns:
             case _                                         => None
           (si1, cs :+ Ctor(s"${si1.symbols(d).name}.${v.name}", fields, of))
         })
-      case Type.TypeVar(id) if !s.unifier.numericVars(id)    => None
+      case Type.TypeVar(id) if !s.unifier.isNumber(id)       => None
       case _: Type.IsBound | _: Type.CapRef | Type.NeverType => None
       case _                                                 => Some((s, List(Ctor("_", Nil, _ => None))))
 

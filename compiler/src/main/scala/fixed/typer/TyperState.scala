@@ -129,6 +129,7 @@ final case class TyperState(
       paramBounds = p => rigidBounds.getOrElse(p.toInt, Members.boundsOf(symbols, p)),
       ancestors = Members.ancestors(symbols, _),
       rowVars = symbols(_).kind == SymKind.TypeParam,
+      literals = Members.takesLiterals(this, _),
       inferredEffects = Resources.cleanupEffect(symbols).contains,
       rowParam = Rows.parameter(symbols, _, _)
     )

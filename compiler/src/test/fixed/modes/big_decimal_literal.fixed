@@ -1,0 +1,28 @@
+// A number literal at `BigDecimal`, which has no arithmetic, and at a type parameter that is a `Decimal`: a literal needs
+// `FromInteger`, and with a point or an exponent `FromDecimal` (spec/stdlib.md §4.9). The value is exact.
+use std.io.Console
+
+fn free(price: BigDecimal) -> bool = price == 0 || price < 0.01
+
+fn isThree(x: D is Decimal + Eq) -> bool with Overflow + Rounding = x == 3
+
+fn cents(x: D is ExactDecimal + FromDecimal) -> D with Overflow + Rounding = if x.isInteger(): x else: -2.5e-1
+
+fn price(cheap: bool) -> Json = if cheap: Json.Number(19.99 is BigDecimal) else: Json.Number(120 is BigDecimal)
+
+fn shown(j: Json) -> String = match j:
+    Json.Number(n) => n.show()
+    _ => "no number"
+
+fn line(parts: List of BigDecimal) -> () with Console = Console.printLine(join(parts.map((d) -> d.show()), " "))
+
+fn main() -> () with Console + Arithmetic =
+    line([7, 1.5, -7, -1.25, 0, 0.000, 120e3, 1.20, 100.00, -9223372036854775808, 9223372036854775807e0])
+    line([1e18, 1e19, 922337203685477580.7, 1e400, -2.5E-400, 1e999999999, 0e5, 6.02214076e+23])
+    line([BigDecimal.fromDecimal(-70, 9223372036854775788), BigDecimal.fromDecimal(70, i64.min), BigDecimal.fromDecimal(i64.min, 1)])
+    line([cents(5 is BigDecimal), cents(0.5 is BigDecimal)])
+    Console.printLine(s"${free(0.001)} ${free(3)} ${free(-1e-9)} ${isThree(3 is BigDecimal)} ${isThree(3.5 is Decimal64)}")
+    Console.printLine(s"${shown(price(true))} ${shown(price(false))}")
+    handle BigDecimal.fromDecimal(1, i64.max).show():
+        Overflow.overflow() => Console.printLine("an exponent out of range")
+        return(v) => Console.printLine(v)

@@ -313,10 +313,11 @@ prop orderEach: forall (a: F is Ord, b: F, r: Order) ->
 cap FromInteger:
     Self.fn fromI64(n: i64) -> Self with Overflow + Rounding
 
-// A value from decimal digits (spec/stdlib.md §4.9): `digits` divided by ten to `places`. The member that a literal with
-// a point calls: `1.25` is `fromDecimal(125, 2)`. Not of `Numeric`, since an integer type has no such value.
-cap FromDecimal:
-    Self.fn fromDecimal(digits: i64, places: u64) -> Self with Overflow + Rounding
+// A value from decimal digits (spec/stdlib.md §4.9): `digits` times ten to `exponent`. The member that a literal with a
+// point or an exponent calls: `1.25` is `fromDecimal(125, -2)` and `2e9` is `fromDecimal(2, 9)`. Not of `Numeric`, since
+// an integer type has no such value.
+cap FromDecimal extends FromInteger:
+    Self.fn fromDecimal(digits: i64, exponent: i64) -> Self with Overflow + Rounding
 
 // Arithmetic only (owner's decision of 2026-11-27, "Equality", item 7): it extends only `FromInteger`. The
 // integer types satisfy `Ord` besides (below); `f32` and `f64` satisfy `Numeric` only.
@@ -790,14 +791,17 @@ fn $character(c: u32) -> String =
 
 fn $tens(c: i64, e: i32) -> i64 = if e <= 0: c else: $tens(c.wrappingMul(10), e - 1)
 
+// The decimal of `c`, which is 0 or does not end in 0, times ten to `e`: an `i64` is a `SimpleInt`.
+fn $near(c: i64, e: i32) -> BigDecimal =
+    if splitCanonical(c, e): BigDecimal.Split(c, e) else: BigDecimal.SimpleInt($tens(c, e))
+
 // The decimal of these digits, the first and the last not 0, in the variant that holds it.
 fn $decimal(negative: bool, digits: Array of u8, exponent: i64) -> BigDecimal =
     if largeCanonical(negative, digits, exponent): BigDecimal.Large(negative, digits, exponent)
     else:
         let below = $coefficient(digits, digits.size(), 0)
         let c = if negative: below else: 0.wrappingSub(below)
-        let e = if -2147483648 <= exponent && exponent <= 2147483647: exponent.toI32() else: 0
-        if splitCanonical(c, e): BigDecimal.Split(c, e) else: BigDecimal.SimpleInt($tens(c, e))
+        $near(c, if -2147483648 <= exponent && exponent <= 2147483647: exponent.toI32() else: 0)
 
 // How many of the first `n` digits there are up to the last that is not 0, and how many 0 are before the first
 // that is not, of which `left` are not read.
@@ -850,9 +854,14 @@ fn $number(text: String, json: bool, build: (bool, u64, (u64) -> u8, u64, u64, b
 
 fn $parsedDecimal(text: String) -> Parsed of BigDecimal = $number(text, true, $scaled)
 
-// The digits of `u64` beyond `i64`, without the zeros at its end.
-fn $decimalOf(n: u64, e: i64) -> BigDecimal =
-    if n != 0 && n % 10 == 0: $decimalOf(n / 10, e.wrappingAdd(1)) else: $decimal(false, $digits(n), e)
+// The decimal of `n` times ten to `e`, which is at most `i64.max` less 19, below zero if `negative`.
+fn $decimalOf(negative: bool, n: u64, e: i64) -> BigDecimal =
+    if n == 0: BigDecimal.SimpleInt(0)
+    else: if n % 10 == 0: $decimalOf(negative, n / 10, e.wrappingAdd(1))
+    else: if n <= 9223372036854775807 && -2147483648 <= e && e <= 2147483647:
+        let c = n.toI64()
+        $near(if negative: 0.wrappingSub(c) else: c, e.toI32())
+    else: $decimal(negative, $digits(n), e)
 
 // The sign, digits and exponent of a decimal: the digits of an integer keep the zeros at its end.
 fn $sign(d: BigDecimal) -> i64 = match d:
@@ -1188,10 +1197,10 @@ fn $toPlaces(x: f64, places: u64, bits: u64, least: i64) -> f64 with Rounding =
         let near = (if up: down + 1.0 else: down) / ten
         if $bits(x) < 9223372036854775808: near else: -near
 
-// The float nearest to `digits` divided by ten to `places`.
-fn $fromDigits(digits: i64, places: u64, bits: u64, least: i64) -> f64 with Rounding =
+// The float nearest to `digits` times ten to `exponent`.
+fn $fromDigits(digits: i64, exponent: i64, bits: u64, least: i64) -> f64 with Rounding =
     let ds = $digits($magnitude(digits))
-    $nearest(digits < 0, ds.size(), (i) -> $byte(ds, i), 0, places, true, bits, least)
+    $nearest(digits < 0, ds.size(), (i) -> $byte(ds, i), 0, $magnitude(exponent), exponent < 0, bits, least)
 
 // IEEE 754-2008 decimal64 (spec/stdlib.md §4.20): sixteen significant digits and exponents from -398 to 369, in the
 // interchange encoding whose coefficient is a binary integer (BID). Each value has one encoding (Rule S4.20.a): there is
@@ -1707,7 +1716,7 @@ Json satisfies Eq
 BigDecimal satisfies ExactDecimal:
     Self.fn parse(text: String) = $parsed($parsedDecimal(text), (d) -> Maybe.Just(d))
     Self.fn fromI64(n: i64) -> BigDecimal = BigDecimal.SimpleInt(n)
-    Self.fn fromU64(n: u64) = if n <= 9223372036854775807: BigDecimal.SimpleInt(n.toI64()) else: $decimalOf(n, 0)
+    Self.fn fromU64(n: u64) = if n <= 9223372036854775807: BigDecimal.SimpleInt(n.toI64()) else: $decimalOf(false, n, 0)
     Self.fn fromF64(x: f64) = $parsedDecimal(x.show()).fold((d) -> Optional.some(d), (_) -> Optional.none)
     fn toI64 = match self:
         BigDecimal.SimpleInt(n) => Optional.some(n)
@@ -1716,6 +1725,9 @@ BigDecimal satisfies ExactDecimal:
     fn toF64 = $bigFloat(self, 53, -1074)
     fn toF32 = $bigFloat(self, 24, -149).toF32()
     fn isInteger = $exponent(self) >= 0
+BigDecimal satisfies FromDecimal:
+    Self.fn fromDecimal(digits: i64, exponent: i64) =
+        if exponent > 9223372036854775788: Overflow.overflow() else: $decimalOf(digits < 0, $magnitude(digits), exponent)
 BigDecimal satisfies Show:
     fn show = match self:
         BigDecimal.SimpleInt(n) => n.show()
@@ -1765,10 +1777,11 @@ Decimal64 satisfies Decimal:
         if b >= 9223372036854775808: Optional.none else: $d64Whole(b, 18446744073709551615).fold((m) -> Optional.some(m), () -> Optional.none)
     fn isInteger = $d64Coefficient(self.bits) == 0 || $d64Exponent(self.bits) >= 398
 Decimal64 satisfies FromDecimal:
-    Self.fn fromDecimal(digits: i64, places: u64) =
-        let e = if places > 100000: -100000 else: $toSigned(places).wrappingNegate()
-        let d = $d64($d64Exactly(if digits < 0: 9223372036854775808 else: 0, $magnitude(digits), e))
-        if -10000000000000000 <= digits && digits <= 10000000000000000 && places <= 398: d else: $marked(d)
+    Self.fn fromDecimal(digits: i64, exponent: i64) =
+        let e = if exponent > 1000: 1000 else: exponent
+        let b = $d64Exactly(if digits < 0: 9223372036854775808 else: 0, $magnitude(digits), e)
+        let d = if exponent > 365 && $d64Infinite(b): Overflow.overflow() else: $d64(b)
+        if -10000000000000000 <= digits && digits <= 10000000000000000 && -398 <= exponent: d else: $marked(d)
 Decimal64 satisfies Rounded:
     fn fixed(places: u64) =
         let b = $d64To(self.bits, places)
@@ -2090,9 +2103,9 @@ f32 satisfies Parseable:
 f64 satisfies Parseable:
     Self.fn parse(text: String) = $parsed($real(text, 53, -1074), (x) -> if $finite(x): Maybe.Just(x) else: Maybe.Nothing)
 f32 satisfies FromDecimal:
-    Self.fn fromDecimal(digits: i64, places: u64) = $fromDigits(digits, places, 24, -149).toF32()
+    Self.fn fromDecimal(digits: i64, exponent: i64) = $fromDigits(digits, exponent, 24, -149).toF32()
 f64 satisfies FromDecimal:
-    Self.fn fromDecimal(digits: i64, places: u64) = $fromDigits(digits, places, 53, -1074)
+    Self.fn fromDecimal(digits: i64, exponent: i64) = $fromDigits(digits, exponent, 53, -1074)
 f32 satisfies Float:
     fn ordered = if self.isNaN() || self.ieeeEq(0.0) && (1.0 is f32).wrappingDiv(self).ieeeLt(0.0): Optional.none else: Optional.some(Ordered.Ordered(self))
 f64 satisfies Float:

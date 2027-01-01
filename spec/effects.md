@@ -571,7 +571,7 @@ Nothing else performs it *(author's choices)*: `%` and `-a`, which are exact; co
 **Proved exact** (user's request of 2027-01-01). The prover removes `Rounding` from an operation or a call as it removes the other two (Rules E3.6.e.1 and E3.6.e.4), where one of these follows from what is known there:
 
 - An integer `n` that becomes an `f64` (`n.toF64()`, `f64.fromI64(n)`) is from -2^53 to 2^53; one that becomes an `f32` is from -2^24 to 2^24. Between these bounds the type has every integer.
-- `Decimal64.fromI64(n)` and `fromU64(n)`: `n` is from -10^16 to 10^16. `Decimal64.fromDecimal(digits, places)`: `digits` is, and `places` is at most 398. The bodies in the prelude say so with `if … : d else: rounded(d)`, and nothing in the compiler knows these numbers.
+- `Decimal64.fromI64(n)` and `fromU64(n)`: `n` is from -10^16 to 10^16. `Decimal64.fromDecimal(digits, exponent)`: `digits` is, and `exponent` is at least -398. The bodies in the prelude say so with `if … : d else: rounded(d)`, and nothing in the compiler knows these numbers.
 - Any `fn` or member of a program that calls `rounded` under a condition: a call performs `Rounding` unless the caller shows that the condition does not hold there.
 
 So `n.toF64()` with `n: u64 is below(1000)` performs nothing, and `(n % 1000).toF64()` with any `n`. The prover reads no float and no digits of a decimal, so it never shows that `+`, `-`, `*`, `/`, `parse` or `roundTo` is exact: `x * 2.0` performs `Rounding`. Nor does it where the operation is in a lambda whose element it knows nothing of.

@@ -36,8 +36,9 @@ object Ranges:
       case Trees.BinOp(Trees.BinOperator.Div | Trees.BinOperator.Mod, _, _, _) => true
       case _                                                                   => false
     OpenTypes.of(s, t.span, ty) match
-      case f if Unifier.isFloat(f) => rounded(s, t)
-      case Type.PrimType(n)        =>
+      case _ if MemberBodies.literal(t).isDefined => folded(s, t)
+      case f if Unifier.isFloat(f)                => rounded(s, t)
+      case Type.PrimType(n)                       =>
         bounded(n).fold(s) { vt =>
           if constant(s, t) then folded(s, t)
           else
@@ -74,10 +75,10 @@ object Ranges:
       builderCall(perform(marked, lit, true, false), lit, Some(at))
 
   /** Whether an operation or a literal at `t` performs the requirement's row: at a type parameter or a capability, and at
-    * a program's data type that satisfies `Numeric`, whose members the operation runs.
+    * a data type that satisfies `FromInteger`, whose members the operation runs.
     */
   private[typer] def requirement(s: TyperState, t: Type): Boolean = Members.abstractType(s, t) ||
-    Members.numericData(s, t)
+    Members.satisfyingData(s, t, "FromInteger")
 
   /** Member call `t` on a receiver of type `recv` performs its requirement's row,
     * less what the type's member performs (Rule E3.6.c, item 1): `Numeric`'s members on `f32` and
@@ -761,8 +762,9 @@ object Ranges:
     * negation, which every such type has (`spec/effects.md` Rule E3.6.k), nor in a prop body.
     */
   private def rounded(s: TyperState, t: Tree)(using ctx: Context): TyperState = t match
-    case Trees.BinOp(Trees.BinOperator.Mod, _, _, _) | _: Trees.UnaryOp => s
-    case _ if ctx.erased                                                => s
+    case Trees.BinOp(Trees.BinOperator.Mod, _, _, _)         => s
+    case _: Trees.UnaryOp if MemberBodies.literal(t).isEmpty => s
+    case _ if ctx.erased                                     => s
     case _ => Effects.perform(s, EffectRow(effect(s, "Rounding").toList), t.span)
 
   /** [[exact]] of a typed call `t` of the member that `origin` names, if it names one. */
@@ -851,10 +853,7 @@ object Ranges:
       case Trees.UnaryOp(_, a, _)  => List(a)
       case _                       => Nil
     val recorded = s.copy(types = s.types.resolved(t, Resolution.Arith(false, false)))
-    val negatedLiteral = t match
-      case Trees.UnaryOp(_, _: Trees.IntLit, _) => true
-      case _                                    => false
-    if negatedLiteral || operands.exists(value(s, _).isLeft) then recorded
+    if MemberBodies.literal(t).isDefined || operands.exists(value(s, _).isLeft) then recorded
     else recorded.copy(folded = (t, value(s, quotient(t).getOrElse(t))) :: recorded.folded)
 
   /** Rule E3.6.d, item 2: whether the range goals of `t` at type `vt` are proved, the one of

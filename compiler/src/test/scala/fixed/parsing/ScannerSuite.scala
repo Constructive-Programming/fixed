@@ -143,6 +143,16 @@ class ScannerSuite extends FunSuite:
     assertEquals(toks.take(2).map(_.kind), Seq(TokenKind.FloatLit, TokenKind.FloatLit))
     assertEquals(toks.take(2).map(_.lexeme), Seq("3.14", "0.0"))
 
+  test("an exponent makes a float literal, with or without a fraction, where a digit follows it"):
+    val (toks, _) = scan("1e21 2.5E-3 6.02e+23 0e0")
+    assertEquals(
+      toks.take(4).map(t => t.kind -> t.lexeme),
+      List("1e21", "2.5E-3", "6.02e+23", "0e0").map(TokenKind.FloatLit -> _)
+    )
+    List("2e", "2e+", "2e-x", "2else", "2.5e").foreach(source =>
+      assertEquals(scan(source)._1.head.lexeme, source.takeWhile(c => c.isDigit || c == '.'), source)
+    )
+
   test("integer-dot-method (no float)"):
     /** `5.foo` should NOT lex as a float; it's `5`, `.`, `foo`. */
     val ks = kinds("5.foo")

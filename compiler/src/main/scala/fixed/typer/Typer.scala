@@ -25,13 +25,12 @@ object Typer:
   /** Type an expression against prototype `pt`. */
   def typedExpr(s: TyperState, tree: Tree, pt: Proto)(using ctx: Context): (TyperState, Type) =
     val (s1, t) = tree match
-      case _: Trees.IntLit    => literal(s, i64)
-      case _: Trees.FloatLit  => literal(s, f64)
-      case _: Trees.StringLit => (s, Type.TypeRef(s.symbols.prelude("String"), Nil))
-      case _: Trees.CharLit   => (s, Type.PrimType("char"))
-      case _: Trees.BoolLit   => (s, bool)
-      case _: Trees.UnitLit   => (s, Type.UnitType)
-      case t: Trees.Ident     =>
+      case _: (Trees.IntLit | Trees.FloatLit) => literal(s, tree)
+      case _: Trees.StringLit                 => (s, Type.TypeRef(s.symbols.prelude("String"), Nil))
+      case _: Trees.CharLit                   => (s, Type.PrimType("char"))
+      case _: Trees.BoolLit                   => (s, bool)
+      case _: Trees.UnitLit                   => (s, Type.UnitType)
+      case t: Trees.Ident                     =>
         val (s1, ty) = typedIdent(s, t)
         (Ranges.ident(s1, t), ty)
       case Trees.TupleExpr(elems, _) =>
@@ -80,7 +79,7 @@ object Typer:
     val recorded = OpenTypes.known(check(s1, tree.span, t, pt, tree).record(tree, t), tree.span, t)
     val checked = recorded.copy(types = recorded.types.withContext(tree, ctx))
     tree match
-      case _: (Trees.IntLit | Trees.FloatLit)                 => (Ranges.literal(checked, tree, t), t)
+      case _ if MemberBodies.literal(tree).isDefined          => (Ranges.literal(checked, tree, t), t)
       case c: Trees.StaticCall if checked.types.isTabulate(c) => (checked.copy(open = (c.span, t) :: checked.open), t)
       case _                                                  => (checked, t)
 
@@ -160,9 +159,10 @@ object Typer:
 
   private[typer] def show(s: TyperState, t: Type): String = s.symbols.render(s.unifier.zonk(t))
 
-  /** Numeric literals are polymorphic (`spec/type_system.md`): a fresh `Numeric` variable defaulting to `default`. */
-  private def literal(s: TyperState, default: Type): (TyperState, Type) =
-    val (u, v) = s.unifier.fresh(numeric = true, default = Some(default))
+  /** Numeric literals are polymorphic (`spec/type_system.md`): a fresh variable with the default of literal `t`. */
+  private def literal(s: TyperState, t: Tree): (TyperState, Type) =
+    val default = t match { case _: Trees.FloatLit => f64; case _ => i64 }
+    val (u, v) = s.unifier.fresh(numeric = false, default = Some(default))
     (s.copy(unifier = u), v)
 
   private def typedIdent(s: TyperState, t: Trees.Ident)(using ctx: Context): (TyperState, Type) =
@@ -206,6 +206,9 @@ object Typer:
 
   private def typedUnaryOp(s: TyperState, t: Trees.UnaryOp, pt: Proto)(using Context): (TyperState, Type) =
     t.op match
+      case Trees.UnaryOperator.Neg if MemberBodies.literal(t).isDefined =>
+        val (s1, ty) = literal(s, t.operand)
+        (Ranges.operation(s1.record(t.operand, ty), t, ty), ty)
       case Trees.UnaryOperator.Neg =>
         val (s1, ty) = typedExpr(s, t.operand, pt)
         (Ranges.operation(numeric(s1, t.operand.span, ty), t, ty), ty)
@@ -443,7 +446,7 @@ object Typer:
   private def missing(s1: TyperState, t: Trees.MethodCall, resolved: Type)(using ctx: Context): (TyperState, Type) =
     val needs = memberBound(resolved, t, _)
     resolved match
-      case Type.TypeVar(id) if s1.unifier.boundsOf(id).isEmpty && !s1.unifier.numericVars(id) =>
+      case Type.TypeVar(id) if s1.unifier.boundsOf(id).isEmpty && !s1.unifier.isNumber(id) =>
         (s1.unsupported(t.span, s"`.${t.method}` on a receiver of unknown type"), Type.NeverType)
       case _ =>
         Members.autoDerivedCap(s1, t.method) match
@@ -505,7 +508,7 @@ object Typer:
   /** A receiver's type in a message: a numeric literal not solved yet is not `?3`, but its default. */
   private def shown(s: TyperState, t: Type): String =
     t match
-      case Type.TypeVar(id) if s.unifier.numericVars(id) =>
+      case Type.TypeVar(id) if s.unifier.isNumber(id) =>
         s.unifier.defaults.get(id).fold("a numeric literal")(show(s, _))
       case _ => show(s, t)
 
@@ -851,9 +854,9 @@ object Typer:
       case Trees.Block(stmts, _) if stmts.nonEmpty => stmts.last.span
       case _                                       => body.span
     val s1 = s0.unifier.resolve(got) match
-      case _ if !diverges                                      => s0
-      case Type.NeverType                                      => s0
-      case v @ Type.TypeVar(id) if !s0.unifier.numericVars(id) => unify(s0, at, Type.NeverType, v)
+      case _ if !diverges                                   => s0
+      case Type.NeverType                                   => s0
+      case v @ Type.TypeVar(id) if !s0.unifier.isNumber(id) => unify(s0, at, Type.NeverType, v)
       case other => s0.error(DiagCode.T002, at, s"expected !, got ${shown(s0, other)}; a `-> !` body must not return")
     (s1, row)
 
@@ -900,7 +903,7 @@ object Typer:
     val s4 = Effects.unreachableClauses(typed, h.operationClauses.zip(handled))
     val fresh = pt == Proto.Wildcard && result != subject
     val s5 = s4.unifier.resolve(result) match
-      case Type.TypeVar(id) if fresh && s4.unifier.boundsOf(id).isEmpty && !s4.unifier.numericVars(id) =>
+      case Type.TypeVar(id) if fresh && s4.unifier.boundsOf(id).isEmpty && !s4.unifier.isNumber(id) =>
         TyperState.lenses.diverging.modify(_.incl(id))(s4)
       case _ => s4
     (Effects.coverage(s5.copy(row = row ++ s5.row), names, h.span), result)

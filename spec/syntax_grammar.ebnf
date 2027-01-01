@@ -3,9 +3,16 @@
    spec/syntax_grammar.ebnf
    ============================================================
 
-   Status:        DRAFT v0.4.37
+   Status:        DRAFT v0.4.38
    Extracted from: examples/01_basics.fixed .. examples/11_properties.fixed
-   Last revised:  2026-12-31
+   Last revised:  2027-01-01
+
+   Refinements in v0.4.38
+   ----------------------
+   FLOAT_LITERAL: an exponent without a fraction (`1e21`), and the
+   exponent is built: the scanner took `1.5e3` for `1.5` and a name
+   before. More than nine digits of an exponent are `T023`
+   (spec/type_system.md §5.7).
 
    Refinements in v0.4.37
    ----------------------
@@ -571,7 +578,8 @@ LOWER_IDENT     = (* [a-z_][a-zA-Z0-9_]* *) ;
 UPPER_IDENT     = (* [A-Z][a-zA-Z0-9_]*   *) ;
 
 INT_LITERAL     = (* digits, optional `_` as visual separator *) ;
-FLOAT_LITERAL   = (* digits "." digits ( ("e"|"E") ("+"|"-")? digits )? *) ;
+FLOAT_LITERAL   = (* digits ( "." digits )? ( ("e"|"E") ("+"|"-")? digits )?,
+                     with a fraction, an exponent or both *) ;
 STRING_LITERAL  = (* '"' { strchar | escape } '"' *) ;
 INTERPOLATED_LITERAL
                 = (* ( LOWER_IDENT | "unreachable" ) '"' { ichar | iescape | hole } '"',

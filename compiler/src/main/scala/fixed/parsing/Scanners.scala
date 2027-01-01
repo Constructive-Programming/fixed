@@ -460,20 +460,22 @@ object Scanner:
     else tokens
 
   private def scanNumber(state: ScannerState, source: SourceFile): (ScannerState, Token) =
+    def digits(from: Int) = skipWhile(source.content, from, source.length)(_.isDigit)
     val start = state.pos
-    val intEnd = skipWhile(source.content, start, source.length)(_.isDigit)
+    val intEnd = digits(start)
 
     /** Float? '.' followed by another digit. Don't eat `5.foo` — that's
       * an integer 5 followed by `.foo`, not a float "5." followed by `foo`.
       */
-    val sawDot = peekChar(source, intEnd) == '.' && peekChar(source, intEnd + 1).isDigit
-    if sawDot then
-      val fracEnd = skipWhile(source.content, intEnd + 1, source.length)(_.isDigit)
-      val st = state.copy(pos = fracEnd, lastKind = TokenKind.FloatLit)
-      (st, Token(Span(start, fracEnd), TokenKind.FloatLit, source.slice(start, fracEnd)))
-    else
-      val st = state.copy(pos = intEnd, lastKind = TokenKind.IntLit)
-      (st, Token(Span(start, intEnd), TokenKind.IntLit, source.slice(start, intEnd)))
+    val fracEnd =
+      if peekChar(source, intEnd) == '.' && peekChar(source, intEnd + 1).isDigit then digits(intEnd + 1) else intEnd
+
+    /** An exponent: `e` or `E`, a sign or none, and a digit. `2e` is 2 followed by the name `e`. */
+    val power = fracEnd + 1 + (if "+-".contains(peekChar(source, fracEnd + 1)) then 1 else 0)
+    val end =
+      if "eE".contains(peekChar(source, fracEnd)) && peekChar(source, power).isDigit then digits(power) else fracEnd
+    val kind = if end == intEnd then TokenKind.IntLit else TokenKind.FloatLit
+    (state.copy(pos = end, lastKind = kind), Token(Span(start, end), kind, source.slice(start, end)))
 
   /** Result of scanning a quoted (string or char) body. `closed = true` for
     * both the normal terminator-found case AND the bail-out cases (newline

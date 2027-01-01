@@ -922,21 +922,17 @@ object Totality:
           go(lhs)
           go(rhs)
 
-        /** `-1` is a literal (`fromI64(-1)`), as the backend builds it, not a negation. */
-        case u @ Trees.UnaryOp(Trees.UnaryOperator.Neg, operand, _) if !operand.match
-              case l: Trees.IntLit => l.value != 0
-              case _               => false
-            =>
-          inference.preludeMember("Numeric", "negate").foreach(capMember(_, u.span, List(operand)))
-          go(operand)
-
-        /** A numeric literal at a data type, or at a type parameter, calls a member of it. */
-        case l: (Trees.IntLit | Trees.FloatLit)
-            if !typeAt(c, l).exists { case _: Type.PrimType => true; case _ => false } =>
+        /** A numeric literal, with its sign, calls a member of its type, if that is a data type or a type parameter. */
+        case l if MemberBodies.literal(l).isDefined =>
           for
-            call <- MemberBodies.literal(l)
+            call <- MemberBodies.literal(l).filterNot(_ =>
+              typeAt(c, l).exists { case _: Type.PrimType => true; case _ => false }
+            )
             member <- inference.ofLiteral(call)
           do capMember(member, l.span, call.args)
+        case u @ Trees.UnaryOp(Trees.UnaryOperator.Neg, operand, _) =>
+          inference.preludeMember("Numeric", "negate").foreach(capMember(_, u.span, List(operand)))
+          go(operand)
         case _ => Trees.children(t).foreach(go)
 
     /** The statements of a block in order: a `let` binds for the statements after it, and a

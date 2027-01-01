@@ -99,11 +99,16 @@ object Members:
   /** A primitive numeric type, a type variable whose bound reaches `Numeric` (directly or through `extends`), or a
     * data type of the program that declares a satisfaction reaching it (`spec/stdlib.md` §4.9).
     */
-  def isNumeric(s: TyperState, t: Type): Boolean =
+  def isNumeric(s: TyperState, t: Type): Boolean = number(s, t, "Numeric")
+
+  /** A type that an integer literal is a value of: [[isNumeric]], with `FromInteger`, which `Numeric` extends, for it. */
+  def takesLiterals(s: TyperState, t: Type): Boolean = number(s, t, "FromInteger")
+
+  private def number(s: TyperState, t: Type, cap: String): Boolean =
     t match
       case Type.PrimType(n)                => numericPrims(n)
-      case _: (Type.IsBound | Type.CapRef) => s.propSelf.contains(t) && bounded(s, t, "Numeric")
-      case _                               => bounded(s, t, "Numeric") || numericData(s, t)
+      case _: (Type.IsBound | Type.CapRef) => s.propSelf.contains(t) && bounded(s, t, cap)
+      case _                               => bounded(s, t, cap) || satisfyingData(s, t, cap)
 
   /** Whether `t` is a type parameter or a bound that reaches the prelude's `Integral`, whose values a prop reads as
     * integers without limits (`spec/properties.md` Rule P4.2.a).
@@ -115,13 +120,13 @@ object Members:
     abstractType(s, t) &&
       s.symbols.prelude.get(cap).exists(Satisfaction.boundsReach(s, capabilities(s, t), _))
 
-  /** A data type of the program that declares a satisfaction reaching `Numeric` (`spec/stdlib.md` §4.9): its operators
-    * and literals run the members its block writes, with the requirement's row, as at a type parameter.
+  /** A data type that declares a satisfaction reaching the prelude's capability `cap`: at `Numeric` its operators, and at
+    * `FromInteger` its literals, run the members its block writes, with the requirement's row, as at a type parameter
+    * (`spec/stdlib.md` §4.9).
     */
-  def numericData(s: TyperState, t: Type): Boolean =
-    val numeric = s.symbols.prelude.get("Numeric")
+  def satisfyingData(s: TyperState, t: Type, cap: String): Boolean =
     Some(t).collect { case Type.TypeRef(id, _) => id }.exists(id =>
-      s.symbols(id).kind == SymKind.Data && numeric.exists(Satisfaction.declared(s, t, _))
+      s.symbols(id).kind == SymKind.Data && s.symbols.prelude.get(cap).exists(Satisfaction.declared(s, t, _))
     )
 
   /** How to rewrite a signature: explicit replacements, owners whose type variables become fresh,
@@ -343,7 +348,7 @@ object Members:
       case t @ Type.PrimType(_)                                           =>
         s.symbols.satisfactionsOf(t) ++ numeric.filter(_ => isNumeric(s, t))
       case t @ Type.CapRef(_, _, _) => List(t)
-      case Type.TypeVar(id)         => s.unifier.boundsOf(id) ++ numeric.filter(_ => s.unifier.numericVars(id))
+      case Type.TypeVar(id)         => s.unifier.boundsOf(id) ++ numeric.filter(_ => s.unifier.isNumber(id))
       case Type.AppliedVar(id, _)   => s.unifier.boundsOf(id)
       case Type.IsBound(bs)         => bs
       case _                        => Nil

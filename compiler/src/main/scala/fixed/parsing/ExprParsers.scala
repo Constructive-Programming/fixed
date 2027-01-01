@@ -180,7 +180,10 @@ private[parsing] object ExprParsers:
       (s1, Trees.IntLit(BigInt(tok.lexeme), tok.span))
     case TokenKind.FloatLit =>
       val (s1, tok) = consume(s)
-      (s1, Trees.FloatLit(BigDecimal(tok.lexeme), tok.span))
+      val exponent = tok.lexeme.dropWhile(!"eE".contains(_)).count(_.isDigit)
+      if exponent > 9 then
+        summon[Reporter].error(DiagCode.T023, tok.span, s"the exponent of ${tok.lexeme} has more than nine digits")
+      (s1, Trees.FloatLit(if exponent > 9 then 0 else BigDecimal(tok.lexeme), tok.span))
     case TokenKind.StringLit =>
       val (s1, tok) = consume(s)
       (s1, Trees.StringLit(tok.lexeme, tok.span))
