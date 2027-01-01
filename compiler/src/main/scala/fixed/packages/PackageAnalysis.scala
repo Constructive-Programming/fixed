@@ -1,7 +1,7 @@
 package fixed.packages
 
 import fixed.ast.{ResumptionKind, Tree, Trees}
-import fixed.backend.{Analysed, Need, ParamEscape, Relink, Representation}
+import fixed.backend.{Analysed, Need, ParamEscape, Representation}
 import fixed.core.{Cardinality, SymKind, SymbolId, SymbolTable, SymbolicTerm, Type, render}
 import fixed.json.ArtifactJson
 import fixed.prover.{PropStatus, PropVerdict}
@@ -51,12 +51,9 @@ object PackageAnalysis:
             fn = fn
           )
         }
-        val link =
-          for a <- analysed if relink; ir <- llvmIr; origins <- Relink.origins(a, ir)
-          yield RelinkTier(origins, ArtifactJson.sha256(ir))
         val fuse =
           for a <- analysed if relink; ir <- llvmIr; early <- a.early yield FuseTier(early, ArtifactJson.sha256(ir))
-        Some(BodyTier(manifest.name, interfaceHash = "", bodies = shipped, link, fuse))
+        Some(BodyTier(manifest.name, interfaceHash = "", bodies = shipped, fuse))
 
     val iface = InterfaceTier(
       name = manifest.name,

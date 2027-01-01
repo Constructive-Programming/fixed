@@ -4,7 +4,7 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
 
 import fixed.ast.{Tree, Trees}
-import fixed.backend.{Analysed, Backend, Constants, Mode, Relink}
+import fixed.backend.{Analysed, Backend, Constants, Mode}
 import fixed.diagnostics.*
 import fixed.json.ArtifactJson
 import fixed.packages.*
@@ -172,32 +172,22 @@ object PackageCompiler:
               case Left(ds)  => Left(PackageError.CompilationFailed(ds, Diagnostic.exitCode(ds)))
 
   /** The program of the packages in `dirs` compiled from the Core they ship (Rule CM8.7), only where that was made with the
-    * LLVM IR they have now: with fusion across packages, where each ships [[fixed.backend.Early]] Core
-    * ([[Backend.fused]]), else so that frame cells borrow across them ([[Backend.relinked]]). Core that this reads and
-    * that is not valid is an error; where the body tier of one begins as one without such Core
-    * ([[PackageCodec.plainBody]]), it reads none.
+    * LLVM IR they have now ([[Backend.fused]]). Core that this reads and that is not valid is an error; where the body tier
+    * of one begins as one without such Core ([[PackageCodec.hasEarly]]), it reads none.
     */
   def relinked(dirs: List[Path], internal: Boolean): Either[PackageError, Option[String]] =
-    if dirs.exists(PackageCodec.plainBody) then Right(None)
+    if !dirs.forall(PackageCodec.hasEarly) then Right(None)
     else
       Deep.run {
         dirs.foldLeft[Either[PackageError, List[PackageArtifact]]](Right(Nil))((acc, dir) =>
           for ps <- acc; p <- PackageCodec.readPackage(dir) yield ps :+ p
-        ).map(ps => fused(ps, internal).toOption.orElse(borrowing(ps, internal)))
+        ).map(fused(_, internal).toOption)
       }
-
-  /** What each of `ps` has in its body tier, if they all have it, made with the LLVM IR they have now. */
-  private def all[A](ps: List[PackageArtifact])(part: BodyTier => Option[(A, String)]): Option[List[A]] =
-    val parts =
-      ps.flatMap(p => p.body.flatMap(part).filter((_, hash) => p.llvmIr.map(ArtifactJson.sha256).contains(hash)))
-    Option.when(parts.sizeIs == ps.size)(parts.map(_._1))
-
-  private def borrowing(ps: List[PackageArtifact], internal: Boolean): Option[String] =
-    all(ps)(b => b.link.map(l => Relink.Part(b.pkg, b.bodies.map(f => f.symbol -> f.fn), l.origins) -> l.llvmHash))
-      .flatMap(Backend.relinked(_, internal))
 
   /** The program of `ps` with fusion across them, or why there is none. */
   private[fixed] def fused(ps: List[PackageArtifact], internal: Boolean): Either[String, String] =
     val none = CompilationUnit(SourceFile("link", ""), typing = Some(TyperPhase.prelude))
-    all(ps)(_.fuse.map(f => f.early -> f.llvmHash)).toRight("a package ships no such Core")
+    val parts =
+      for p <- ps; b <- p.body; f <- b.fuse; ir <- p.llvmIr if ArtifactJson.sha256(ir) == f.llvmHash yield f.early
+    Option.when(parts.sizeIs == ps.size)(parts).toRight("a package ships no such Core")
       .flatMap(Backend.fused(_, none, internal))

@@ -25,7 +25,7 @@ private[backend] object Digits:
       )
 
   /** Whether `f` is the prelude's `show` of `u32`: `$natural(self.toU64(), false)`, a name no program can write, or the
-    * same of another package ([[Relink]]).
+    * same of another package ([[Early]]).
     */
   private def shows(f: Fn): Boolean = (f.params, f.body) match
     case (

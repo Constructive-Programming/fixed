@@ -326,7 +326,7 @@ object LinkCli:
         case Right(List(ir)) => writeOrShipIr(ir, out, cfg)
         case Right(modules)  => linkLlvmModulesToIr(modules, out)
 
-  /** The program of `packages` compiled from the Core they ship ([[Backend.relinked]], Rule CM8.7): only where each has
+  /** The program of `packages` compiled from the Core they ship ([[Backend.fused]], Rule CM8.7): only where each has
     * one for that, made with the LLVM IR it has now, and no choice is left to the link. Core that is there and not
     * valid is an error.
     */

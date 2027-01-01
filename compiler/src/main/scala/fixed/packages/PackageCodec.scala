@@ -25,10 +25,9 @@ object PackageCodec:
   val BodyFormat = "fixed-package-body"
   val FormatVersion = 1L
 
-  /** The version of a body tier with a [[RelinkTier]], and of one with a [[FuseTier]]; one without them has
-    * [[FormatVersion]].
+  /** The version of a body tier with a [[FuseTier]]; one without it has [[FormatVersion]]. Version 2 had another part, which
+    * no link reads now.
     */
-  val RelinkVersion = 2L
   val FuseVersion = 3L
 
   private val validPkgName = "^[a-zA-Z_][a-zA-Z0-9_]*(\\.[a-zA-Z_][a-zA-Z0-9_]*)*$".r
@@ -163,14 +162,13 @@ object PackageCodec:
           else Right(())
     yield body
 
-  /** Whether the body tier in `dir` begins as one without a [[RelinkTier]] or [[FuseTier]] does, which spares a link to read the rest;
-    * not if it cannot be read, which [[readPackage]] reports.
+  /** Whether the body tier in `dir` may have a [[FuseTier]]: not if it begins as one of an older version, which spares a
+    * link to read the rest. One that cannot be read may have one: [[readPackage]] reports it.
     */
-  def plainBody(dir: Path): Boolean =
-    val start = s"""{"format":"$BodyFormat","version":$FormatVersion,""".getBytes(UTF_8)
-    Using(
-      Files.newInputStream(dir.resolve(BodyFile))
-    )(_.readNBytes(start.length)).toOption.exists(_.sameElements(start))
+  def hasEarly(dir: Path): Boolean =
+    def start(version: Long) = s"""{"format":"$BodyFormat","version":$version,""".getBytes(UTF_8)
+    !Using(Files.newInputStream(dir.resolve(BodyFile)))(_.readNBytes(start(FormatVersion).length)).toOption
+      .exists(bytes => (FormatVersion until FuseVersion).exists(v => start(v).sameElements(bytes)))
 
   /** Read a complete compiled package from `dir`. */
   def readPackage(dir: Path): Either[PackageError, PackageArtifact] =
@@ -850,16 +848,10 @@ object PackageCodec:
       BodyFormat,
       "interfaceHash" -> b.interfaceHash,
       encodeBodyPayload(b),
-      if b.fuse.isDefined then FuseVersion else if b.link.isDefined then RelinkVersion else FormatVersion
+      if b.fuse.isDefined then FuseVersion else FormatVersion
     )
 
   private def encodeBodyPayload(b: BodyTier): Value =
-    val link = b.link.map(l =>
-      "link" -> obj(
-        "llvmHash" -> Value.Str(l.llvmHash),
-        "origins" -> Value.Obj(l.origins.toList.sorted.map((clone, of) => clone -> Value.Str(of)))
-      )
-    )
     val fields = List(
       "pkg" -> Value.Str(b.pkg),
       "bodies" -> Value.Arr(b.bodies.sortBy(_.name).map(sb =>
@@ -873,7 +865,7 @@ object PackageCodec:
       ))
     )
     val fuse = b.fuse.map(f => "fuse" -> obj("llvmHash" -> Value.Str(f.llvmHash), "core" -> EarlyCodec.encode(f.early)))
-    obj(fields ++ link ++ fuse*)
+    obj(fields ++ fuse*)
 
   private def decodeBody(fs: Map[String, Value]): Option[BodyTier] =
     for
@@ -885,20 +877,11 @@ object PackageCodec:
         yield ShippedBody(n, sym, pub, bh, fn)
       )
       version <- num(fs, "version")
-      link <-
-        part(fs, "link", needed = version == RelinkVersion)((l, hash) => strMap(l, "origins").map(RelinkTier(_, hash)))
-      fuse <- part(fs, "fuse", needed = version == FuseVersion)((f, hash) =>
-        f.get("core").flatMap(EarlyCodec.decode(pkg, _)).map(FuseTier(_, hash))
+      fuse <- fs.get("fuse").fold(Option.when(version != FuseVersion)(None))(v =>
+        for f <- asObj(v); hash <- str(f, "llvmHash"); core <- f.get("core"); early <- EarlyCodec.decode(pkg, core)
+        yield Some(FuseTier(early, hash))
       )
-    yield BodyTier(pkg, ih, bs, link, fuse)
-
-  /** Part `k` of a body tier, which stands for LLVM IR of a hash; what a version does not need may be absent. */
-  private def part[A](fs: Map[String, Value], k: String, needed: Boolean)(
-      decode: (Map[String, Value], String) => Option[A]
-  ): Option[Option[A]] =
-    fs.get(k).fold(Option.when(!needed)(None)) { v =>
-      for l <- asObj(v); hash <- str(l, "llvmHash"); a <- decode(l, hash) yield Some(a)
-    }
+    yield BodyTier(pkg, ih, bs, fuse)
 
   private def optStr(o: Option[String]): Value = o.fold[Value](Value.Null)(Value.Str(_))
   private def strMap(fs: Map[String, Value], k: String): Option[Map[String, String]] =

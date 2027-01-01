@@ -298,6 +298,16 @@ ${calls.map(c => s"    Console.printLine($c.show())\n").mkString}"""
   }
 
   fuses(
+    "data and lists, no codata",
+    "125250\n",
+    """
+fn main() -> () with Console + Diverge =
+    let ys = altered(altered(List.unfold(0, (i, build) -> if i == 500: List.Nil else: List.Cons(i, build(i.wrappingAdd(1)))), (x) -> x), (x) -> x.wrappingAdd(1))
+    Console.printLine(ys.fold(0, (acc, x) -> acc.wrappingAdd(x)).show())
+"""
+  )
+
+  fuses(
     "numbers with a rounding, in a stream and its sum",
     "1650\n",
     """
@@ -519,7 +529,7 @@ fn main() -> () with Console + Diverge =
 
   unshipped("a library made with `--no-fusion`", libFlags = List("--no-fusion"))()
   unshipped("a library that ships no bodies")(at => compile(at, "lib", lib)(ships = false))
-  unshipped("a body tier of version 1")(at => changed(at)(_.copy(link = None, fuse = None)))
+  unshipped("a body tier of version 1")(at => changed(at)(_.copy(fuse = None)))
   unshipped("Core made with other LLVM IR"): at =>
     val ll = at.resolve("lib/package.ll")
     val _ = Files.writeString(ll, Files.readString(ll) + "; changed\n")

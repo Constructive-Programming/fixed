@@ -369,19 +369,14 @@ gain is therefore real for the pattern and absent from today's programs.
 | Instructions | 200.4 M | 115.4 M (-42%) |
 | Time, ms | 15.8 | 8.1 |
 
-**Packages.** A release link used to join the `package.ll` files and nothing else. It now compiles the packages again
-together if each ships what that needs and the program then has a cell that borrows. Handlers, closures and capability
-tables are not taken, so any program that reads a number with `u64.parse` is linked as before. In a warm process the
-new step took 21 ms of a link of 199 ms where it was used, 18 of 229 where it found nothing to gain, and 110 of 1,977
-for the largest package of the tests that it reads. The part `link` adds 0.3% to the size of the package directories.
-Where a body tier has no such part, the link sees that from its first bytes and reads no more of it. A package
-whose own `main` runs a handler or an unknown closure gets no such part, as it could not be used.
+**Packages.** A cell of a library's function borrows from its callers in other packages too, since a release link compiles
+the packages as one program ([below](#fusion-across-packages)).
 
 ### Fusion across packages
 
 A package that exports stages over codata, and a client that puts them together, were linked as they were compiled: each
-element went through a closure and a cell for each stage. A release link now compiles such a program from the Core of its
-packages before fusion ([`backend/Early.scala`](../../compiler/src/main/scala/fixed/backend/Early.scala),
+element went through a closure and a cell for each stage. A release link now compiles a program from the Core of its
+packages before fusion, whether they have codata or not ([`backend/Early.scala`](../../compiler/src/main/scala/fixed/backend/Early.scala),
 [`backend/Instances.scala`](../../compiler/src/main/scala/fixed/backend/Instances.scala)). That Core is generic and has
 no types, so the packages also ship what the later passes ask of a type, by its name.
 
@@ -392,15 +387,28 @@ no types, so the packages also ship what the later passes ask of a type, by its 
 | `numbers`: cells | 3,500,263 | 3 | 3 |
 | `numbers`: instructions | 543.8 M | 4.226 M | 4.226 M |
 | `records`: cells | 7,250,056 | 750,002 | 750,002 |
-| `records`: instructions | 1,326.8 M | 216.2 M | 216.2 M |
+| `records`: instructions | 1,326.8 M | 207.6 M | 207.6 M |
 | `series`: cells | 6,000,081 | 3 | 3 |
 | `series`: instructions | 1,307.4 M | 9.477 M | 9.477 M |
 
 The cells left in `records` are the strings that the program makes.
 
+Four programs without codata, each with its data and functions in a package and its `main` in another, in instructions:
+
+| Program | Linked as compiled | Compiled as one | One source |
+|---|---:|---:|---:|
+| `points` | 84.9 M | 43.5 M | 43.5 M |
+| `rbset` | 986.9 M | 412.7 M | 381.1 M |
+| `rstr` | 115.2 M, by lending alone | 115.2 M | 115.2 M |
+| `median_filter` | 739.3 M | 728.0 M | 617.9 M |
+
+Two things keep the third column above the fourth. In `rbset` the list of keys crosses the edge between the packages and
+is built there: lists fuse before a package ships its Core. In `median_filter` the filter has to check positions that
+`main` proves in range when it is in the same source.
+
 A program that this does not take is linked as before: one that reaches a handler which captures, a lane, a `fip fn`, or a
 value that has to be released. `FusedLinkSuite` compares each supported form with the same sources in one package, by
-output, cells, counts and reuse, and has one program for each refusal.
+output, cells, counts and reuse, and has one program for each refusal. `RelinkSuite` has programs without codata.
 
 ## Fields of a one-word record
 
