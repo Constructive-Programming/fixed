@@ -48,7 +48,9 @@ final case class FnSummary(
       * is of, or `None` for a known owner. At a type with an obligation, a multi-shot effect there is `E072` at the
       * call.
       */
-    nonMultishotRowVars: Set[(SymbolId, Option[SymbolId])] = Set.empty
+    nonMultishotRowVars: Set[(SymbolId, Option[SymbolId])] = Set.empty,
+    /** The members that it calls on values of its type parameters, itself or through a call. */
+    uses: Set[MemberUse] = Set.empty
 ):
   def cleanupTypeParamNames(symbols: SymbolTable): List[String] = cleanupTypeParams.map(symbols(_).name)
 
@@ -120,7 +122,8 @@ final case class ImportedContract(
     cleanupTypeParams: List[String],
     projects: List[String] = Nil,
     suppresses: List[(PortableType.Ref, PortableType)] = Nil,
-    nonMultishotRowVars: List[(String, Option[String])] = Nil
+    nonMultishotRowVars: List[(String, Option[String])] = Nil,
+    uses: List[(String, String, List[String])] = Nil
 )
 
 object ImportedContract:

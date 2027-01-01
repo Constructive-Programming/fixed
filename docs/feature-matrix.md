@@ -216,7 +216,7 @@ The row behind a capability is tested by `PositivitySuite`.
 |---|---|---|---|---|---|
 | `fip` | `E110` + `E113` | `E110` for any `A` that may be counted | yes | · | · |
 | resource, lent | yes | yes | yes, released once | `B005` | yes, released once |
-| resource, in a type given for a bound | · | released twice where a member hands on a part (gap 34) | · | · | · |
+| resource, in a type given for a bound | · | yes; `E072` where a member that is called hands on a part | · | · | · |
 | resource, made there | `E113` | · | yes | `B005` | · |
 | effect that resumes, handled outside | `E113` | · | · | · | · |
 | effect that resumes, handled inside | yes | · | · | · | · |
@@ -401,11 +401,8 @@ does, because the interface has no place for it.
 
 The numbers are names, not an order. "Refused" is a program that should build; "silent" is a loss that nothing reports.
 
-**A. Wrong results.** The compiler accepts the program, and it does the wrong thing.
-
-| # | Gap | Kind | Cut |
-|---|---|---|---|
-| 34 | A resource inside a type given for a bound, `rest(xs)` with `fn rest(xs: C is Sequencing of H) -> C = xs.tail()`: the call through the bound does not show that the member hands on a part of `xs`, so the part is released twice. Since 2027-01-01 the call is `E072` where the member runs a body of the program (`WalkBase.boundedCall`); the prelude's members are open. The same call on a `List of H` is `E072` | wrong result | 6 |
+**A. Wrong results.** The compiler accepts the program, and it does the wrong thing. None is open since 2027-01-01, when the
+last one (gap 34, a resource inside a type given for a bound, which a member handed on and two owners released) became `E072`.
 
 **B. Facts the prover loses.** The fact is in the program, and a check or an effect stays.
 

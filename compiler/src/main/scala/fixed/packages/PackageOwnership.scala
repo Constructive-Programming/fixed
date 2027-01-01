@@ -30,7 +30,8 @@ object PackageOwnership:
         s.cleanupEffects,
         s.projects,
         s.suppresses,
-        s.nonMultishotRowVars
+        s.nonMultishotRowVars,
+        s.memberUses
       )
     }
 
@@ -108,6 +109,8 @@ object PackageOwnership:
         else if !c.projects.forall(f.typeParams.contains) then bad("projection at an undeclared type parameter")
         else if !c.nonMultishotRowVars.flatMap(_._2).forall(f.typeParams.contains) then
           bad("an owner of an undeclared type parameter is held across a row variable")
+        else if !c.memberUses.forall((p, _, hs) => (p :: hs.filter(_.nonEmpty)).forall(f.typeParams.contains)) then
+          bad("a member is called on an undeclared type parameter")
         else
           val types = f.params.map(p => p.name -> p.tpe).toMap
           val normalized = c.params.map { p =>

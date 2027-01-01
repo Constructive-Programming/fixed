@@ -70,6 +70,8 @@ abstract private[qtt] class WalkBase(
   /** The type parameters that a caller gives, with their `Cleanup`: those of the function, or of the member's own. */
   protected val tparams: List[SymbolId] = symbols.typeParamsOf(analysis.memberOf.getOrElse(owner, owner))
 
+  protected def bodySummary(body: SymbolId): Option[FnSummary] = round.ofBody(body)
+
   /** Whether this is a member's body: its row is the member's, and `self` is a parameter of it. */
   protected val isMember: Boolean = symbols(owner).kind == SymKind.Method
 
@@ -440,42 +442,15 @@ abstract private[qtt] class WalkBase(
     * is instantiated at a type with an obligation. At a type parameter of this function, the same holds of that.
     */
   protected def projectingCall(s: FnSummary, by: Map[SymbolId, Type], at: Tree): Unit =
-    boundedCall(s.name, by, at)
     s.projects.flatMap(by.get).foreach { t =>
       unowed(t)
       if types.concrete(t) then
         report(
           DiagCode.E085,
           at.span,
-          s"`${s.name}` takes no `${symbols.render(t)}`, which carries an obligation: it keeps one in an array, which releases no element, holds one across a multi-shot effect operation, lets a closure that reads one leave its scope, or projects a suppressed payload, which borrows from a receiving clause it cannot prove live"
+          s"`${s.name}` takes no `${symbols.render(t)}`, which carries an obligation: it keeps one in an array, which releases no element, holds one across a multi-shot effect operation, lets a closure that reads one leave its scope, calls a member that hands on a part of one it only borrows, or projects a suppressed payload, which borrows from a receiving clause it cannot prove live"
         )
     }
-
-  /** A call that gives a type with an obligation to a type parameter, whose bounds have a member that runs, on that
-    * type, a body which hands on what it borrows: the function may call the member (Rule Q7.6.c, item 1).
-    */
-  protected def boundedCall(name: String, by: Map[SymbolId, Type], at: Tree): Unit =
-    def handsOn(body: SymbolId): Boolean = analysis.memberOf.get(body).exists { member =>
-      val own = symbols.typeParamsOf(member).map(Type.TypeRef(_, Nil))
-      val kept = round.ofBody(body).toList.flatMap(_.params).filter(_.mode == ParamMode.Duplicate).map(_.name)
-      symbols.membersOf(body).exists(p => kept.contains(p.name) && !own.exists(zonk(p.info).contains(_)))
-    }
-    for
-      s <- unit.typing.toList
-      case (p, t @ Type.TypeRef(d, _)) <- by.toList.map((p, t) => p -> zonk(t))
-      if types.concrete(t)
-      caps = Members.boundsOf(symbols, p).collect { case Type.CapRef(c, _, _) => s.members.closure(c) }
-      kept = s.bodies.runs.toList.collect {
-        case ((Type.TypeRef(`d`, _), member), body)
-            if caps.exists(_(symbols(member).owner.toInt)) && handsOn(body) => s"`${symbols(member).name}`"
-      }
-      if kept.nonEmpty
-    do
-      report(
-        DiagCode.E072,
-        at.span,
-        s"`$name` may call ${kept.distinct.sorted.mkString(" or ")} of `${symbols.render(t)}`, which hands on what it only borrows, so it cannot take a value that carries an obligation"
-      )
 
   /** Bind the binders of `p`, matched against `t`, as snapshot entries or as borrows when `t` is one. */
   protected def provenance(p: Tree, t: Tree, env: Env): Option[Env] =

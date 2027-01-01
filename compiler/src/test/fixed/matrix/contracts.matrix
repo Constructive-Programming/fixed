@@ -185,7 +185,7 @@ fn main() -> () with Console =
 r1
 end
 r2
-=> wrong (gap 34)
+=> E072
 
 ## row resource in a closure
 @code

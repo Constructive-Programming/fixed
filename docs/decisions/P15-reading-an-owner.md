@@ -75,4 +75,4 @@ time of a compile, within the 3 % by which two runs differ.
 
 In a default body of a capability, `Self` is any type that satisfies it, so `self` is such a value too. A body
 `fn late -> (() -> u64) = () -> self.val` takes no resource: a call on one is `E072`, and so is a call that gives one to a
-function with the bound `is Late`, which may call `late`. A resource that needs the member writes its own body.
+function that calls `late` on a value of a type parameter. A resource that needs the member writes its own body.

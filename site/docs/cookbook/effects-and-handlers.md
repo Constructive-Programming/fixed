@@ -397,7 +397,8 @@ says what a member takes. A call `x.m(h)` lends `x` and `h`; declare the
 parameter `consume` in the capability to hand `h` over. A static member
 takes its arguments. A default body that returns `self`, or a closure
 that reads it, works for types without a release only: a call on a
-handle is `E072`, also through a bound such as `T is Late`. Write the
+handle is `E072`, also in a function that calls it on a `T is Late`.
+The same holds of `xs.tail()` on a list of handles. Write the
 member in the handle's own `satisfies` block instead. A `fold` or a `map` gives each element to your
 function once, which then owns it, so the list itself is used up
 (Rule Q7.6.c).

@@ -19,7 +19,7 @@ final private[qtt] class Walk(
     captured: Map[String, Bound],
     outer: Option[Walk],
     startDepth: Int
-) extends WalkMoves(round, decl, owner, inPrelude, outer, startDepth):
+) extends WalkMoves(round, decl, owner, inPrelude, outer, startDepth), WalkMembers:
   import fixed.core.{EffectBound, SymKind, Type}
 
   /** The summary of a function body: walk, then read each parameter's mode off its final state. A disposing
@@ -129,7 +129,8 @@ final private[qtt] class Walk(
       Nil,
       contract.toList.flatMap(ImportedContract.projected(symbols, tparams, _)),
       (for k <- pkg; c <- contract yield ImportedContract.suppressed(symbols, k, tparams, c)).getOrElse(Nil),
-      contract.map(importedRowVars(_, owner)).getOrElse(Set.empty)
+      contract.map(importedRowVars(_, owner)).getOrElse(Set.empty),
+      contract.map(importedUses(_, tparams)).getOrElse(Set.empty)
     )
 
   private def finish(params: List[ParamSummary]): FnSummary =
@@ -143,7 +144,8 @@ final private[qtt] class Walk(
       cleanupFx.toList,
       projected.toList,
       hidden.toList,
-      nonMultishotRowVars.toSet
+      nonMultishotRowVars.toSet,
+      uses.toSet
     )
 
   /** `release` of data type `data`: `self` is owned and must be discharged; its own release never runs again, so
@@ -569,7 +571,8 @@ final private[qtt] class Walk(
           Nil,
           ImportedContract.projected(symbols, tps, c),
           ImportedContract.suppressed(symbols, k, tps, c),
-          importedRowVars(c, s)
+          importedRowVars(c, s),
+          importedUses(c, tps)
         )
       }
 
@@ -589,6 +592,7 @@ final private[qtt] class Walk(
         val inst = typeOf(Trees.bare(f))
         val by = instantiationAt(sym, f)
         projectingCall(s, by, t)
+        usesOf(s, by, t)
         noteCallee(s, by)
         val instParams = paramTypes(args.size, inst)
         operands(args)((a, i) => argument(s, s.params.lift(i), instParams.lift(i).flatten, a, env)) {
@@ -654,6 +658,7 @@ final private[qtt] class Walk(
     val inst = typeOf(at)
     val by = instantiationAt(sym, at)
     projectingCall(s, by, at)
+    usesOf(s, by, at)
     noteCallee(s, by)
     s.params.zip(paramTypes(s.params.size, inst)).foreach { (p, t) =>
       t.toList.flatMap(valueMisuses(s.name, p, _)).foreach(report(DiagCode.E072, at.span, _))
@@ -734,8 +739,9 @@ final private[qtt] class Walk(
       val consumes = member.fold(Nil)(analysis.consumes)
       val shares = member.exists(handsBack(m, _))
       val parts = m.receiver :: m.args.toList.flatten
+      val receiver = partsTo(m)
       operands(parts) { (a, i) =>
-        val pos = if i == 0 then partsTo(m)
+        val pos = if i == 0 then receiver
         else if static || consumes.lift(i - 1).contains(true) then Pos.Move
         else Pos.Borrow
         if shares && pos == Pos.Borrow then
@@ -744,8 +750,15 @@ final private[qtt] class Walk(
         else expr(a, pos, env)
       } {
         member.foreach { id =>
-          handsOn(m, id)
-          boundedCall(m.method, instantiation(id, signature(m)), m)
+          if !static && !handsOn(m, id) then
+            typeOf(m.receiver).map(zonk).foreach { of =>
+              val hands =
+                if receiver == Pos.Borrow && !types.concrete(of) then typeOf(m).toList.flatMap(handed(_, of)) else Nil
+              used(m.method, of, id, hands, m)
+            }
+          val own = instantiation(id, signature(m))
+          bodyOf(id, typeOf(m.receiver)).flatMap(round.ofBody)
+            .foreach(s => usesOf(s.copy(uses = s.uses.filter(u => own.contains(u.on))), own, m))
         }
         performed(signature(m), m, cleansFor(m, typeOf(m.receiver)))
       }
@@ -871,10 +884,9 @@ final private[qtt] class Walk(
     * borrows, as `tail` and `orElse` do. A body of the program's shows whether it does ([[handsOn]]).
     */
   private def handsBack(m: Trees.MethodCall, member: SymbolId): Boolean =
-    def holds(t: Type): Boolean = types.tracked(t) || t.children.exists(holds)
-    val known =
-      typeOf(m.receiver).exists { case Type.TypeRef(p, _) => symbols(p).kind != SymKind.TypeParam; case _ => true }
-    known && bodyOf(member, typeOf(m.receiver)).isEmpty && typeOf(m).exists(holds)
+    typeOf(m.receiver).map(zonk).exists { of =>
+      onUnknown(of).isEmpty && bodyOf(member, Some(of)).isEmpty && typeOf(m).exists(handed(_, of).nonEmpty)
+    }
 
   private def shared(m: Trees.MethodCall, a: Tree): Unit =
     if typeOf(a).exists(types.concrete) then
@@ -882,28 +894,6 @@ final private[qtt] class Walk(
         DiagCode.E072,
         a.span,
         s"`${m.method}` may hand on a part of this value, which it only borrows, so it cannot take one that carries an obligation; use a `match`"
-      )
-
-  /** The program's body that `member` runs on a value of type `of`: not the prelude's, whose span names its file. */
-  private def bodyOf(member: SymbolId, of: Option[Type]): Option[SymbolId] =
-    for
-      s <- unit.typing
-      t <- of
-      body <- s.bodies.of(s, t, member) if s.symbols(body).span.file.isEmpty
-    yield body
-
-  /** A member whose body hands on a part of what it borrows, of a type that stands for an owner at call `m`. */
-  private def handsOn(m: Trees.MethodCall, member: SymbolId): Unit =
-    for
-      body <- bodyOf(member, typeOf(m.receiver))
-      summary <- round.ofBody(body)
-      (p, a) <- summary.params.zip(m.receiver :: m.args.toList.flatten)
-      if p.mode == ParamMode.Duplicate && typeOf(a).exists(types.concrete)
-    do
-      report(
-        DiagCode.E072,
-        a.span,
-        s"`${m.method}` hands on a part of `${p.name}`, which it only borrows, so it cannot take a value that carries an obligation"
       )
 
   private def selfBound(env: Env): Boolean = env.get("self").exists {
