@@ -1,6 +1,6 @@
 # Streams: lanes, resources and concurrency
 
-**Notes for later · owner's request of 2026-12-31 · nothing here is built · decided: no chunks (2027-01-01)**
+**Notes · owner's request of 2026-12-31 · decided: no chunks (2027-01-01) · built: lanes (2027-01-01) · the rest is for later**
 
 `std.stream` (`spec/stdlib.md` §4.19, [P14](../decisions/P14-codata.md)) gives one element at a time. These notes say what
 three additions need, what the compiler does with them today, and what to decide first. The proposals are the author's.
@@ -10,7 +10,7 @@ three additions need, what the compiler does with them today, and what to decide
 | Step | What | Waits for |
 |---|---|---|
 | 1 | ~~Chunks, as stages over `Stream of (E, Array of A)`~~ | decided against |
-| 2 | A known pipeline in lanes, without chunks | the owner's agreement to the proposal below |
+| 2 | ~~A known pipeline in lanes, without chunks~~ | built (2027-01-01) |
 | 3 | A resource held around a whole stream | nothing: it works today |
 | 4 | A resource opened and released by a stage | step 3, owning closures ([item 52](resource-ownership.md)) |
 | 5 | `merge`, `race`, queues, time | async I/O, `Concurrent`, cancelled lanes ([lanes](parallel-lanes.md)) |
@@ -24,58 +24,40 @@ A program can still have arrays as elements: `range(0, n) |> map((i) -> chunk(i)
 
 ## Lanes without chunks
 
-**Proposal, not agreed yet (2027-01-01).** Do not cut the stream: cut the loop that it becomes. A known pipeline over `range`
-fuses to a loop that counts, and a loop that counts and only combines by an associative operation is a fork site already
+**Built** (owner, 2027-01-01). The stream is not cut: the loop that it becomes is. A known pipeline over `range` fuses to a
+loop that counts, and a loop that counts and only combines by an associative operation is a fork site
 (`spec/quantities.md` Rule Q5.13.a, site 3). Nothing is read ahead and no buffer is made.
 
-**Today no stream gets lanes**, although the fused loop has the right form. Three things stand in the way:
+What fusion gave did not have the form in which the pass for lanes finds such a loop. A pass after fusion,
+`backend/StreamLoops.scala`, gives it that form. It works on the copies that fusion makes, in every build:
 
-1. Fusion gives the bound of `range` twice, as two parameters, one of which changes in the first round. So the bound does not
-   look fixed.
-2. The index goes on with `wrappingAdd`, and the pass looks for the addition that is known not to wrap. Below the bound they
-   are the same. A loop written by hand with `wrappingAdd` gets no lanes for this reason either.
-3. `fold` has `Diverge` in its row, which a lane refuses. But a loop that counts to a bound ends, and a function that does not
-   come back to itself ends if those it calls do, each of which is looked at anyway.
-
-**Measured** with a prototype of about 20 lines, not committed: 1,000,000 elements of 400 rounds of work each (half of them
-behind the `filter` that comes first, 3 times 130 for the stream in a stream), least of 3 runs, 20 cores under other load,
-equal results.
-
-| Pipeline over `range(0, n)` | 1 thread | 16 threads |
+| Step | What | For |
 |---|---|---|
-| `map`, sum | 377 ms | 48 ms |
-| `filter`, `map`, sum | 190 ms | 89 ms |
-| `map`, `filter`, sum | 436 ms | 52 ms |
-| `map`, sum with a checked `+` | 430 ms | 71 ms |
-| `map`, the highest | 499 ms | 51 ms |
-| `filter`, count | 400 ms | 152 ms |
-| `map` to the `fold` of a stream of its own, sum | 280 ms | 32 ms |
-| with `take(n)`, `zipWith`, `flatMap`, or `iterate` as the source | | no lanes |
+| a | Two parameters that every call gives the same value are one. Beside it, the pass for lanes takes `wrappingAdd` for the step of an index, and a function with `Diverge` in its row that the code shows to end | `range`, `map`, `filter` |
+| b | `parFoldMap` in `std.stream` (Rule Q5.13.e.3, `spec/stdlib.md` Rule S4.19.d): lanes, or `E113` with the reason | a program that needs the lanes |
+| c | A loop that ends by the first of several counters counts its rounds by one index. Each counter is its start and a multiple of the index | `take`, `drop`, `zipWith`, `iterate` by a constant step, `repeatEval` before a `take` |
+| d | A loop that always goes on with one other function gives its result back instead, so that loops which called each other in turn stand one in the other, or one after the other | `flatMap`, also in a `flatMap`, and `append` |
 
-A `map` that prints, one that calls a function which may not end, and a `fold` whose operation is not associative stayed in
-order, each with its reason in `--explain-memory`. Two tests of `CodataSuite` failed with the prototype: the code of the first
-obstacle made one more copy of a loop where the bound is a constant.
+With 16 lanes, 1,000,000 elements of 400 rounds of work take 32 to 36 ms in place of about 310, and no program measured is
+slower on one thread ([measurements](../baselines/stream-lanes-2027-01-01.md)).
 
-**Order of work.**
+**What stays in order.** A `take` after a `filter`, `emits`, and `iterate` by any other function have no positions that are
+known before the elements are read. `takeWhile` ends where an element says, which waits for cancelled lanes as the first match
+does ([lanes](parallel-lanes.md)). It is no obstacle inside the function of a `flatMap`, where one lane runs all of it. Nor is
+a comparison of the index with a constant, which is a bound. `scan` needs the state before. A stage chosen at run time, or one
+of another package before the link, is no loop that the compiler sees. Nor is there a `map` in lanes with an effect after it in
+order: that needs elements read ahead, which is a chunk by another name.
 
-| Step | What |
-|---|---|
-| a | The three obstacles. For the first, a pass after fusion that makes one of two parameters which every call gives the same value, in place of the prototype's way |
-| b | `parFoldMap` on a stream: the contract of Rule Q5.13.e, `E113` with the reason where the pipeline cannot fork |
-| c | More than one counter: `take`, `drop`, `zipWith`, `iterate` by a constant step. Each counter is computed from one index, and the number of rounds is the least of their bounds |
-| d | `flatMap`: until then, `map` to the `fold` of the inner stream, as in the table |
+**What building c and d showed for the design.**
 
-**What cannot have lanes this way.** `repeatEval` and a general `iterate` have no positions; `takeWhile` ends where an element
-says, which waits for cancelled lanes as the first match does ([lanes](parallel-lanes.md)); `scan` needs the state before; a
-stage chosen at run time, or one of another package before the link, is no loop that the compiler sees. Nor does a `map` in
-lanes with an effect after it in order: that needs elements read ahead, which is a chunk by another name.
+- The source of a stage decides whether it can be cut. `drop` kept the number that it has still to pass over in its state for
+  every element; now the state says only whether it has begun. `flatMap` looked for its next element in one function with two
+  cases, and is now two functions that call each other. A program's own stage has lanes under the same conditions.
+- No stage needs to say how it is cut, so `Step` and `Stream` stay as they are.
+- `--explain-memory` does not list a loop that is no counted loop, such as the one of a `take` after a `filter`. `parFoldMap`
+  tells the reason.
 
-To decide:
-
-- whether b is a function of `std.stream` now, or waits for the capability of streams ([D6](standard-library.md));
-- whether c is worth it before a program asks for it.
-
-Not measured: a stream over the elements of an array, `range(0, size)` and a read at each position.
+To decide: when streams get a capability ([D6](standard-library.md)), `parFoldMap` moves into it.
 
 ## Resources
 

@@ -1,0 +1,76 @@
+// The loops of streams in lanes (spec/quantities.md Rules Q5.13.a and Q5.13.e.3): the results, and the failures, are those
+// of the elements in order, whichever build and however many there are.
+use std.io.Console
+use std.stream.{Stream, range, iterate, repeatEval, map, filter, take, takeWhile, drop, dropWhile, zipWith, append, flatMap}
+use std.stream.{fold, toList, parFoldMap}
+
+data Sum: Sum(n: u64)
+Sum satisfies Monoid:
+    Self.fn zero = Sum.Sum(0)
+    fn combine(other: Self) = Sum.Sum(self.n.wrappingAdd(other.n))
+
+rec fn spin(k: u64, x: u64) -> u64 = if k == 0: x else: spin(k - 1, x.wrappingMul(6364136223846793005).wrappingAdd(k))
+
+fn costly(i: u64) -> u64 = spin(3, i) % 1000
+
+fn sum(s: Stream of (E, u64)) -> u64 with E + Diverge = s |> map(costly) |> fold(5, (a, x) -> a.wrappingAdd(x))
+
+// The same of the elements in a list, which no lane cuts.
+fn listed(s: Stream of (E, u64)) -> u64 with E + Diverge = toList(s).fold(5, (a, x) -> a.wrappingAdd(costly(x)))
+
+fn up(from: u64, by: u64) -> Stream of (E, u64) = iterate(from, (x) -> x.wrappingAdd(1)) |> map((x) -> x.wrappingMul(by))
+
+fn same(name: String, a: u64, b: u64) -> () with Console =
+    Console.printLine(if a == b: name.concat(" ").concat(a.show()) else: name.concat(" differs"))
+
+fn all(n: u64, k: u64) -> () with Console + Diverge =
+    same("range", sum(range(k, n)), listed(range(k, n)))
+    same("take", sum(range(0, n) |> take(k)), listed(range(0, n) |> take(k)))
+    same("down", sum(iterate(n, (x) -> x.wrappingSub(1)) |> take(k)), listed(iterate(n, (x) -> x.wrappingSub(1)) |> take(k)))
+    same("by", sum(iterate(n, (x) -> x.wrappingAdd(3)) |> take(k)), listed(iterate(n, (x) -> x.wrappingAdd(3)) |> take(k)))
+    same("repeat", sum(repeatEval(() -> n) |> take(k)), listed(repeatEval(() -> n) |> take(k)))
+    same("zip", sum(range(k, n) |> zipWith(up(7, 3), (a, b) -> a.xor(b))), listed(range(k, n) |> zipWith(up(7, 3), (a, b) -> a.xor(b))))
+    same("zips", sum(range(0, n) |> zipWith(range(k, n), (a, b) -> a.xor(b))), listed(range(0, n) |> zipWith(range(k, n), (a, b) -> a.xor(b))))
+    same("drop", sum(range(0, n) |> drop(k)), listed(range(0, n) |> drop(k)))
+    same("later", sum(range(0, n) |> dropWhile((x) -> x < k)), listed(range(0, n) |> dropWhile((x) -> x < k)))
+    same("filter", sum(range(0, n) |> filter((x) -> x % 3 == 1)), listed(range(0, n) |> filter((x) -> x % 3 == 1)))
+    same("first", sum(range(0, n) |> filter((x) -> x % 3 == 1) |> take(k)), listed(range(0, n) |> filter((x) -> x % 3 == 1) |> take(k)))
+    same("while", sum(range(0, n) |> takeWhile((x) -> costly(x) != 7)), listed(range(0, n) |> takeWhile((x) -> costly(x) != 7)))
+    same("append", sum(range(0, n) |> append(range(k, n))), listed(range(0, n) |> append(range(k, n))))
+    same("flat", sum(range(0, n) |> flatMap((x) -> range(x, x.wrappingAdd(k % 4)))), listed(range(0, n) |> flatMap((x) -> range(x, x.wrappingAdd(k % 4)))))
+
+fn nested(n: u64) -> Stream of (E, u64) =
+    range(0, n) |> flatMap((x) -> range(0, 3) |> flatMap((y) -> range(y, 2) |> append(range(x, x.wrappingAdd(y)))))
+
+fn asked(n: u64) -> u64 with Diverge =
+    let some = range(0, n) |> take(900) |> flatMap((x) -> range(x, x.wrappingAdd(2))) |> parFoldMap((x) -> Sum.Sum(costly(x)))
+    some.n.wrappingAdd(5)
+
+// Positions from `zero` on divide by zero, from `bad` on fail, and the sum may overflow.
+fn failing(n: u64, big: u64, zero: u64, bad: u64) -> u64 with Fail of String + Overflow + DivideByZero + Diverge =
+    range(0, 99999) |> zipWith(iterate(1, (x) -> x.wrappingAdd(1)), (i, _) -> i) |> take(n) |> fold(1, (a, i) ->
+        let own = if i >= bad: Fail.fail("at ".concat(i.show())) else: costly(i) / (if i >= zero: 0 else: 1)
+        a + (if i >= big: 9223372036854775807 else: own)
+    )
+
+fn told(n: u64, big: u64, zero: u64, bad: u64) -> String with Diverge =
+    handle failing(n, big, zero, bad):
+        Fail.fail(why) => why
+        Overflow.overflow => "overflow"
+        DivideByZero.divideByZero => "zero"
+        return(x) => x.show()
+
+fn main() -> () with Console + Diverge =
+    all(0, 0)
+    all(1, 1)
+    all(3, 5)
+    all(3000, 7)
+    all(2999, 2998)
+    same("nested", sum(nested(700)), listed(nested(700)))
+    same("asked", asked(3000), listed(range(0, 900) |> flatMap((x) -> range(x, x.wrappingAdd(2)))))
+    same("end", sum(up(18446744073709551000, 1) |> take(2000)), listed(up(18446744073709551000, 1) |> take(2000)))
+    Console.printLine(told(3000, 9000, 9000, 9000))
+    Console.printLine(told(3000, 9000, 9000, 2100))
+    Console.printLine(told(3000, 9000, 1999, 2100))
+    Console.printLine(told(3000, 1000, 1999, 1003))
+    Console.printLine(told(3000, 1000, 1001, 1003))

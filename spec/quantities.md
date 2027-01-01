@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.6.55
+**Status:** Draft v0.6.56
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
 **Last revised:** 2027-01-01
+
+**Changes from v0.6.55.** The loops of streams are fork sites (owner's decisions of 2027-01-01, `docs/plans/streams.md`). Rule Q5.13.a, site 3: a fused stream is cut where its elements have positions. Rule Q5.13.a.1: a function with `Diverge` in its row may run in a lane where its code shows that it ends. New Rule Q5.13.e.3: `parFoldMap` of a stream.
 
 **Changes from v0.6.54.** New Rule Q7.6.e: a value that only a bound names is an owner where the data type that stands for it is. Before, `let a = Optional.some(h)` and a field `it: is Optional of A` never released `h`, and two uses of `a` released it twice. Rule Q7.6.c, item 1: a default body that drops a value of type `Self`, one that it takes (`consume`) or makes, takes no resource (`E072`). Before, the value was not released. The same holds of a static member, called on a type.
 
@@ -456,6 +458,8 @@ The compiler finds the places for parallelism; a program that wants a promise as
    The first match, `match acc: Some(_) => acc, None => find(x)`, stays in order (`docs/plans/parallel-lanes.md`, "A borrowed value so far").
 
    A list that was built stays in order: to find a place to start a second run is to walk the list.
+
+   The loop of a fused **stream** (`spec/type_system.md` Rule 7.7.d) is such a loop where its elements have positions that are known before one is read: the rounds are counted by one index, and every other value that changes from round to round, but for `acc`, goes up or down by a constant. So `range`, `take`, `drop`, `zipWith` of such streams, `iterate` by a constant step and `repeatEval` before a `take` are cut; the number of rounds is the least that one of the stages leaves. `map` and `filter` change nothing in this. The streams of a `flatMap` are loops inside the steps of the outer one, and those of an `append` are loops one after the other. These stay in order: a `take` after a `filter`, `takeWhile` with a condition that the element decides (one that compares it with a constant may be a bound), `scan`, `iterate` by another function, `emits`, and a stream that does not fuse.
 4. **Tabulate.** `Updating.tabulate(n, f)` at the built-in array, and what is built from it (`Grid.tabulate` at `Raster`). The elements are the units of work: a lane takes runs of positions and writes each `f(i)` into its own slot. Required: `f` has a lane row.
 
 **Sites are found by shape** *(owner's decision of 2026-12-25)*. The compiler looks for them in the code it has after fusion and specialisation, and by what that code does, not by the names of the functions in the source. Two shapes cover the four sites:
@@ -469,7 +473,7 @@ A side also depends on code before it where the *proof* of one of its operations
 
 Sites 1, 2 and 4 need no props. Each lane computes exactly the sub-result that sequential evaluation computes, and the node function combines the sub-results in the same order. A floating-point sum inside one element of a `tabulate` is computed in one lane, so its result does not change. Site 3 changes the association order, so its result differs from the sequential one unless `op` is associative. That is why it needs an operation of the machine that is, or props of the facts lane, `proved` or `assumed`: an open prop does not qualify (Rule P7.7.c). The props come from the static prover, which runs before this pass (§4). Floating-point addition is the standard case that is rejected: it is not associative, so the fold stays in order, whatever the size of the array. A program that accepts a sum that depends on the grouping asks for it with `parFoldMap` and a `Monoid` whose laws it assumes (`spec/stdlib.md` Rule S4.18).
 
-**Rule Q5.13.a.1 (lane row).** A **lane row** has only effects whose operations are all abortive (`spec/effects.md` Rule E3.3), such as `Overflow`, `DivideByZero`, `OutOfBounds` and `Fail of E`, with their handlers outside the fork, and `Rounding`, which has no operation. An effect the lane handles itself is not in the row. These never enter a lane: `Diverge`, since a lane that does not end would hide the abort of a lower one; an effect with an operation that returns, such as `Console`; `Cleanup` and any row with a resource obligation (Rule Q7.6); `Concurrent` (`spec/effects.md` Rule E4.7).
+**Rule Q5.13.a.1 (lane row).** A **lane row** has only effects whose operations are all abortive (`spec/effects.md` Rule E3.3), such as `Overflow`, `DivideByZero`, `OutOfBounds` and `Fail of E`, with their handlers outside the fork, and `Rounding`, which has no operation. An effect the lane handles itself is not in the row. These never enter a lane: `Diverge`, since a lane that does not end would hide the abort of a lower one, unless the code shows that the function ends: it does not come back to itself, or only as a loop that counts to a bound, and the functions that it calls are judged in the same way; an effect with an operation that returns, such as `Console`; `Cleanup` and any row with a resource obligation (Rule Q7.6); `Concurrent` (`spec/effects.md` Rule E4.7).
 
 An effect row is a typing fact (`spec/effects.md` §5), not a prop, so "pure" needs no verification status. The row of a function type is all that a call through it performs: a parameter written without `with` has a row variable (`spec/effects.md` Rule E8.5), not an empty row. A row variable in the row of a lane is judged where the functions that it stands for are known, in the clones of the function: one that performs an unhandled operation that resumes is `E113`. A loop that calls a function not known at compile time stays sequential. A lane starts without current handlers (`spec/effects.md` Rule E7.8), but may install and handle its own local capturing or multi-shot handlers (`tabulate`, `par`), because the yield state, current handlers and `fx_kframe` area are thread-local (`LANE`) and reset on lane abort (`lane_try`); only an unhandled resuming effect escaping a lane is `E113`.
 
@@ -538,6 +542,14 @@ let image = par Grid.tabulate(w, h, (x, y) -> shade(x, y)) is Raster of f32
 1. It applies to a static call of the name `tabulate` on any capability, with any number of arguments. Rule Q5.13.e.1(3) does not apply.
 2. The arguments are computed in order, by the parent. They and `f` have a lane row, since the call as a whole stands in the place of a lane: an effect that does not abort in an argument is `E113` too, so a program computes such an argument before.
 3. A `tabulate` that fills no array in one loop, as that of a type of the program's own that builds a list, is `E113`.
+
+**Rule Q5.13.e.3 (`parFoldMap` of a stream).** `s |> parFoldMap(f)` of `std.stream` (`spec/stdlib.md` Rule S4.19.d) is the `fold` of `s` with `combine` from `zero`, with a promise: the loops that go on with the result so far are cut as at site 3, or it is `E113` at the program's call, with the reason.
+
+1. The loops are those of the code after fusion. What is judged is so the whole pipeline, with the functions given to its stages, and not the call alone: `range(0, n) |> filter(p) |> take(k) |> parFoldMap(f)` is `E113`, as its elements have no positions.
+2. The row of `s` and of `f` is a lane row (Rule Q5.13.a.1), but for the `Diverge` that every read of a stream has. Whether the loops end is seen in the code.
+3. A loop that only counts, such as the one that passes over what a `drop` leaves out, and a loop that is known to be short may stay in order.
+4. A stream that a function gets as a parameter and that no clone knows has no loop, and is `E113`.
+5. What is judged is the default build. One with `--no-fusion` or `--no-parallel` gives the same result in order.
 
 Proved for the model: `par_same` in `formal/Fixed/Parallel.lean`, for arguments of any types, and `quiet_unique` in `formal/Fixed/Concurrent.lean`. The arguments may be for different places, one for the result of the caller and one for its own frame: `join_on` and `join_reset` in `formal/Fixed/Memory/Runtime/Splice.lean`.
 

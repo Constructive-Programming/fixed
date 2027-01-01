@@ -385,6 +385,44 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       assertEquals(found.map(d => (d._1, d._3)), List((DiagCode.E113, call)), found)
     }
 
+  test("Rule Q5.13.e.3: `parFoldMap` of a stream runs in lanes, or is E113 at the program's call"):
+    def found(s: String, row: String = "", step: String = "Sum.Sum(x)") =
+      val call = s"$s |> parFoldMap((x) -> $step)"
+      val src =
+        "use std.io.Console\nuse std.stream.{range, emits, map, filter, take, takeWhile, flatMap, parFoldMap}\n\n" +
+          "data Sum: Sum(n: u64)\nSum satisfies Monoid:\n    Self.fn zero = Sum.Sum(0)\n" +
+          "    fn combine(other: Self) = Sum.Sum(self.n.wrappingAdd(other.n))\n\n" +
+          "fn loud(n: u64) -> u64 with Console =\n    Console.printLine(\"x\")\n    n\n\n" +
+          "rec fn halves(n: u64, k: u64) -> u64 with Diverge = if n == 1: k else: halves(n / 2, k.wrappingAdd(1))\n\n" +
+          s"fn it(n: u64, xs: List of u64) -> Sum with Diverge$row = $call\n\n" +
+          "fn main() -> () with Console + Diverge = Console.printLine(it(900, FoldingSequence.indices(9)).n.show())\n"
+      lowered("par_stream", src).fold(_.map(d => (d.code, d.message, src.slice(d.span.start, d.span.end))), _ => Nil) ->
+        call
+    List(
+      "range(0, n)",
+      "range(0, n) |> filter((x) -> x % 3 == 1)",
+      "range(0, n) |> take(7)",
+      "range(0, n) |> flatMap((x) -> range(x, n) |> takeWhile((y) -> y != 50))",
+      "range(0, 3)"
+    ).foreach(s => assertEquals(found(s)._1, Nil, s))
+    val stands = "there is nothing to cut"
+    List(
+      ("range(0, n) |> filter((x) -> x % 3 == 1) |> take(7)", "Sum.Sum(x)", "", stands),
+      ("emits(xs)", "Sum.Sum(x)", "", stands),
+      (
+        "range(0, n) |> takeWhile((x) -> x.wrappingMul(7) % 11 != 3)",
+        "Sum.Sum(x)",
+        "",
+        "one of its elements may end it"
+      ),
+      ("range(1, n)", "Sum.Sum(halves(x, 0))", "", "`halves` may diverge"),
+      ("range(0, n)", "Sum.Sum(loud(x))", " + Console", "calls `printLine`")
+    ).foreach { (s, step, row, why) =>
+      val (errors, call) = found(s, row, step)
+      assertEquals(errors.map(e => (e._1, e._3)), List((DiagCode.E113, call)), s"$s: $errors")
+      assert(errors.head._2.contains(why), errors)
+    }
+
   test("Rule Q5.13.e.1: a lane whose result a later lane's abort would have to release is E113"):
     val owners =
       "data H: H(n: u64)\nH satisfies Resource of Console:\n    fn release = Console.printLine(self.n.show())\n" +

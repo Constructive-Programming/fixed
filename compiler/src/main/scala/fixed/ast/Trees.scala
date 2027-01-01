@@ -452,6 +452,14 @@ object Trees:
       case StaticCall(_, "tabulate", Some(_), _) => true
       case _                                     => false
 
+  /** Whether `t` is the fold of a stream that `std.stream` puts a `par` before: a lane as a whole, as a `tabulate` is
+    * (Rule Q5.13.e.3). No program can write the name.
+    */
+  def folds(t: Tree): Boolean =
+    t match
+      case Apply(Ident("$folded", _), _, _) => true
+      case _                                => false
+
   /** In the place of an ascription's type: the expression is an `unfold` of data type `of`, written out as a call that
     * calls itself, since `why`, at `span` (`fixed.typer.Unfolding`).
     */

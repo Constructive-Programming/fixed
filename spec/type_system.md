@@ -1923,7 +1923,7 @@ rec fn total(s: Stream of (E, u64), acc: u64) -> u64 with E + Diverge =
 6. `--explain-memory` lists each value that is built and why, under `unfused` (`spec/memory_management.md` §19).
 7. The compile of a package does not know the bodies of an imported one: there, a stage of that package is a closure. A release link knows them where the packages ship what it needs, and fuses the whole program (`spec/compilation_model.md` Rule CM8.7); a `--dev` link does not.
 
-*As built:* `typer/Codata.scala` (Rules 7.7.b and 7.7.c), `backend/CodataFusion.scala` (Rule 7.7.d, with its bounds), `backend/DirectEvidence.scala` (item 4), `backend/Early.scala` and `backend/Instances.scala` (item 7). `backend/LoopHints.scala` gives a fused loop one jump back and keeps LLVM from making vectors of a loop that only looks for the next element; neither changes what a program does. `--no-fusion` turns the pass off. Results at `docs/baselines/streams-2026-12-31.md`, decision at `docs/decisions/P14-codata.md`.
+*As built:* `typer/Codata.scala` (Rules 7.7.b and 7.7.c), `backend/CodataFusion.scala` (Rule 7.7.d, with its bounds), `backend/DirectEvidence.scala` (item 4), `backend/Early.scala` and `backend/Instances.scala` (item 7). `backend/StreamLoops.scala` gives the loops that fusion makes the form in which lanes find them (`spec/quantities.md` Rule Q5.13.a, site 3), and the result of each is the same. `backend/LoopHints.scala` gives a fused loop one jump back and keeps LLVM from making vectors of a loop that only looks for the next element; neither changes what a program does. `--no-fusion` turns the pass off. Results at `docs/baselines/streams-2026-12-31.md`, decision at `docs/decisions/P14-codata.md`.
 
 ## 8. `satisfies`
 

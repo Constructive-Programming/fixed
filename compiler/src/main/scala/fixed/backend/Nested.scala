@@ -96,7 +96,11 @@ private[backend] trait Nested:
 
   /** `e`, a lane of a `par`, as a call of its own function, as a `handle` subject has one: [[Forks]] knows it by its name. */
   private[backend] def lane(e: fixed.ast.Tree, l: Trees.Lane, sc: Scope)(k: K): Expr =
-    val code = Forks.laneName(l.of.start, ids.next(), Trees.tabulates(e))
+    val code = Forks.laneName(
+      l.of.start,
+      ids.next(),
+      if Trees.tabulates(e) then Forks.steps else if Trees.folds(e) then Forks.folds else ""
+    )
     val body = owner.withValue(code)(tail(e, sc))
     val shared = captures(body, Nil)
     fns(code) = Fn(code, shared, ctype(typeOf(e, sc), e.span), body)

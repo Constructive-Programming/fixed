@@ -36,9 +36,10 @@ private[parsing] object Lanes:
         )
       call
     marked match
-      case Some(_) if Trees.tabulates(call) => Trees.Ascribed(call, Trees.Lane(par, call.span), call.span)
-      case None                             => refused("and there is no call here")
-      case Some(t)                          =>
+      case Some(_) if Trees.tabulates(call) || Trees.folds(call) =>
+        Trees.Ascribed(call, Trees.Lane(par, call.span), call.span)
+      case None    => refused("and there is no call here")
+      case Some(t) =>
         val n = Trees.children(t).count {
           case Trees.Ascribed(_, Trees.Lane(`par`, _), _) => true
           case _                                          => false

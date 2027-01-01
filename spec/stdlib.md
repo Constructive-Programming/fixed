@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.78
+**Status:** Draft v0.3.79
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2027-01-01
+
+**Changes from v0.3.78.** New Rule S4.19.d (owner's decision of 2027-01-01): `parFoldMap` of a stream.
 
 **Changes from v0.3.77.** (User's requests of 2027-01-01.) §4.9: new `cap FromDecimal`, which a literal with a point or an exponent calls at a type other than `f32` and `f64`: `1.25` is `fromDecimal(125, -2)`, and a literal of more digits than an `i64` has is `fromText`. `Decimal64`, `BigDecimal`, `f32` and `f64` satisfy it, and a program's type may. At a type without it the literal is `T010`, also at a type parameter bounded by `Numeric` alone; before, it was accepted there and was `B005` at each instance but `f32` and `f64`. A type has literals where it satisfies `FromInteger`, no longer where it satisfies `Numeric`, so `BigDecimal` and a type parameter bounded by `Decimal` have them, and `-0` at a type without `negate` is 0. New Rule S4.9.o: `roundTo(places)` of `cap Rounded`; `Decimal64` satisfies `Rounded`, so `f"$price%.2f"` is `1.50` (Rule S4.10.c), and Rule S4.20.h says why it has no `quantize` and no `sameQuantum`. New Rule S4.9.p: `cap Precision`, the numbers that a type which rounds has; what the prover shows to be exact by them performs nothing (`spec/effects.md` Rule E3.6.k; Rules S4.9.j, S4.20.c, S4.20.f and S4.20.g). Rule S4.9.k.1: `ordered` with a constant for a factor. New Rule S4.15.g.
 
@@ -1792,13 +1794,16 @@ codata Stream of (E, A):
 | `append(s, t)` | the elements of `s`, then those of `t` |
 | `flatMap(s, f)` | the elements of each stream `f(a)`, one stream after the other |
 | `fold(s, z, f)` | `f` over the elements from the first, beginning with `z` |
+| `parFoldMap(s, f)` | `f(a)` of all elements, joined by `combine`, computed in lanes |
 | `foreach(s, f)` | nothing: calls `f` for each element |
 | `toList(s)` | the elements as a list |
 | `head(s)` | the first element, or `Maybe.Nothing` |
 
 **Rule S4.19.b (What is read).** A stage reads nothing before an element of its own is asked for, and `take(s, n)` reads no more than `n` elements of `s`. A stream is a value and not a position in one: read twice, it runs its effects twice.
 
-**Rule S4.19.c (Consumers).** The last four rows of the table are functions with `E + Diverge`. All but `head` read `s` to its end. They are functions and no satisfaction of `Folding` or `Functor`, whose members have no row for what a read performs. They are called as `s |> fold(z, f)`.
+**Rule S4.19.c (Consumers).** The last five rows of the table are functions with `E + Diverge`. All but `head` read `s` to its end. They are functions and no satisfaction of `Folding` or `Functor`, whose members have no row for what a read performs. They are called as `s |> fold(z, f)`.
+
+**Rule S4.19.d (`parFoldMap`).** `s |> parFoldMap(f)` gives what `s |> fold(M.zero, (acc, a) -> acc.combine(f(a)))` gives, aborts included, for a type `M` that is a `Monoid`. It runs in lanes, or it is `E113` at the call with the reason (`spec/quantities.md` Rule Q5.13.e.3): the elements need positions that are known before one is read, as those of `range(0, n) |> map(g) |> take(k)`. A plain `fold` of such a stream with an operation that is known to be associative may run in lanes too, without the promise. It is a function for now, and becomes a member when streams get a capability of their own (`docs/plans/streams.md`).
 
 ### 4.20 `data Decimal64`
 

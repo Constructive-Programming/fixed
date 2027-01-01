@@ -40,7 +40,8 @@ asked:
   and of a tree that the program still uses afterwards. A tree that it does
   not use again is rewritten in place, on one thread: ask with `parMap` if the
   function is expensive;
-- for a sum, a count, or another `foldMap` over a range or an array, if the
+- for a sum, a count, or another `foldMap` over a range, an array or a
+  [stream](../cookbook/recursion-schemes.md) of known stages, if the
   way to combine is known to be associative: `wrappingAdd`, an unsigned `+`,
   or any `Monoid`, whose laws the compiler checks. A sum of floats stays in
   order, since its result depends on the grouping;
@@ -117,6 +118,10 @@ data Tree of A:
     Node(left: Tree of A, value: A, right: Tree of A)
 Tree satisfies Parallel
 ```
+
+A stream has `parFoldMap` too, as a function of `std.stream`:
+`range(0, n) |> map(f) |> parFoldMap(g)`. The
+[cookbook](../cookbook/recursion-schemes.md) says which streams it takes.
 
 A `List` does not have them, nor does a type shaped like one: its parts come
 one after another. Where the shape does not say how to divide the work, write

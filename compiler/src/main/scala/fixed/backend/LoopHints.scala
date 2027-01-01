@@ -44,25 +44,17 @@ private[backend] object LoopHints:
     val byName = fns.map(f => f.name -> f).toMap
     fns.filter { f =>
       CodataFusion.copied(f.name) && {
-        val (loops, others) = ends(f.body).partition(_.contains(f.name))
+        val (loops, others) = StreamLoops.goes(f.body).partition(_.contains(f.name))
         loops.nonEmpty && others.sizeIs > 1 && others.flatten.exists(g => Core.reach(Set(g), byName)(f.name))
       }
     }.map(_.name)
-
-  /** The ways `e` ends: the function it calls last, or none. */
-  private def ends(e: Expr): List[Option[String]] = e match
-    case Expr.Let(x, Rhs.Call(g, _, false), Expr.Ret(y)) if y == x              => List(Some(g))
-    case Expr.Let(x, rhs, Expr.Ret(y)) if y == x && Core.branches(rhs).nonEmpty => Core.branches(rhs).flatMap(ends)
-    case Expr.Let(_, _, b)                                                      => ends(b)
-    case Expr.Dup(_, b)                                                         => ends(b)
-    case Expr.Drop(_, b)                                                        => ends(b)
-    case Expr.Ret(_)                                                            => List(None)
 
   /** Whether the jumps back of `f` meet in one block, as those of a loop in C do: a fused stream has one where it takes
     * an element and one where it passes it over. LLVM makes two loops of such a loop, one in the other, and vectors of
     * the inner one, which runs for an element or two.
     */
-  private def meets(f: Fn): Boolean = CodataFusion.copied(f.name) && ends(f.body).count(_.contains(f.name)) > 1
+  private def meets(f: Fn): Boolean = CodataFusion.copied(f.name) &&
+    StreamLoops.goes(f.body).count(_.contains(f.name)) > 1
 
   /** A jump back to the start of `f`, which has the hint `loop`. */
   def back(f: Option[Fn], loop: Option[(Hint, Int)]): String =

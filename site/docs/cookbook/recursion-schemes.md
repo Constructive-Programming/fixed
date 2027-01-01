@@ -721,6 +721,33 @@ reason. See the
 
 A stream made of known stages takes the time of the same loop in C.
 
+**On several threads.** A `fold` of such a stream runs in parallel by itself
+where its operation is associative, as `wrappingAdd` is, and where the
+positions of the elements are known before they are read: `range`, `map`,
+`filter`, `take`, `drop`, `zipWith`, `append`, `flatMap`, and `iterate` by a
+constant step. `parFoldMap` asks for it, and does not compile where it cannot:
+
+```fixed
+use std.io.Console
+use std.stream.{range, map, parFoldMap}
+
+data Sum: Sum(n: u64)
+Sum satisfies Monoid:
+    Self.fn zero = Sum.Sum(0)
+    fn combine(other: Self) = Sum.Sum(self.n.wrappingAdd(other.n))
+
+fn main() -> () with Console + Diverge =
+    let total = range(0, 1000) |> map((x) -> x.wrappingMul(x)) |> parFoldMap((x) -> Sum.Sum(x))
+    Console.printLine(total.n.show())
+```
+
+This prints `332833500`. With a `filter` and then a `take` in the pipeline it
+is an error, since no thread can know where its part begins:
+
+```text
+error[E113]: a lane of this call cannot run in parallel: its elements have no positions that are known before they are read, so there is nothing to cut
+```
+
 **Without `Skip`.** `Step` can do with `Done` and `Emit`. A stage that
 drops elements then looks for the next one itself:
 

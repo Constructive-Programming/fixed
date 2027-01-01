@@ -151,10 +151,13 @@ object Effects:
       case Type.TypeRef(sym, _)                     => EffectBound(sym, List(t))
       case other                                    => EffectBound(rowVar, List(other))
 
-  /** A lane of a `par`: `typed` as without the `par`, its row noted to be checked at the end ([[lanes]]). */
-  def lane(s: TyperState)(typed: TyperState => (TyperState, Type)): (TyperState, Type) =
+  /** A lane of a `par`: `typed` as without the `par`, its row noted to be checked at the end ([[lanes]]). `folds`: it is
+    * the fold of a stream, of which the backend sees whether it ends.
+    */
+  def lane(s: TyperState, folds: Boolean)(typed: TyperState => (TyperState, Type)): (TyperState, Type) =
     val (s1, t, row) = isolated(s)(typed)
-    (if row.isEmpty then s1 else s1.copy(row = row ++ s1.row, lanes = row :: s1.lanes), t)
+    val judged = if folds then row.filterNot((e, _) => s.symbols.prelude.get("Diverge").contains(e.sym)) else row
+    (if row.isEmpty then s1 else s1.copy(row = row ++ s1.row, lanes = judged :: s1.lanes), t)
 
   /** Rule Q5.13.a.1: the row of each lane of a `par` has only effects whose operations all abort (`E113`). */
   def lanes(s: TyperState): TyperState =
