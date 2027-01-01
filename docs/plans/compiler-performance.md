@@ -471,12 +471,6 @@ that is the noise.
 
 Twenty-two forms of these and similar programs were tried. What else refused a cell:
 
-- **A tail call to a function that leads back, though not by tail calls.** With a folder's own block left out, the walk
-  ends in `entries.fold(0, …)`, whose step calls the walk again. All 65,580 cells of 20 rounds stay on the heap. The
-  recursion never ran in constant stack, as the step adds to what the walk returns; the rule asks only whether the call
-  leads back (`Loans.jumps`).
-- **`text.bytes()`.** It returns its argument, so a text read from a cell counts as leaving, even in
-  `t.bytes().size()`. One reader that takes the length of a name keeps all cells of the program on the heap.
 - **The derived `fold` of a program's own recursive type.** Read by `trail.fold(…)` rather than by a recursion, the
   trail of `folders` is kept in the cells that the general fold builds. That is refused, and the fold itself makes
   1,541,840 cells more in 20 rounds. A `List` has no such cost.
@@ -485,6 +479,26 @@ Twenty-two forms of these and similar programs were tried. What else refused a c
 - **A stream in a stream.** Requests made by `flatMap` from a list of users and one of paths, each checked against a
   list of texts that is built from the request, lend nothing: the loop owns the texts that it carries, and no later use
   follows the check on every path. Made from the paths alone, without `flatMap`, the same pipeline lends all its cells.
+
+Two more refusals were needless, and are gone since (2027-01-01):
+
+- **A tail call to a function that leads back, though not by tail calls.** With a folder's own block left out, the walk
+  ends in `entries.fold(0, …)`, whose step calls the walk again. The recursion never ran in constant stack, as the step
+  adds to what the walk returns. The rule asked only whether the call leads back; `Loans.jumps` now asks whether calls in
+  tail position alone do.
+- **`text.bytes()`.** It returns its argument, so a text read from a cell counted as leaving, even in
+  `t.bytes().size()`. One reader that takes the length of a name kept all cells of the program on the heap. `Forwarders`
+  now puts the argument in place of a call that only gives back a reference, but not of a
+  `fip fn` nor in what one reaches, whose verdict is the source's.
+
+| Form | Heap cells before | after | Instructions |
+|---|---:|---:|---:|
+| the walk that ends in a fold, 20 rounds | 98,444 | 32,864 | -6.3% |
+| three names per user, with the length of each | 909,603 | 9,603 | -43.4% |
+
+Both are counted with `--stats` and one lane. The other 21 programs, `stream_names`, `folders`, `scopes` and `fields` among
+them, keep their cells and counts. A walk now keeps its frame while the fold runs, so a deep tree takes more native stack
+for each level than before.
 
 ## Fields of a one-word record
 

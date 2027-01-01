@@ -378,8 +378,8 @@ object Backend:
       val called =
         if unit.packageName.nonEmpty then copied
         else Dispatch(copied, closures, lower.diagnosticNames.get)
-      val spread = Forwarders(if flat then FlatValues.spread(called) else called)
       val fip = (f: String) => lower.fips.contains(f) || lower.nestedFips.contains(Steps.origin(f))
+      val spread = Forwarders(fip, if flat then FlatValues.spread(called) else called)
       val inFip = Core.reach(spread.map(_.name).filter(fip).toSet, spread.map(f => f.name -> f).toMap)
       val split = FirstStep(spread, inFip)
       val apart = split.flatMap(f => if inFip(f.name) then List(f) else Forks.apart(f))

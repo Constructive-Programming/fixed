@@ -80,6 +80,29 @@ class LoansSuite extends munit.FunSuite, EmitHarness:
       f(cells, "each(pick(n, t), n)")
     )
 
+  test("Rule MM4.2: a tail call gets a cell that borrows, unless tail calls alone lead back"):
+    val walk =
+      "data Kids:\n    None\n    Kid(t: Tree, more: Kids)\n\ndata Tree:\n    Tree(name: String, kids: Kids)\n\n" +
+        "rec fn tree(s: String, n: u64) -> Tree =\n    if n == 0: Tree.Tree(s, Kids.None) else:\n" +
+        "        Tree.Tree(s, Kids.Kid(tree(s, n - 1), Kids.Kid(tree(s, n - 1), Kids.None)))\n\n" +
+        "rec fn walk(r: Tree, t: Two) -> u64 =\n    match r:\n" +
+        "        Tree.Tree(name, kids) => each(kids, Two.More(name, 1, t), 0)\n\n"
+    def each(one: String) = "rec fn each(ks: Kids, t: Two, acc: u64) -> u64 =\n    match ks:\n" +
+      "        Kids.None => acc.wrappingAdd(sum(t))\n" +
+      s"        Kids.Kid(r, more) => $one\n\n"
+    val loop = "each(more, t, acc.wrappingAdd(walk(r, t)))"
+    val f = "rec fn again(r: Tree, n: u64, acc: u64) -> u64 =\n" +
+      "    if n == 0: acc else: again(r, n - 1, acc.wrappingAdd(walk(r, Two.End)))\n\n" +
+      "fn f(s: String, n: u64) -> u64 = again(tree(s, n % 4), 2, 0)\n"
+    assert(lending(built(program(walk + each(loop) + f))) > 0, "`each` adds to what `walk` gives")
+    val last = each(s"if acc == 9: walk(r, t) else: $loop")
+    assertEquals(lending(built(program(walk + last + f))), 0, "on one path `walk` is called last")
+
+  test("Rule MM4.2: `bytes` of a text read from a cell is that text, and keeps nothing"):
+    val long = "rec fn size(t: Two) -> u64 =\n    match t:\n        Two.End => 0\n" +
+      "        Two.More(v, _, n) => v.bytes().size().wrappingAdd(size(n))\n\n"
+    assertEquals(lending(built(program(long + f(cells, "size(t)")))), 2)
+
   private val work =
     "rec fn work(n: u64, a: u64) -> u64 = if n == 0: a else: work(n - 1, a.wrappingMul(31).wrappingAdd(n))\n\n"
 
