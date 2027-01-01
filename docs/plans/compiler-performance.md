@@ -40,7 +40,7 @@ cause of noise, the alignment of the code, and not over others, such as the orde
 | [One store of proofs per compile](#one-store-of-proofs-per-compile) | a check after an edit at least 20% faster, a first check no slower | kept: 31.8% faster on `mri_sense` |
 | [One visit of each function for its depth](#one-visit-of-each-function-for-its-depth) | the two packages that did not finish compile, no other code changes | kept: over 600 s to 15 s, and over 45 s to 20 s |
 | [Proofs kept between compiles](#one-store-of-proofs-per-compile) | the same | not built: no process lives longer than a compile |
-| [Work on the prelude done once](#work-on-the-prelude-done-once) | build time in a warm process within 3% of `d8ae99c0` on average, none above 10%, LLVM code unchanged | kept: 7.2% to 1.4% above, the most 5.8%; a first compile is still 21% to 27% above |
+| [Work on the prelude done once](#work-on-the-prelude-done-once) | build time in a warm process within 3% of `d8ae99c0` on average, none above 10%, LLVM code unchanged | kept: 8.0% to 1.4% above, the most 6.6%; a first compile takes 8% to 11% more instructions, before 27% to 63% |
 
 ## Digits at the end of a text
 
@@ -594,51 +594,58 @@ What changed, with no feature removed:
 - A round that removes an effect also takes it from the tables of the next round, which saves a round.
 - The functions of `prelude.fixed` stand before their callers. Each level of calls to a later function cost one more
   round over the whole prelude: `Decimal64` had raised these from 3 to 7. A test in `ProductsSuite` names such a call.
+- Rounds end when one solves no type that the round before had not, as `spec/effects.md` Rule E3.6.e has it. The compiler
+  asked that both solve the same types, and so typed the prelude a third time after a round that solved fewer. It is 2 now.
 
-Medians of 21 rounds in random order (15 for `filter_chain` and `queens`, 7 for `mri_sense`), on four fixed processors.
-Base is `6b9cb7c6`. The sources are those of each commit. Changes are the medians of the ratios to `d8ae99c0` in each round.
+Medians of 21 rounds in random order (15 for `filter_chain` and `queens`, 7 for `mri_sense`), on four fixed processors of
+a shared machine. Base is `main` at `580ad190`, and "after" is this work merged with it. The sources are those of each
+commit. Changes are the medians of the ratios to `d8ae99c0` in each round.
 
 | Program | Base, time | After, time | `d8ae99c0`, MB | Base, MB | After, MB |
 |---|---:|---:|---:|---:|---:|
-| `runtime/rbset` | +4.2% | -0.6% | 186 | 217 | 181 |
-| `runtime/nat_loop` | +8.4% | +0.1% | 103 | 146 | 107 |
-| `runtime/generic_sum` | +15.1% | +4.9% | 185 | 251 | 208 |
-| `runtime/strings` | +10.9% | +5.8% | 102 | 160 | 114 |
-| `runtime/tree_twice` | +8.4% | +3.7% | 148 | 201 | 157 |
-| `languages/kernels` | +5.3% | +3.0% | 118 | 163 | 120 |
-| `comparison/subset-sum/effects` | +5.0% | +0.1% | 108 | 151 | 109 |
-| `comparison/continuations/effects` | +7.9% | +0.2% | 129 | 162 | 119 |
-| `comparison/continuations/extended/effects` | +5.8% | +4.3% | 196 | 224 | 182 |
-| `imaging/filter_chain` | +15.3% | -4.4% | 568 | 765 | 624 |
-| `queens_lowbit_handlers_tabulate` | -3.6% | -1.2% | 5,013 | 5,149 | 5,134 |
-| `imaging/mri_sense` | +4.9% | +1.7% | 14,828 | 15,412 | 14,994 |
-| Geometric mean | +7.2% | +1.4% | | | |
+| `runtime/rbset` | +8.5% | +1.7% | 189 | 226 | 176 |
+| `runtime/nat_loop` | +7.6% | +2.3% | 105 | 163 | 113 |
+| `runtime/generic_sum` | +8.6% | +3.6% | 188 | 275 | 208 |
+| `runtime/strings` | +10.8% | -0.3% | 104 | 160 | 105 |
+| `runtime/tree_twice` | +14.8% | +6.6% | 150 | 220 | 163 |
+| `languages/kernels` | +6.7% | +0.4% | 118 | 184 | 133 |
+| `comparison/subset-sum/effects` | +8.3% | +1.9% | 108 | 169 | 117 |
+| `comparison/continuations/effects` | +9.0% | +2.7% | 130 | 179 | 129 |
+| `comparison/continuations/extended/effects` | +4.3% | -3.9% | 197 | 241 | 192 |
+| `imaging/filter_chain` | +16.5% | +0.1% | 570 | 784 | 630 |
+| `queens_lowbit_handlers_tabulate` | -3.0% | -1.5% | 5,269 | 5,406 | 5,469 |
+| `imaging/mri_sense` | +5.1% | +3.3% | 14,835 | 15,569 | 15,331 |
+| Geometric mean | +8.0% | +1.4% | | | |
 
-A run before the prelude was put in order gave +7.9% and +1.2%. The LLVM code and the messages of 81 programs of `bench`
-and `examples` are those of the base, and the binaries of the 45 benchmark cases are the same to the byte.
+The LLVM code and the messages of 362 programs of `bench`, `examples` and the test corpus are those of the base, but for
+line numbers of the prelude in four of them. The binaries of the 45 benchmark cases are the same to the byte.
 
-**A first compile** in a new process, which is what `fixed ship` is, types the prelude too. Medians of 7 runs:
+**A first compile** in a new process types the prelude too, unless the compiler is the native image, which has the typed
+prelude in it ([step 2](incremental-compilation.md#step-2-the-compiler-as-a-native-image-with-the-typed-prelude-in-it)).
+To type it allocates 412 MB, after 1,063 in the base and 420 in `d8ae99c0`. Medians of `fixed ship`, 7 runs on the JVM and
+15 of the native image. The machine was busy, so the instructions say more than the times:
 
-| Program | `d8ae99c0` | Base | After |
-|---|---:|---:|---:|
-| `runtime/nat_loop`, s | 3.52 | 5.09 (+44.8%) | 4.45 (+26.5%) |
-| the same, instructions, 10^9 | 78.8 | 121.2 (+53.0%) | 92.7 (+18.2%) |
-| `imaging/filter_chain`, s | 5.09 | 6.65 (+32.5%) | 6.12 (+21.2%) |
-| the same, instructions, 10^9 | 120.0 | 161.7 (+34.8%) | 138.2 (+16.1%) |
+| Compiler, program | `d8ae99c0`, 10^9 instructions | Base | After | Time, base | Time, after |
+|---|---:|---:|---:|---:|---:|
+| JVM, `runtime/nat_loop` | 83.4 | +63.3% | +10.9% | +33.8% | +11.3% |
+| JVM, `imaging/filter_chain` | 128.8 | +35.4% | +10.6% | +33.5% | +26.5% |
+| Native image, `runtime/nat_loop` | 2.1 | +26.7% | +7.7% | +15.7% | +2.3% |
+| Native image, `imaging/filter_chain` | 8.3 | +29.9% | +9.3% | +25.6% | +8.4% |
 
-To type the prelude allocates 540 MB, after 1,047 in the base and 418 in `d8ae99c0`. That is 29% more for 33% more lines
-of code, so what is left grows with the prelude. To win it back, the typed prelude would have to be stored with the
-compiler, or a module such as `std.stream` typed only where a program uses it. Neither was built.
+**CI compares allocation.** `CompileAllocation` compiles `nat_loop`, `strings` and `filter_chain`, and `nat_loop` once in a
+new process. It fails where one allocates over a tenth more than `bench/compile-allocation.txt` has. On 2, 4 and 6
+processors the results were within 4% of each other. Either of the two merges above would have failed it. To record a
+growth that is meant: `FIXED_REGEN=1 sbt "compiler/Test/runMain fixed.driver.CompileAllocation"`.
 
 **Long lists in one function.** Build time in a warm process, ms, for 50, 100, 200 and 400 cells:
 
 | Form | `d8ae99c0` | Base | After |
 |---|---|---|---|
-| `[0, 1, ...]` | 199, 234, 282, 442 | 212, 251, 297, 458 | 195, 234, 281, 450 |
-| constructors written one in another | 206, 250, 367, 813 | 237, 296, 436, 965 | 218, 282, 431, 978 |
+| `[0, 1, ...]` | 204, 235, 288, 453 | 225, 260, 309, 469 | 201, 233, 292, 435 |
+| constructors written one in another | 205, 245, 346, 740 | 241, 296, 426, 912 | 222, 283, 434, 961 |
 
-The second form more than doubles from 200 to 400 cells in all three compilers. It is 20% slower than in `d8ae99c0` at 400
-cells, as in the base; the cause was not looked for.
+The second form more than doubles from 200 to 400 cells in all three compilers. At 400 cells it is 23% slower in the base
+than in `d8ae99c0`, and 30% after this work, which does not help it; the cause was not looked for.
 
 ## Hosted comparison after the merge
 

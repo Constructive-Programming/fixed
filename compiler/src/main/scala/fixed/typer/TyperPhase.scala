@@ -216,8 +216,9 @@ object TyperPhase:
         !typed.consulted.exists(_.cyclic(learnt)) &&
         typed.consulted.forall(_.tableHeld(learnt))
       val now = OpenTypes.solved(typed)
+      val nothingNew = now.forall((at, t) => solved.get(at).contains(t))
       val more =
-        if clean && now == solved then typed.unused.reverse.filterNot((at, _) => publicFnSpans(at)).groupMap(_._1)(_._2)
+        if clean && nothingNew then typed.unused.reverse.filterNot((at, _) => publicFnSpans(at)).groupMap(_._1)(_._2)
         else Map.empty
       val untyped = typed.diags.exists(d => d.isError && !proofs(d.code))
       val settled = typed.consulted.forall(c => start.summaries.contains(c.callee) || c.held(learnt))
@@ -238,7 +239,7 @@ object TyperPhase:
           removed,
           goals
         )
-      else if clean && more.isEmpty && now == solved && settled && held then finished(typed, removed, goals)
+      else if clean && more.isEmpty && nothingNew && settled && held then finished(typed, removed, goals)
       else
 
         /** The tables as the next round finds them, if the removals change nothing else: it need not learn that. */

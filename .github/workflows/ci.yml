@@ -78,6 +78,8 @@ jobs:
       - run: sbt check test
         env:
           FIXED_SOURCES: ${{ runner.temp }}/sources
+      # A compile allocates at most a tenth more than bench/compile-allocation.txt has.
+      - run: sbt "compiler/Test/runMain fixed.driver.CompileAllocation"
       # The counted code of those programs and of the corpora, for the job `counted`.
       - name: export the counted code
         run: |
