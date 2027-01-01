@@ -1161,10 +1161,32 @@ fn $nearest(negative: bool, n: u64, digit: (u64) -> u8, places: u64, m: u64, dow
 fn $real(text: String, bits: u64, least: i64) -> Parsed of f64 with Rounding =
     $number(text, false, (negative, n, digit, places, m, down) -> Parsed.Ok($nearest(negative, n, digit, places, m, down, bits, least)))
 
-// ponytail: `roundTo` of a float goes through its text, a few hundred cycles; write it over `$exact` where that counts.
-fn $reread(text: Parsed of f64, infinite: f64) -> f64 = match text:
-    Parsed.Ok(x) => x
-    Parsed.Err(_) => infinite
+// What `x * y`, which is `product`, leaves out of the exact product (Dekker): each factor is split in two halves, whose
+// products are exact. The factors are below 2^996.
+fn $leftOut(x: f64, y: f64, product: f64) -> f64 with Rounding =
+    let (p, q) = (x * 134217729.0, y * 134217729.0)
+    let (a, c) = (p - (p - x), q - (q - y))
+    let (b, d) = (x - a, y - c)
+    a * c - product + a * d + b * c + b * d
+
+// `x` with `places` digits after the point, of a float type whose significand has `bits` bits (Rule S4.9.o). `n` is `x`
+// times ten to `places`. From 2 to `bits` on, the floats near `x` lie further apart than the decimals, and the nearest
+// one is `x`. Below, `n` as an integer and the power of ten are floats, and one division of them is rounded as it should
+// be. Only a tie needs what the product leaves out. Of more places than the power of ten has, the text decides.
+fn $toPlaces(x: f64, places: u64, bits: u64, least: i64) -> f64 with Rounding =
+    let (most, tens) = if bits == 53: (9007199254740992.0, 19) else: (16777216.0, 10)
+    let ten = $d64Ten(if places < tens: places else: tens).toF64()
+    let size = x.abs()
+    let n = size * ten
+    if !n.ieeeLt(most): x
+    else: if places > tens: $real($placedText(x, places, false), bits, least).fold((near) -> near, (_) -> x)
+    else:
+        let down = n.floor()
+        let half = n - down - 0.5
+        let over = if half.ieeeEq(0.0): $leftOut(size, ten, n) else: half
+        let up = (0.0).ieeeLt(over) || over.ieeeEq(0.0) && !(down / 2.0).floor().ieeeEq(down / 2.0)
+        let near = (if up: down + 1.0 else: down) / ten
+        if $bits(x) < 9223372036854775808: near else: -near
 
 // The float nearest to `digits` divided by ten to `places`.
 fn $fromDigits(digits: i64, places: u64, bits: u64, least: i64) -> f64 with Rounding =
@@ -2026,11 +2048,11 @@ u64 satisfies BitRotation
 f32 satisfies Rounded:
     fn fixed(places: u64) = $placedText(self.toF64(), places, false)
     fn scientific(places: u64) = $placedText(self.toF64(), places, true)
-    fn roundTo(places: u64) = $reread($real(self.fixed(places), 24, -149), self.toF64()).toF32()
+    fn roundTo(places: u64) = $toPlaces(self.toF64(), places, 24, -149).toF32()
 f64 satisfies Rounded:
     fn fixed(places: u64) = $placedText(self, places, false)
     fn scientific(places: u64) = $placedText(self, places, true)
-    fn roundTo(places: u64) = $reread($real(self.fixed(places), 53, -1074), self)
+    fn roundTo(places: u64) = $toPlaces(self, places, 53, -1074)
 i8 satisfies Hexadecimal:
     fn hex = $hex($wrapped(self.toI64()) % 256)
 i16 satisfies Hexadecimal:

@@ -23,3 +23,13 @@ fn main() -> () with Console + Arithmetic =
     line([f"${19.5 is Decimal64}%.2f", f"${1.5 is Decimal64}%8.3f", f"${12345.678 is Decimal64}%.3e", f"${-7 is Decimal64}%06.1f"])
     line([cents(2.675), cents(1.005), cents(-0.001), cents(1.0 / 0.0), cents(2.675 is Decimal64), cents(0.125 is f32)])
     line([settled(2.675, 2).show(), settled(0.1, 30).show(), settled(-0.7 is Decimal64, 0).show(), settled(2.5 is f32, 0).show()])
+
+    // A float's `roundTo` decides a tie by the value, not by the text: 0.125 and 0.375 are ties, 1.005, 2.675 and 1.115
+    // are below one, 0.005 is above. Beyond the digits of the type the value stays.
+    let fs = [0.125, 0.375, -0.125, 1.005, 2.675, 1.115, 0.005, -0.004, 99.995, 1000000000000000.0, 9007199254740993.0]
+    line(fs.map((x) -> x.roundTo(2).show()))
+    line(fs.map((x) -> settled(x, 2).show()))
+    line(fs.map((x) -> x.toF32().roundTo(2).show()))
+    line([0.5, 1.5, 2.5, -0.5, -3.5, 4503599627370495.5, 0.49999999999999994].map((x) -> x.roundTo(0).show()))
+    line([0.1.roundTo(u64.max), 0.000000000000000000012345.roundTo(22), 0.000000000000000000012345.roundTo(19)].map((x) -> x.show()))
+    line([(0.0 / 0.0).roundTo(3).show(), (-1.0 / 0.0).roundTo(3).show(), (0.0000000000015 is f32).roundTo(12).show()])
