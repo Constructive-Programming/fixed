@@ -429,7 +429,7 @@ theorem lentIn_live {call : A → Addr → End V E} (all : ∀ q, Held h rs q �
   | drop x k ih => exact ih
 
 /-- **Borrowed code reads no freed cell**, at any point, whatever follows, if what the value reaches is there while it
-    runs. No class of cell is named: this covers the frame cells with heap fields of Rule MM4.2 too, which are not built. -/
+    runs. No class of cell is named: this covers the frame cells that borrow heap fields (Rule MM4.2, case 1) too. -/
 theorem lent_live (all : ∀ q, Held h rs q → ∃ c, h.cells q = some c) (hp : Held h rs p) :
     lent fn data h n a p ≠ .freed ∧ lent fn data h n a p ≠ .unowned := by
   induction n generalizing a p with
@@ -653,8 +653,8 @@ theorem same_heap (g : Good ⟨h, p :: rest, []⟩) (over : (owned fn data n a p
 /-! ## Frames -/
 
 /-- **What a value on a frame reaches lies on a frame too**, or is static: "on a frame" says of the root what it says
-    of every part, so a call of the function on a part keeps the condition. A heap field cannot occur (Rule MM4.2 as
-    built), nor a frame cell below a heap cell (Rule MM4.1), so no tree is on both. -/
+    of every part, so a call of the function on a part keeps the condition. A heap field that is owned cannot occur (Rule
+    MM4.2; one that is lent is a word here, `Lent.lean`), nor a frame cell below a heap cell (Rule MM4.1), so no tree is on both. -/
 theorem frame_deep (v : Valid h rs) (hp : Immortal h p) (hq : Held h [p] q) : Immortal h q := by
   induction hq with
   | root e => simp at e; exact e ▸ hp
@@ -1120,12 +1120,12 @@ example : (owned (twice true) nodes 9 () 4 (heapOf heapTree)).1 = .unowned := by
 example : (owned (twice false) nodes 9 () 4 (heapOf heapTree)).1 = .value 4 := by decide
 example : lent (twice true) nodes (heapOf heapTree) 9 () 4 = .value 4 := by decide
 
-/-! ### A frame cell with a heap field (Rule MM4.2, case 1: decided, not built)
+/-! ### A frame cell with a heap field (Rule MM4.2, case 1)
 
    The text, cell 0, belongs to the caller, and a leaf on the caller's frame, cell 1, refers to it. `Valid` refuses such a
    heap, but `lent_live` needs no `Valid`, only that the text is there. Owning code is what breaks: `fx_drop_moved` counts
    nothing for the fields of a frame cell, where the model's `dropMoved` does, so the leaf's reader would own a text that
-   nobody counted for it. -/
+   nobody counted for it. `Lent.lean` has the cell that only lends. -/
 
 def mixed : Heap := alloc (alloc .empty (.counted 1) [.word]) (.frame 1) [.ref 0]
 

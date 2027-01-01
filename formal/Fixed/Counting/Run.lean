@@ -39,6 +39,8 @@ structure Machine where
   /-- How often the block at an address was taken for reuse: an older reference to it is stale. -/
   uses : List (Addr × Nat) := []
   codes : List (Addr × String) := []
+  /-- The slots of frame cells that borrow, lent or not, and as of which use of its block each refers to a cell. -/
+  loans : List ((Addr × Nat) × Nat) := []
   pending : Bool := false
   kept : List Bool := []
   /-- The bits still to use, and those used, the last first. -/
@@ -168,7 +170,9 @@ def takeApart (v : Value) (mask : Nat) (take exclusive : Bool) : R Value := do
   let .ref p n := v | throw (.outside "no cell taken apart")
   let c ← cell p n "takes apart"
   let m ← moving mask c.slots
+  if (← get).loans.any fun ((q, i), _) => q == p && m.testBit i then bad "moves out what a cell borrows"
   if exclusive then if let .frame _ := c.count then
+    if (← get).loans.any fun ((q, _), _) => q == p then bad "takes a cell that borrows"
     note "a frame cell taken without a test"
     setHeap ((← get).heap.put p (some { c with slots := Fixed.Memory.Runtime.emptied c.slots }))
     modify fun s => { s with uses := (p, n + 1) :: s.uses.filter (·.1 ≠ p) }
@@ -257,6 +261,18 @@ partial def rhs (fns : List Fn) (act : Activation) (env : Env) (cls : Cls) : Rhs
   | .con place as => do
     idle "makes a cell"
     alloc (act.count place as) (← fields env as)
+  | .lend lent as => do
+    idle "makes a cell"
+    let vs ← as.mapM (look env)
+    let ss ← vs.zipIdx.mapM fun (v, i) => do
+      match v with
+      | .ref q n => if lent.testBit i then let _ ← cell q n "lends"; return Slot.ref q else stored v
+      | _ => stored v
+    let v ← alloc (act.count .own as) ss
+    if let .ref p _ := v then
+      for (v, i) in vs.zipIdx do
+        if let .ref _ n := v then modify fun s => { s with loans := ((p, i), n) :: s.loans }
+    return v
   | .closure codes place as => do
     idle "makes a closure"
     let v ← alloc (act.count place as) (.word :: .word :: (← fields env as))
@@ -278,7 +294,10 @@ partial def rhs (fns : List Fn) (act : Activation) (env : Env) (cls : Cls) : Rhs
     match ← look env o with
     | .ref p n =>
       match (← cell p n "reads").slots[i]? with
-      | some (.ref q) => value q
+      | some (.ref q) =>
+        match (← get).loans.lookup (p, i) with
+        | some n => note "a loan read"; return .ref q n
+        | none => value q
       | some .hole => bad "reads a hole"
       | some _ => return .word
       | none => throw (.outside "no such field")
