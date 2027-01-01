@@ -28,6 +28,7 @@ cause of noise, the alignment of the code, and not over others, such as the orde
 | Candidate | Gate | Result |
 |---|---|---|
 | [Digits at the end of a text](#digits-at-the-end-of-a-text) | half the allocations of the decimal loop, at least 10% faster | kept: 4,000,002 to 2,000,002 allocations, 18.3% faster |
+| [A bounded copy from a frame to the heap (F4)](#a-census-for-the-bounded-copy) | one real program with a cell that it would save | not built: no such cell in `bench` or `examples` |
 | [First round apart](#first-round-apart) | checksum loop at least 10% faster, no failure moved | kept: about 30% faster |
 | [Conditional increment by a choice of 0 or 1](#conditional-increment) | `inversions` at least 10% faster | refused: 2.4% |
 | [Helpers that rebuild a cell](#helpers-that-rebuild-a-cell) | about one allocation for each key inserted in `rbset`, text and build time within 5% and 10% | kept: 3,607,321 to 200,002 allocations, 16.5% faster |
@@ -210,7 +211,8 @@ These count places in the programs, not allocations. None of the following was c
   `docs/decisions/P6-resolution-round-2026-11-20.md`). They would put `rstr`, and folds of lists that come from
   elsewhere, on frames. Both change what a reset of a frame may forget and which cells `Reuse` may meet, which the
   counted checker and the tests of the runtime rule out today.
-- A bounded copy to the heap at the end of a scope (F4), and with it `W110`.
+- A bounded copy to the heap at the end of a scope (F4), and with it `W110`. A [census](#a-census-for-the-bounded-copy)
+  found no program here that it would help.
 - A value that a loop carries is always long-lived (`spec/memory_management.md` Rules MM5.1 and MM5.2), also where each
   round lets go of the one before.
 - Counted regions, which the class `Region` is for.
@@ -265,6 +267,54 @@ left-fold control used one heap allocation and seven million frame allocations. 
 right folds used 3,500,001 and 7,000,001 heap allocations. First find this pattern on a measured hot path.
 Safe reuse would also need unconditional exclusivity, equal sizes, a common area and a way to distinguish
 a mutable frame cell from a static cell. The shared count sentinel alone cannot establish that.
+
+### A census for the bounded copy
+
+F4 in `docs/decisions/P6-resolution-round-2026-11-20.md` lets a cell with no child cell be built on a frame although one
+path lets it leave, and copies it to the heap on that path. It gains only where a cell leaves on some paths and not on
+others. Before any design, a census at `d8ae99c0` looked for such cells. **It found none in `bench` or `examples`, so
+the recommendation to the owner is that F4 stays deferred.**
+
+A pass for this purpose alone, not kept, ran after placement. From each cell that placement had left on the heap, and
+from each call that returns one, it followed every path to the end of the function. Two paths count as different also
+where the choice is made in a function that the cell is passed to. A cell leaves where it is returned, stored in a cell
+on the heap, captured, given to a closure, a table or a continuation, or passed to a tail call that may lead back to the
+function. A path that ends in a panic or an abort in the function itself is neither kind. The paths are those of the
+code, some of which may never run, so the counts are upper bounds.
+
+The 341 programs are those that build as one file: 70 of `bench`, 4 of `examples` and 267 mode tests. Seven examples do
+not build. Sites in `#bare` clones are not counted twice.
+
+| Sites on the heap | `bench` and `examples` | Mode tests |
+|---|---:|---:|
+| Constructors and closures that leave on some paths only | 10 | 129 |
+| of these, with no child cell | **0** | 27 |
+| Results of calls that leave on some paths only | 125 | 645 |
+| of these, with no child cell | **0** | 12 |
+
+`bench` and `examples` have 366 constructors, closures and rebuilt cells on the heap, as many as the memory report lists.
+Of these, 313 leave on every path that returns, 43 never leave (the cases of F2 and F3), and 10 are in the table. Every
+constructor with no child cell that never leaves is on a frame already. The 35 that are still on the heap leave on every
+path, where a copy would only add work.
+
+- **How often each path runs.** With no site there is nothing to count: F4 would save no allocation of these programs and
+  add no copy. In the mode tests, 32 of the 39 sites are in `main`, which runs once.
+- **The results of calls that have a child cell or a size that the program's text does not bound.** 98 of the 125 are
+  arrays of numbers, 90 of them in the library's conversion of a float to text. Arrays are never on a frame, and the cost
+  of copying one grows with its length, which the decision rules out. The others are lists, trees and records that hold
+  one, which wait for profile data.
+- **Flat values took the cases that F4 was decided for.** With `--no-flat-values`, which brings back the cells of
+  2026-11-23, the same census finds 48 sites with no child cell in 13 programs of `bench` and `examples`, among them
+  `queens`, `search` and `octree_cast`. Since data of up to eight words has no cell
+  (`spec/compilation_model.md` Rule CM3.9), none is left.
+
+As a control, a program with one record of ten words that is returned on one path, one that is stored in a list on one
+path, a closure kept on one path and a tree node of two leaves kept on one path gave exactly these four sites.
+
+The census does not see constructors in baseline versions whose layout a witness decides, as their cells are not known to
+have no child, nor paths that end because a called function aborts. It says nothing about programs outside this
+repository. A reason to look again would be a measured program with a record of more than eight words, a closure, or a
+node of a recursive type with no child cell that is built often and seldom leaves.
 
 ## Fields of a one-word record
 
