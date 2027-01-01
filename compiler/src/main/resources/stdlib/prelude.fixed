@@ -313,6 +313,11 @@ prop orderEach: forall (a: F is Ord, b: F, r: Order) ->
 cap FromInteger:
     Self.fn fromI64(n: i64) -> Self with Overflow + Rounding
 
+// A value from decimal digits (spec/stdlib.md §4.9): `digits` divided by ten to `places`. The member that a literal with
+// a point calls: `1.25` is `fromDecimal(125, 2)`. Not of `Numeric`, since an integer type has no such value.
+cap FromDecimal:
+    Self.fn fromDecimal(digits: i64, places: u64) -> Self with Overflow + Rounding
+
 // Arithmetic only (owner's decision of 2026-11-27, "Equality", item 7): it extends only `FromInteger`. The
 // integer types satisfy `Ord` besides (below); `f32` and `f64` satisfy `Numeric` only.
 cap Numeric extends FromInteger:
@@ -1155,6 +1160,11 @@ fn $nearest(negative: bool, n: u64, digit: (u64) -> u8, places: u64, m: u64, dow
 fn $real(text: String, bits: u64, least: i64) -> Parsed of f64 with Rounding =
     $number(text, false, (negative, n, digit, places, m, down) -> Parsed.Ok($nearest(negative, n, digit, places, m, down, bits, least)))
 
+// The float nearest to `digits` divided by ten to `places`.
+fn $fromDigits(digits: i64, places: u64, bits: u64, least: i64) -> f64 with Rounding =
+    let ds = $digits($magnitude(digits))
+    $nearest(digits < 0, ds.size(), (i) -> $byte(ds, i), 0, places, true, bits, least)
+
 // IEEE 754-2008 decimal64 (spec/stdlib.md §4.20): sixteen significant digits and exponents from -398 to 369, in the
 // interchange encoding whose coefficient is a binary integer (BID). Each value has one encoding (Rule S4.20.a): there is
 // no NaN, infinity or negative zero, and the coefficient has no zero at its end below the greatest exponent, so the
@@ -1707,6 +1717,10 @@ Decimal64 satisfies Decimal:
         let b = self.bits
         if b >= 9223372036854775808: Optional.none else: $d64Whole(b, 18446744073709551615).fold((m) -> Optional.some(m), () -> Optional.none)
     fn isInteger = $d64Coefficient(self.bits) == 0 || $d64Exponent(self.bits) >= 398
+Decimal64 satisfies FromDecimal:
+    Self.fn fromDecimal(digits: i64, places: u64) =
+        let e = if places > 100000: -100000 else: $toSigned(places).wrappingNegate()
+        $marked($d64($d64Exactly(if digits < 0: 9223372036854775808 else: 0, $magnitude(digits), e)))
 Decimal64 satisfies Limits:
     Self.fn min = $d64(17869024322337701887)
     Self.fn max = $d64(8645652285482926079)
@@ -2011,6 +2025,10 @@ f32 satisfies Parseable:
     Self.fn parse(text: String) = $parsed($real(text, 24, -149), (x) -> if $finite(x.toF32().toF64()): Maybe.Just(x.toF32()) else: Maybe.Nothing)
 f64 satisfies Parseable:
     Self.fn parse(text: String) = $parsed($real(text, 53, -1074), (x) -> if $finite(x): Maybe.Just(x) else: Maybe.Nothing)
+f32 satisfies FromDecimal:
+    Self.fn fromDecimal(digits: i64, places: u64) = $fromDigits(digits, places, 24, -149).toF32()
+f64 satisfies FromDecimal:
+    Self.fn fromDecimal(digits: i64, places: u64) = $fromDigits(digits, places, 53, -1074)
 f32 satisfies Float:
     fn ordered = if self.isNaN() || self.ieeeEq(0.0) && (1.0 is f32).wrappingDiv(self).ieeeLt(0.0): Optional.none else: Optional.some(Ordered.Ordered(self))
 f64 satisfies Float:

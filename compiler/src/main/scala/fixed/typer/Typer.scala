@@ -80,7 +80,7 @@ object Typer:
     val recorded = OpenTypes.known(check(s1, tree.span, t, pt, tree).record(tree, t), tree.span, t)
     val checked = recorded.copy(types = recorded.types.withContext(tree, ctx))
     tree match
-      case _: Trees.IntLit                                    => (Ranges.literal(checked, tree, t), t)
+      case _: (Trees.IntLit | Trees.FloatLit)                 => (Ranges.literal(checked, tree, t), t)
       case c: Trees.StaticCall if checked.types.isTabulate(c) => (checked.copy(open = (c.span, t) :: checked.open), t)
       case _                                                  => (checked, t)
 

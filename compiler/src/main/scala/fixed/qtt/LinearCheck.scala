@@ -167,6 +167,15 @@ final private class LinearChecker(unit: Quantified, symbols: SymbolTable, typing
 
   private def safeNoResume(t: Tree, ctx: Ctx): List[Issue] = safeExpr(t, ctx)
 
+  /** The issues of the member that numeric literal `l` calls at the type `tpe`, which is no primitive one. */
+  private def literalIssues(l: Tree, tpe: Type, ctx: Ctx): List[Issue] =
+    for
+      call <- MemberBodies.literal(l).toList
+      cap <- symbols.prelude.get(call.cap).toList
+      m <- symbols.membersOf(cap).find(_.name == call.member).toList
+      issue <- typeRow(symbols(m.id).info, l.span, ctx) ++ methodBodyIssues(tpe, cap, m.id, Nil, ctx, l.span)
+    yield issue
+
   private def safeExpr(t: Tree, ctx: Ctx): List[Issue] =
     t match
       case l: Trees.IntLit =>
@@ -189,17 +198,15 @@ final private class LinearChecker(unit: Quantified, symbols: SymbolTable, typing
             case _ => Nil
         else if tpe == Type.UnitType || tpe == Type.NeverType then Nil
         else if isFloat(tpe) then Nil
-        else
-          val numeric = symbols.prelude.get("FromInteger")
-          val member = numeric.flatMap(c => symbols.membersOf(c).find(_.name == "fromI64"))
-          val row = member.toList.flatMap(m => typeRow(symbols(m.id).info, l.span, ctx))
-          val body = member.toList.flatMap(m => methodBodyIssues(tpe, numeric.get, m.id, Nil, ctx, l.span))
-          row ++ body
-      case _: (Trees.FloatLit | Trees.StringLit | Trees.CharLit | Trees.BoolLit | Trees.UnitLit) => Nil
-      case _: Trees.Ident                                                                        => Nil
-      case Trees.Ascribed(e, _, _)                                                               => safeExpr(e, ctx)
-      case Trees.TupleExpr(es, _)    => es.flatMap(safeExpr(_, ctx))
-      case Trees.ListExpr(es, _)     => es.flatMap(safeExpr(_, ctx))
+        else literalIssues(l, tpe, ctx)
+      case l: Trees.FloatLit =>
+        val tpe = zonk(unit.typeOf(l).getOrElse(Type.UnitType))
+        if isFloat(tpe) then Nil else literalIssues(l, tpe, ctx)
+      case _: (Trees.StringLit | Trees.CharLit | Trees.BoolLit | Trees.UnitLit) => Nil
+      case _: Trees.Ident                                                       => Nil
+      case Trees.Ascribed(e, _, _)                                              => safeExpr(e, ctx)
+      case Trees.TupleExpr(es, _)                                               => es.flatMap(safeExpr(_, ctx))
+      case Trees.ListExpr(es, _)                                                => es.flatMap(safeExpr(_, ctx))
       case Trees.StructLit(_, fs, _) => fs.flatMap((_, e) => safeExpr(e, ctx))
       case Trees.Block(stmts, _)     =>
         val (here, _) = stmtEnv(stmts, ctx)

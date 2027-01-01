@@ -61,14 +61,17 @@ object Ranges:
     else if checks.overflow || checks.zero then PropTyper.unprovedArithmetic(s, t, ty, checks)
     else s
 
-  /** An integer literal of a type parameter's type reaches it through `fromI64` (Rule E3.6.c, item 2). In a prop body
-    * it performs nothing: that it fits is a condition of the prop (`spec/properties.md` Rule P4.2).
+  /** A literal of a type parameter's type, or of a data type's, reaches it through the member of
+    * [[MemberBodies.literal]] (Rule E3.6.c, item 2). At a known type it performs no `Rounding`: the program wrote the
+    * value (Rule E3.6.k). In a prop body it performs nothing: that it fits is a condition of the prop
+    * (`spec/properties.md` Rule P4.2).
     */
   def literal(s: TyperState, lit: Tree, t: Type)(using ctx: Context): TyperState =
     val at = OpenTypes.of(s, lit.span, t)
-    if !ctx.erased && requirement(s, at) then
-      builderCall(perform(rounded(s, lit), lit, true, false), lit, Some(at))
-    else s
+    if ctx.erased || !requirement(s, at) then s
+    else
+      val marked = if Members.abstractType(s, at) then rounded(s, lit) else s
+      builderCall(perform(marked, lit, true, false), lit, Some(at))
 
   /** Whether an operation or a literal at `t` performs the requirement's row: at a type parameter or a capability, and at
     * a program's data type that satisfies `Numeric`, whose members the operation runs.

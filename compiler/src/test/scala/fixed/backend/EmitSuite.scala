@@ -974,13 +974,6 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
         assert(ds.exists(d => d.code == DiagCode.B005 && d.message.contains(s"payload slot $bits")), ds)
     }
 
-  test("a float literal in an integer instance of a generic function is B005 at the literal, not invalid IR"):
-    val src = "fn h(x: N is Numeric) -> N with Arithmetic = x + 2.5\nfn main() -> u64 with Arithmetic = h(1)\n"
-    modes.foreach { mode =>
-      val ds = lowered("float_instance", src, mode).fold(identity, _ => fail("lowered"))
-      assertEquals(ds.map(d => (d.code, d.span.start)), List((DiagCode.B005, src.indexOf("2.5"))), mode)
-    }
-
   test("a program's own effect Console is not the runtime's: it lowers to the program's handler"):
     val own = "effect Console:\n    fn printLine(line: String) -> !\n\n" +
       "fn greet() -> u64 with Console = Console.printLine(\"hi\")\n\n" +

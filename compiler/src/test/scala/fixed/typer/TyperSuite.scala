@@ -300,8 +300,7 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
       List((DiagCode.T002, at(0), "expected u64, got f64"), (DiagCode.T002, at(1), "expected u8, got f64"))
     )
 
-    /** `Numeric` has no `fromF64` yet: a float literal at a type parameter is accepted (`Unifier.isFloat`). */
-    assertEquals(typedUnit("fn b(x: N is Numeric) -> N with Arithmetic = x + 2.5\n").diags, Nil)
+    assertEquals(typedUnit("fn b(x: N is Numeric + FromDecimal) -> N with Arithmetic = x + 2.5\n").diags, Nil)
     assertEquals(typedUnit("fn d(x: f32) -> f32 with Rounding = x + 2.5 + 3\n").diags, Nil)
     val (s, t) = typedBody("fn f(x: N is Numeric) -> N with Arithmetic = N.fromI64(300).add(x)\n")
     assertEquals((s.diags, t), (Nil, "N"))

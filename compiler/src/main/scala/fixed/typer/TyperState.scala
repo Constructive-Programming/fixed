@@ -233,7 +233,9 @@ final case class TyperState(
     val bounded = boundChecks.reverse.foldLeft(checked.copy(boundChecks = Nil))(Typer.requireBound(_, _, last = true))
     val ranged =
       LiteralChecks.emptyLists(
-        TypeParamRefinements.checkTrusted(Ranges.checkFolded(LiteralChecks.literalRanges(bounded)))
+        TypeParamRefinements.checkTrusted(
+          Ranges.checkFolded(LiteralChecks.pointLiterals(LiteralChecks.literalRanges(bounded)))
+        )
       )
     ranged.copy(diags = ranged.diags.reverse)
 

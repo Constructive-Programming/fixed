@@ -372,8 +372,8 @@ object Unifier:
     val varBounds = lens[Unifier](_.varBounds)
     val diverging = lens[Unifier](_.diverging)
 
-  /** A primitive type a float literal may take: `Numeric` has no `fromF64` yet (`spec/stdlib.md`
-    * §4.9). At a type parameter it is accepted, and the backend refuses an integer instance.
+  /** A primitive type a float literal may take. That a data type or a type parameter has the literal's value is checked
+    * once types are solved ([[LiteralChecks.pointLiterals]]).
     */
   def isFloat(t: Type): Boolean = t == Type.PrimType("f32") || t == Type.PrimType("f64")
 

@@ -930,9 +930,13 @@ object Totality:
           inference.preludeMember("Numeric", "negate").foreach(capMember(_, u.span, List(operand)))
           go(operand)
 
-        /** An integer literal at a program's type that satisfies `Numeric`, or at a type parameter, is its `fromI64`. */
-        case l: Trees.IntLit if !typeAt(c, l).exists { case _: Type.PrimType => true; case _ => false } =>
-          inference.fromI64.foreach(capMember(_, l.span, List(l)))
+        /** A numeric literal at a data type, or at a type parameter, calls a member of it. */
+        case l: (Trees.IntLit | Trees.FloatLit)
+            if !typeAt(c, l).exists { case _: Type.PrimType => true; case _ => false } =>
+          for
+            call <- MemberBodies.literal(l)
+            member <- inference.ofLiteral(call)
+          do capMember(member, l.span, call.args)
         case _ => Trees.children(t).foreach(go)
 
     /** The statements of a block in order: a `let` binds for the statements after it, and a

@@ -55,6 +55,8 @@ class FloatsSuite extends munit.FunSuite, TyperTestSupport:
       "fn j(o: Ordered of f64) -> u8 = match o:\n    Ordered { value: 2.5 } => 1\n" +
       "    Ordered.Ordered(1.5) | Ordered.Ordered(3.5) => 2\n    _ => 0\n"
     assertEquals(diags(code), List((DiagCode.E098, 2), (DiagCode.E098, 5), (DiagCode.E098, 11), (DiagCode.E098, 14)))
+    val decimal = "fn f(d: Decimal64) -> u64 = match d:\n    1.5 => 1\n    _ => 2\n"
+    assertEquals(diags(decimal), List((DiagCode.T002, 2)), "a data type: its variants, and nothing of a float")
 
   test("Rule S4.9.h: sqrt and abs are members of a float at its own type, pi a static; sqrt rounds; T001 elsewhere"):
     val members =

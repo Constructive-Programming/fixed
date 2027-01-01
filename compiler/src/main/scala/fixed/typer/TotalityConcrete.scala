@@ -258,10 +258,9 @@ final private[typer] class TotalityConcrete(
   def derivedNamed(names: String*): List[SymbolId] = (("Show" -> "show") :: MemberTables.ladder)
     .filter(p => names.contains(p._2)).flatMap(preludeMember)
 
-  /** `FromInteger`'s static `fromI64`, which an integer literal calls at its type (through `Numeric`). */
-  lazy val fromI64: Option[SymbolId] =
-    symbols.prelude.get("FromInteger").flatMap(s.members.lookup(_, SymKind.StaticMethod, "fromI64").headOption)
-      .map(_.member.id)
+  /** The static member that a numeric literal calls at its type ([[MemberBodies.literal]]). */
+  def ofLiteral(l: MemberBodies.Literal): Option[SymbolId] =
+    symbols.prelude.get(l.cap).flatMap(s.members.lookup(_, SymKind.StaticMethod, l.member).headOption).map(_.member.id)
 
   def preludeMember(cap: String, member: String): Option[SymbolId] =
     symbols.prelude.get(cap).flatMap(c => s.members.lookup(c, SymKind.Method, member).headOption).map(_.member.id)

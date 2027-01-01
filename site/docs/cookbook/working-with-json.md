@@ -168,11 +168,21 @@ fn price(text: String) -> Decimal64 with Rounding =
     Decimal64.parse(text).fold((d) -> d, (_) -> Decimal64.fromI64(0))
 
 fn main() -> () with Console + Arithmetic =
-    let total = price("19.99") * price("3")
+    let total = price("3") * 19.99                            // the literal is a Decimal64
     Console.printLine(total.show())                           // prints 59.97
     match Json.Number(total):                                 // a Json number that is a Decimal64
         Json.Number(n) => Console.printLine(n.isInteger().show()) // prints false
         _ => Console.printLine("not a number")
+```
+
+A literal with a point takes the type its place asks for, `f64` where nothing
+does, and at `Decimal64` it is the decimal written: `0.1` there is 0.1, and was
+never a float. Such a literal calls `fromDecimal` of `FromDecimal`, so generic
+code that writes one asks for it, and a type of your own may satisfy it
+([`stdlib.md` §4.9](../stdlib.md)):
+
+```fixed
+fn half(x: N is Numeric + FromDecimal) -> N with Arithmetic = x * 0.5
 ```
 
 `Decimal64` satisfies both `Numeric` and `Decimal` (they share

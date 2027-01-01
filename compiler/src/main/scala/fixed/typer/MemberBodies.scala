@@ -23,18 +23,18 @@ final case class MemberBodies(symbols: Map[(Span, String), SymbolId], runs: Map[
     runs.get(self -> s.members.identity(member))
 
   /** The body that operator or integer literal `t` runs on a value of type `on`, with its arguments: a member of
-    * `Numeric` (`a + b` its `add`, `-a` its `negate`, a literal its `fromI64`).
+    * `Numeric` (`a + b` its `add`, `-a` its `negate`), or the one that the literal calls.
     */
   def ran(s: TyperState, t: Tree, on: Type): Option[(SymbolId, List[Tree])] =
     val called = t match
       case Trees.BinOp(op, l, r, _) => MemberBodies.operators.get(op).map((_, SymKind.Method, List(l, r)))
       case Trees.UnaryOp(Trees.UnaryOperator.Neg, e, _) => Some(("negate", SymKind.Method, List(e)))
-      case lit: Trees.IntLit                            => Some(("fromI64", SymKind.StaticMethod, List(lit)))
       case _                                            => None
     for
-      (name, kind, args) <- called
-      numeric <- s.symbols.prelude.get("Numeric")
-      entry <- s.members.definedBy(numeric, kind, name).headOption
+      (cap, name, kind, args) <- called.map("Numeric" *: _)
+        .orElse(MemberBodies.literal(t).map(l => (l.cap, l.member, SymKind.StaticMethod, l.args)))
+      owner <- s.symbols.prelude.get(cap)
+      entry <- s.members.definedBy(owner, kind, name).headOption
       body <- of(s, on, entry.member.id)
     yield body -> args
 
@@ -43,6 +43,19 @@ final case class MemberBodies(symbols: Map[(Span, String), SymbolId], runs: Map[
 
 object MemberBodies:
   val empty: MemberBodies = MemberBodies(Map.empty, Map.empty)
+
+  /** The static member of the prelude's capability `cap` that a numeric literal calls at a type other than a primitive
+    * one (`spec/stdlib.md` §4.9), and its arguments.
+    */
+  final case class Literal(cap: String, member: String, args: List[Trees.IntLit])
+
+  def literal(t: Tree): Option[Literal] = t match
+    case lit: Trees.IntLit     => Some(Literal("FromInteger", "fromI64", List(lit)))
+    case Trees.FloatLit(v, at) =>
+      val places = v.bigDecimal.stripTrailingZeros.scale.max(0)
+      val digits = v.bigDecimal.setScale(places).unscaledValue
+      Some(Literal("FromDecimal", "fromDecimal", List(BigInt(digits), BigInt(places)).map(Trees.IntLit(_, at))))
+    case _ => None
 
   /** The member of `Numeric` that each arithmetic operator runs. */
   val operators: Map[Trees.BinOperator, String] =

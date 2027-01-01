@@ -27,6 +27,27 @@ private[typer] object LiteralChecks:
       }
     }
 
+  /** A literal with a point, once types are solved, at a type that is no float (`spec/type_system.md` §5.7): `T010`
+    * where the type has no `fromDecimal`, and `T023` where its digits are more than `fromDecimal` takes.
+    */
+  def pointLiterals(s: TyperState): TyperState =
+    val cap = s.symbols.prelude.get("FromDecimal")
+    val literals = s.types.trees.collect { case l: Trees.FloatLit => l }.toList.sortBy(l => sourceOrder(l.span))
+    literals.foldLeft(s) { (si, l) =>
+      val at = si.typeOf(l).map(si.unifier.zonk).filter(t => Members.isNumeric(si, t))
+        .filterNot { case _: Type.PrimType => true; case _ => false }
+      val digits = MemberBodies.literal(l).toList.flatMap(_.args.headOption).map(_.value)
+      at.zip(cap).filterNot(_ => si.diags.exists(_.span == l.span)).fold(si) { (t, c) =>
+        if !Satisfaction.satisfies(si, t, Type.CapRef(c, Nil)) then
+          val hint =
+            "a literal with a point calls `FromDecimal.fromDecimal`: bound the type parameter by it, or satisfy it"
+          si.error(DiagCode.T010, l.span, s"${Typer.show(si, t)} does not satisfy FromDecimal", Some(hint))
+        else if digits.exists(!_.isValidLong) then
+          si.error(DiagCode.T023, l.span, s"${l.value} has more digits than `fromDecimal` takes, those of an i64")
+        else si
+      }
+    }
+
   /** The integer literals among `trees`, a leading `-` belonging to the literal: each one's span, its value with its
     * sign, and the literal itself, whose type is recorded.
     */

@@ -76,6 +76,9 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
     val both = List(undeclared("Rounding", "f"), undeclared("Overflow", "f"))
     assertEquals(diags("fn f(x: Decimal64) -> Decimal64 = x.add(x)\n"), both)
     assertEquals(diags("fn f(x: Decimal64) -> Decimal64 = x + x\n"), both)
+    assertEquals(diags("fn f() -> Decimal64 = 7\nfn g() -> Decimal64 = -1.25\n"), Nil, "the program wrote the value")
+    val generic = "fn f(x: N is Numeric + FromDecimal) -> N = if true: x else: 1.5\n"
+    assertEquals(diags(generic), both)
 
   test("Rule E3.6.c, item 1: an operator or a literal at a program's type has the row of the member it runs"):
     val binary = "add sub mul div rem wrappingAdd wrappingSub wrappingMul wrappingDiv wrappingRem " +

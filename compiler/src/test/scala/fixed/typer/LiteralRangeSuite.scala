@@ -44,6 +44,21 @@ class LiteralRangeSuite extends munit.FunSuite, TyperTestSupport:
     val code = "fn a() -> String = 99999999999999999999\n"
     assertEquals(diags(code), List((DiagCode.T002, code.indexOf("9"))))
 
+  test("a literal with a point calls `fromDecimal`: T010 where its type has none, T023 where its digits are too many"):
+    val none = "fn f(x: N is Numeric) -> N with Arithmetic = x * 0.5\n"
+    assertEquals(
+      typedUnit(none).diags.map(d => (d.code, d.span.start, d.message)),
+      List((DiagCode.T010, none.indexOf("0.5"), "N does not satisfy FromDecimal"))
+    )
+    val half = "fn half(x: N is Numeric + FromDecimal) -> N with Arithmetic = x * 0.5\n"
+    assertEquals(diags(half + "fn f(x: Decimal64) -> Decimal64 with Arithmetic = half(x)\n"), Nil)
+    val whole = half + "fn f(x: u64) -> u64 with Arithmetic = half(x)\n"
+    assertEquals(diags(whole), List((DiagCode.T010, whole.lastIndexOf("x)"))))
+    val most = "fn f() -> Decimal64 = -922337203685477580.700\nfn g() -> f64 = 1.23456789012345678901234567890\n"
+    assertEquals(diags(most), Nil)
+    val more = "fn f() -> Decimal64 = 922337203685477580.8\n"
+    assertEquals(diags(more), List((DiagCode.T023, more.indexOf("92"))))
+
   test("a variant pattern holding a literal does not cover its variant: E091 at the match"):
     val src = "fn g(m: Maybe of u64) -> u64 =\n    match m:\n        Maybe.Just(0) => 0\n        Maybe.Nothing => 1\n"
     assertEquals(diags(src), List((DiagCode.E091, src.indexOf("match"))))

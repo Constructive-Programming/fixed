@@ -1,0 +1,57 @@
+// A literal with a point at a type other than a float (spec/stdlib.md §4.9) is the `fromDecimal` of that type: at
+// `Decimal64`, at a program's own type and at a type parameter, whose table holds it. At a float it is the constant,
+// which is what `fromDecimal` gives.
+use std.io.Console
+
+data Money:
+    Money(mills: i64)
+
+Money satisfies FromDecimal:
+    Self.fn fromDecimal(digits: i64, places: u64) -> Money with Overflow =
+        Money.Money(if places == 1: digits * 100 else: if places == 2: digits * 10 else: digits)
+
+Money satisfies Show:
+    fn show = self.mills.show().concat(" mills")
+
+Money satisfies Numeric:
+    Self.fn fromI64(n: i64) -> Money with Overflow = Money.Money(n * 1000)
+    fn add(other: Money) -> Money with Overflow = Money.Money(self.mills + other.mills)
+    fn sub(other: Money) -> Money with Overflow = Money.Money(self.mills - other.mills)
+    fn mul(other: Money) -> Money with Overflow = Money.Money(self.mills * other.mills / 1000)
+    fn div(other: Money) -> Money with Arithmetic = Money.Money(self.mills * 1000 / other.mills)
+    fn rem(other: Money) -> Money with Arithmetic = Money.Money(self.mills % other.mills)
+    fn negate -> Money with Overflow = Money.Money(-self.mills)
+    fn wrappingAdd(other: Money) -> Money = self
+    fn wrappingSub(other: Money) -> Money = self
+    fn wrappingMul(other: Money) -> Money = self
+    fn wrappingNegate -> Money = self
+    fn wrappingDiv(other: Money) -> Money = self
+    fn wrappingRem(other: Money) -> Money = self
+    fn saturatingAdd(other: Money) -> Money = self
+    fn saturatingSub(other: Money) -> Money = self
+    fn saturatingMul(other: Money) -> Money = self
+    fn saturatingNegate -> Money = self
+    fn saturatingDiv(other: Money) -> Money = self
+
+let rate: Decimal64 = 0.0725
+
+fn half(x: N is Numeric + FromDecimal) -> N with Arithmetic = x * 0.5
+
+// The program wrote the value: a literal at a known type performs no `Rounding`.
+fn price() -> Decimal64 = 19.99
+
+fn safe(x: Decimal64) -> Decimal64 with Rounding =
+    handle x * 2.5:
+        Overflow.overflow() => 0.25
+        return(v) => v
+
+fn line(parts: List of String) -> () with Console = Console.printLine(join(parts, " "))
+
+fn main() -> () with Console + Arithmetic =
+    line([price().show(), (-0.10 is Decimal64).show(), (100.0 is Decimal64).show(), (0.1 + 0.2 is Decimal64).show()])
+    line([(price() * 3 + 0.03).show(), (price() * rate).show(), safe(1.5).show(), safe(Decimal64.max).show()])
+    line([(1234567890.123456789 is Decimal64).show(), (0.000000000000000000000000000001 is Decimal64).show()])
+    line([half(3 is Decimal64).show(), half(3.0).show(), half(3.0 is f32).show(), half(3 is Money).show()])
+    line([(2.5 is Money).show(), (half(2.5 is Money) + 0.001).show(), [1.5 is Decimal64, 2, 2.25].map((x) -> x * 1.1).show()])
+    line([f64.fromDecimal(-125, 2).show(), f32.fromDecimal(1, 1).show(), f64.fromDecimal(1, 400).show()])
+    line([Decimal64.fromDecimal(5, 399).show(), Decimal64.fromDecimal(15, 399).show(), Decimal64.fromDecimal(7, u64.max).show()])

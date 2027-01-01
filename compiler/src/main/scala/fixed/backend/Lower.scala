@@ -490,7 +490,7 @@ final class Lower(
       case l: Trees.FloatLit =>
         ctype(typeOf(l, sc), l.span) match
           case c: CType.Float => k(Atom.FloatC(l.value, c))
-          case _ => unsupported(l.span, "a float literal at a type other than `f32` or `f64` (no `fromF64`)", k)
+          case _              => literalCall(l, sc)(k)
       case Trees.BoolLit(v, _)     => k(Atom.BoolC(v))
       case Trees.CharLit(c, _)     => k(Atom.IntC(BigInt(c.toInt), CType.Int(32, signed = false)))
       case Trees.StringLit(s, _)   => k(Atom.StrC(s))

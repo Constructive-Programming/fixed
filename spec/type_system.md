@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.78
+**Status:** Draft v0.5.79
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.37.
 **Last revised:** 2027-01-01
+
+**Changes from v0.5.78.** §5.7: a literal with a point at a data type or a type parameter is the `fromDecimal` of `std.prelude.FromDecimal` (user's request of 2027-01-01, `spec/stdlib.md` §4.9), and `T010` at one that does not satisfy it. Before, it was accepted and refused by the backend (`B005`) at every instance but `f32` and `f64`.
 
 **Changes from v0.5.77.** Rule 5.8: a value known by a bound gives another bound the arguments that its own writes, through an alias and through `extends`. Before, as built, only a bound that names the same capability was compared, so `first(cells)` with `first(a: C is DenseIndexed of (A, u64)) -> A` and `cells: is RandomAccess of (Cell, u64)` typed as a `u64` where one was expected. A capability without an `of` clause has the `Part` of the one that extends it there; before, `total(Optional.some(9))` with `total(c: C is Folding of u64)` was `B005`.
 
@@ -353,7 +355,7 @@ error[T022]: `show` needs the bound std.prelude.Show on T
 
 **Rule 4.3.g (Syntax means the prelude).** There is no rebindable syntax. Whatever is in scope:
 
-- a list literal is built through `std.prelude.Sequencing` (Rule 5.10); a string literal is a `String`, a character literal a `char`, `true` and `false` are `bool`, a tuple is the prelude's tuple, `()` is the unit, and an integer or float literal takes a primitive type or goes through `std.prelude.Numeric`'s `fromI64` (Rule 5.7);
+- a list literal is built through `std.prelude.Sequencing` (Rule 5.10); a string literal is a `String`, a character literal a `char`, `true` and `false` are `bool`, a tuple is the prelude's tuple, `()` is the unit, and a numeric literal takes a primitive type or goes through `std.prelude.FromInteger`'s `fromI64` or `std.prelude.FromDecimal`'s `fromDecimal` (Rule 5.7);
 - `==` and `!=` call `std.prelude.Eq`; `<` and `>` call `std.prelude.StrictPartialOrd`, `<=` and `>=` `std.prelude.PartialOrd`, which a satisfaction of `std.prelude.Ord` takes from its `compare` and `std.prelude.Ordering` (`spec/stdlib.md` §4.8); `+`, `-`, `*`, `/`, `%` and prefix `-` call `std.prelude.Numeric`; prefix `!` calls `std.prelude.Boolean` (`spec/stdlib.md` §4.5–§4.9); arithmetic performs `std.prelude.Overflow` and `std.prelude.DivideByZero` (`spec/effects.md` Rule E3.6);
 - the built-in `show` of the primitive types is `std.prelude.Show`, and the derivation rules (§7.4; `spec/stdlib.md` §4.7, §4.8, §4.10, §4.11) derive the prelude's capabilities (`Folding`, `Functor`, `Show`, `Eq`, `Ord`, `Clone`) and nothing else;
 - the diagnostic sinks are the prelude's `inspect` and `trace` (`spec/diagnostics.md` Rule DG3.1); a package's own `inspect` is an ordinary function.
@@ -604,11 +606,11 @@ If still unresolved, **defaults** apply:
 - `INT_LITERAL → i64`
 - `FLOAT_LITERAL → f64`
 
-A program's data type that satisfies `Numeric` (`spec/stdlib.md` §4.9) is such a type too: `5 is M` and the `1` of `a + 1` with `a: M` resolve to `M`, each `M.fromI64` of the literal.
+A program's data type that satisfies `Numeric` (`spec/stdlib.md` §4.9) is such a type too: `5 is M` and the `1` of `a + 1` with `a: M` resolve to `M`, each `M.fromI64` of the literal. `2.5 is M` is `M.fromDecimal(25, 1)` where `M` also satisfies `FromDecimal`, as `Decimal64` does, and so is `2.5` at a type parameter `N is Numeric + FromDecimal`. At a data type or a type parameter that does not satisfy `FromDecimal` it is `T010` at the literal.
 
 An integer literal that meets a float literal takes the float type: `3 + 2.5` is `f64`. A float literal at an integer type is a type error (`T002`).
 
-An integer literal outside the range of the integer type it resolves to is an error, `error[T023]`, reported at the literal; at a type parameter the range is that of `i64`, because the literal reaches the type through `fromI64` (`spec/stdlib.md` §4.9). A leading `-` belongs to the literal for this check, so the most negative value of a signed type is valid. This is a fact about the source text. A literal of a prop body at a type parameter is also a condition of the prop, which speaks of the types its literals fit (owner's decision of 2026-11-30, item 7): it is checked again at each instantiation that the program writes and that gives the parameter an integer type, and at each refinement of an integer type by the generator whose prop it is, and is `T023` there where it does not fit (`spec/properties.md` Rule P4.2). Arithmetic whose operands are all constants is evaluated at compile time, and a result outside the range of its type, or a constant division by zero, is `error[T025]` at the operation, for the same reason (`spec/effects.md` Rule E3.6.d, item 1). What arithmetic does at run time when a result leaves the range is `spec/effects.md` §3.6: it performs the effect `Overflow`, or `DivideByZero` for a zero divisor.
+An integer literal outside the range of the integer type it resolves to is an error, `error[T023]`, reported at the literal; at a type parameter the range is that of `i64`, because the literal reaches the type through `fromI64` (`spec/stdlib.md` §4.9), and so it is for the digits of a literal with a point that reaches its type through `fromDecimal`. A leading `-` belongs to the literal for this check, so the most negative value of a signed type is valid. This is a fact about the source text. A literal of a prop body at a type parameter is also a condition of the prop, which speaks of the types its literals fit (owner's decision of 2026-11-30, item 7): it is checked again at each instantiation that the program writes and that gives the parameter an integer type, and at each refinement of an integer type by the generator whose prop it is, and is `T023` there where it does not fit (`spec/properties.md` Rule P4.2). Arithmetic whose operands are all constants is evaluated at compile time, and a result outside the range of its type, or a constant division by zero, is `error[T025]` at the operation, for the same reason (`spec/effects.md` Rule E3.6.d, item 1). What arithmetic does at run time when a result leaves the range is `spec/effects.md` §3.6: it performs the effect `Overflow`, or `DivideByZero` for a zero divisor.
 
 ### 5.8 Type-alias `of`-distribution (resolves OQ6)
 
