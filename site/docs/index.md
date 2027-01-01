@@ -7,14 +7,14 @@ laika.excludeFromNavigation = false
 <div class="fx-hero">
   <p class="fx-hero-kicker">Purely functional &middot; Native LLVM &middot; No garbage collector</p>
   <p class="fx-hero-lead">
-    Write pure functional code that <strong>proves its own invariants</strong>,
-    frees memory without a garbage collector, and runs at <strong>C speed</strong>
-    across CPUs, WebAssembly, and AMD GPUs.
-  </p>
-  <p class="fx-hero-sub">
-    You say what a value can do. The compiler chooses how to store it, proves away
+    You say what the code can do. The compiler chooses how to store it, proves away
     impossible checks, updates unique values in place, and splits independent work
     across cores.
+  </p>
+  <p class="fx-hero-sub">
+    Write simple, pure functional code that <strong>proves its own invariants</strong>,
+    frees memory without a garbage collector, and runs at <strong>C speed</strong>
+    across CPUs, WebAssembly, and GPUs.
   </p>
   <div class="fx-cta-row">
     <a class="fx-btn fx-btn-primary" href="playground.html">Try in Browser</a>
@@ -157,42 +157,44 @@ Purely functional does not mean slow. CPU time on one core for four of the
 
 <div class="bench-grid">
 <div class="bench"><p class="bench-title">Generator</p>
-<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:77.4%"></span></span><span>132 ms</span></div>
-<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:71.5%"></span></span><span>122 ms</span></div>
-<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:71.4%"></span></span><span>122 ms</span></div>
-<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:71.7%"></span></span><span>122 ms</span></div>
-<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:71.2%"></span></span><span>121 ms</span></div>
-<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>170 ms</span></div>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:77.9%"></span></span><span>142 ms</span></div>
+<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:71.3%"></span></span><span>130 ms</span></div>
+<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:71.7%"></span></span><span>130 ms</span></div>
+<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:72.1%"></span></span><span>131 ms</span></div>
+<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:71.8%"></span></span><span>131 ms</span></div>
+<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>182 ms</span></div>
 </div>
 <div class="bench"><p class="bench-title">Array snapshots</p>
-<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:91.6%"></span></span><span>76 ms</span></div>
-<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:92.8%"></span></span><span>77 ms</span></div>
-<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:92.0%"></span></span><span>76 ms</span></div>
-<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>83 ms</span></div>
-<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:91.3%"></span></span><span>76 ms</span></div>
-<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:91.8%"></span></span><span>76 ms</span></div>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:95.0%"></span></span><span>91 ms</span></div>
+<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:96.0%"></span></span><span>92 ms</span></div>
+<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:96.3%"></span></span><span>93 ms</span></div>
+<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>96 ms</span></div>
+<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:92.4%"></span></span><span>89 ms</span></div>
+<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:92.3%"></span></span><span>89 ms</span></div>
 </div>
 <div class="bench"><p class="bench-title">Binary trees</p>
-<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:36.6%"></span></span><span>98 ms</span></div>
-<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:95.1%"></span></span><span>255 ms</span></div>
-<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>268 ms</span></div>
-<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:12.3%"></span></span><span>33 ms</span></div>
-<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:40.4%"></span></span><span>108 ms</span></div>
-<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:34.3%"></span></span><span>92 ms</span></div>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:34.5%"></span></span><span>111 ms</span></div>
+<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:84.7%"></span></span><span>272 ms</span></div>
+<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>321 ms</span></div>
+<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:11.5%"></span></span><span>37 ms</span></div>
+<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:42.4%"></span></span><span>136 ms</span></div>
+<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:34.2%"></span></span><span>110 ms</span></div>
 </div>
 <div class="bench"><p class="bench-title">13 queens</p>
-<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:88.8%"></span></span><span>71 ms</span></div>
-<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:64.3%"></span></span><span>51 ms</span></div>
-<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:76.8%"></span></span><span>61 ms</span></div>
-<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:64.4%"></span></span><span>52 ms</span></div>
-<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:66.2%"></span></span><span>53 ms</span></div>
-<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>80 ms</span></div>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:80.3%"></span></span><span>67 ms</span></div>
+<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:81.0%"></span></span><span>68 ms</span></div>
+<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:80.8%"></span></span><span>68 ms</span></div>
+<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:69.9%"></span></span><span>58 ms</span></div>
+<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:71.2%"></span></span><span>60 ms</span></div>
+<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>84 ms</span></div>
 </div>
 </div>
 
 <!-- /languages:short-bars -->
 
-Loops and arrays match C, and **binary trees run 2.6&times; faster than C's `malloc` and Rust** thanks to compiler-directed reuse. On ten of eleven
+**13 queens (`67 ms`) and array snapshots (`91 ms`) beat both C and Rust**,
+and **binary trees run 2.5&times; faster than C's `malloc` and 2.9&times; faster than Rust**
+thanks to compiler-directed reuse. On ten of eleven
 [imaging kernels](benchmarks.md#imaging-kernels) (including CT reconstruction),
 Fixed runs within 0.9&ndash;1.1&times; the cycles of C.
 
