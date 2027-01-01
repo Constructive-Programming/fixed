@@ -130,11 +130,11 @@ fn main() -&gt; () with Console =
     <p>Write <code>prop</code> invariants next to the functions they govern. Fixed proves them by induction, drops impossible runtime checks, or prints a failing counterexample.</p>
   </div>
   <div class="fx-feature-card">
-    <h3><a href="tour.html#ask-for-what-you-need">Capabilities, not containers</a></h3>
+    <h3><a href="tour.html#ask-for-what-you-need">Capabilities, not Category Theory</a></h3>
     <p>Functions request <code>is Folding</code>, <code>Numeric</code>, or <code>Ord</code> instead of concrete data structures, freeing the compiler to pick optimal memory layouts.</p>
   </div>
   <div class="fx-feature-card">
-    <h3><a href="tour.html#explicit-algebraic-effects">Algebraic effects without monads</a></h3>
+    <h3><a href="tour.html#explicit-algebraic-effects">Effects, not Monads</a></h3>
     <p>I/O, errors, and state are declared, inferred, and handled uniformly. Single-shot linear effects compile to direct code; <code>multishot</code> effects support backtracking search.</p>
   </div>
   <div class="fx-feature-card">
