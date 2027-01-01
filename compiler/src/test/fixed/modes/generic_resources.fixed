@@ -37,6 +37,12 @@ fn both(f: (A is Show, B is Show) -> String) -> String with Console =
 fn count(c: C is Folding of A) -> u64 = c.fold(0, (n, _) -> n.wrappingAdd(1))
 fn counted(d: D is Folding of B) -> u64 = count(d)
 
+// A nested function drops what it has of its own type parameter, and what it has of one around it.
+fn nested(xs: List of B, last: B) -> u64 =
+    fn size(c: List of A) -> u64 = c.fold(0, (n, _) -> n.wrappingAdd(1))
+    fn more(x: B) -> u64 = size([x]).wrappingAdd(1)
+    size(xs).wrappingAdd(more(last))
+
 fn main() -> () with Console =
     Console.printLine(drop((_) -> 1, Res.Res(1)).show())
     Console.printLine(keep((a, _) -> a, Res.Res(4)).show())
@@ -46,3 +52,9 @@ fn main() -> () with Console =
     Console.printLine(both((a, b) -> a.show().concat(b.show())))
     Console.printLine(count([Res.Res(8), Res.Res(9)]).show())
     Console.printLine(([Sec.Sec("e")] |> counted).show())
+    Console.printLine(count(Optional.some(Res.Res(10))).show())
+    Console.printLine(nested([Res.Res(11), Res.Res(12)], Res.Res(13)).show())
+    let k = 20 is u64
+    fn from(c: C is Folding of A) -> u64 = c.fold(k, (n, _) -> n.wrappingAdd(1))
+    Console.printLine(from([Sec.Sec("f")]).show())
+    Console.printLine(from(["plain"]).show())

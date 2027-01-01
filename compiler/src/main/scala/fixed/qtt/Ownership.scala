@@ -3,12 +3,13 @@ package fixed.qtt
 import java.util.concurrent.atomic.AtomicReference
 
 import scala.collection.mutable
+import scala.jdk.CollectionConverters.*
 
 import fixed.ast.{ResumptionKind, Tree, Trees}
 import fixed.core.{EffectBound, SymKind, SymbolId, SymbolTable, Type}
 import fixed.diagnostics.Diagnostic
 import fixed.source.Span
-import fixed.typer.{MemberTables, Members, Program, Satisfaction, Stdlib}
+import fixed.typer.{MemberTables, Members, Program, Resolution, Satisfaction, Stdlib}
 
 /** The analysis results, keyed by tree identity. */
 final class OwnershipTable private[qtt] (
@@ -316,9 +317,12 @@ final private[qtt] class Round(
 
   def table: OwnershipTable =
     val own = summaries.filter((s, _) => tops.get(s).exists(d => !preludeTrees.containsKey(d)))
+    val nested = analysis.localSummaries.asScala.flatMap((f, summary) =>
+      analysis.unit.resolutionOf(f).collect { case Resolution.NestedFn(id) => id -> summary }
+    )
     OwnershipTable(
       own,
-      summaries,
+      summaries ++ nested,
       byTree,
       exits,
       discards,

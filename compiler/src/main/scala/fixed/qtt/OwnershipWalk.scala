@@ -45,6 +45,9 @@ final private[qtt] class Walk(
     exposures(pbs.zip(checked).collect {
       case (Some(x), s) if s.mode == ParamMode.Borrow || s.mode == ParamMode.Duplicate => x.tree
     }.toSet)
+    unnamed(declares) { p =>
+      s"`${decl.name}` cleans up values of type `${symbols(p).name}` of `${symbols(symbols(p).owner).name}`, and no bound here names that type; write it in the bound, as in `D is Folding of A`"
+    }
     if decl.body.isEmpty then bodyless(checked) else finish(checked)
 
   private def parameterSummaries(ps: List[Trees.FnParam], pbs: List[Option[Binder]]): List[ParamSummary] =
@@ -132,7 +135,7 @@ final private[qtt] class Walk(
 
   private def finish(params: List[ParamSummary]): FnSummary =
     val mine = (cleanupParams ++ writtenCleanup).toSet
-    outer.foreach(o => cleanupParams.filterNot(tparams.contains).foreach(o.needParam))
+    outer.foreach(o => cleanupParams.filterNot(tparams.contains).filter(o.declares).foreach(o.needParam))
     FnSummary(
       decl.name,
       params,
@@ -197,14 +200,21 @@ final private[qtt] class Walk(
     /** A value of `T` that comes out of a duplicated parameter carries no obligation: a call with one is refused. */
     val plain = modes.zip(bs).collect { case (m, Some(b)) if m.mode == ParamMode.Duplicate => b.tpe }
     def known(p: SymbolId) = tparams.contains(p) || plain.exists(_.contains(Type.TypeRef(p, Nil)))
-    cleanupParams.find(p => types.anyRelease && !known(p)).foreach { p =>
-      report(
-        DiagCode.E080,
-        decl.span,
-        s"`${decl.name}` cleans up a `${symbols(p).name}`, and a capability's member is given `Cleanup` only for the type parameters of its own; return the value, or take it to a `fn`"
-      )
+    unnamed(known) { p =>
+      s"`${decl.name}` cleans up a `${symbols(p).name}`, and a capability's member is given `Cleanup` only for the type parameters of its own; return the value, or take it to a `fn`"
     }
     finish(modes)
+
+  /** Whether `p` is a type parameter of this function or of one around it. */
+  private def declares(p: SymbolId): Boolean = tparams.contains(p) || outer.exists(_.declares(p))
+
+  /** `E080` for a cleanup of a type parameter that is not `known`: no caller can give its evidence. A call of a function
+    * value gives that of the parameters its type owns (`spec/type_system.md` Rule 5.1.4).
+    */
+  private def unnamed(known: SymbolId => Boolean)(message: SymbolId => String): Unit =
+    def owned(p: SymbolId) = symbols(symbols(p).owner).kind == SymKind.Local
+    cleanupParams.find(p => types.anyRelease && !known(p) && !owned(p))
+      .foreach(p => report(DiagCode.E080, decl.span, message(p)))
 
   /** A value in a taking position hands its obligation on (the backend protects it until the receiver has it). */
   private def expr(t: Tree, pos: Pos, env: Env): Unit =
