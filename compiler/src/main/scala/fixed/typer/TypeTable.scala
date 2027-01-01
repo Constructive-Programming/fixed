@@ -13,15 +13,15 @@ import fixed.core.{SymbolId, Type}
 final class TypeTable private (
     private val entries: java.util.IdentityHashMap[Tree, Type],
     resolutions: java.util.IdentityHashMap[Tree, Resolution],
-    instances: java.util.IdentityHashMap[Tree, List[Type]],
+    private val instances: java.util.IdentityHashMap[Tree, List[Type]],
     qualifieds: java.util.IdentityHashMap[Tree, Trees.MethodCall],
     expansions: java.util.IdentityHashMap[Tree, Tree],
     elements: java.util.IdentityHashMap[Tree, Elem],
     layers: java.util.IdentityHashMap[Tree, Elem],
     boundElements: java.util.HashMap[Int, Elem],
-    selves: java.util.IdentityHashMap[Tree, Type],
+    private val selves: java.util.IdentityHashMap[Tree, Type],
     contexts: java.util.IdentityHashMap[Tree, fixed.typer.Context],
-    clauses: java.util.IdentityHashMap[Tree, ClauseInfo],
+    private val clauses: java.util.IdentityHashMap[Tree, ClauseInfo],
     before: Option[TypeTable] = None
 ):
   def updated(tree: Tree, t: Type): TypeTable =
@@ -198,6 +198,21 @@ final class TypeTable private (
     table.callee.putAll(callee)
     table.callbackTypes.putAll(callbackTypes)
     table.openings.putAll(openings)
+    table
+
+  /** This table with `f` applied to each type in it. */
+  def mapped(f: Type => Type): TypeTable =
+    val table = copied
+    table.entries.replaceAll((_, t) => f(t))
+    table.instances.replaceAll((_, ts) => ts.map(f))
+    table.selves.replaceAll((_, t) => f(t))
+    table.clauses.replaceAll((_, c) =>
+      c.copy(args = c.args.map(f), paramTypes = c.paramTypes.map(f), result = f(c.result))
+    )
+    table.made.putAll(made)
+    table.methodSignatures.replaceAll((_, t) => f(t))
+    table.callbackTypes.replaceAll((_, t) => f(t))
+    table.openings.replaceAll((_, o) => (f(o._1) match { case g: Type.Generic => g; case _ => o._1 }, o._2.map(f)))
     table
 
   /** Every tree typed since the table was copied, in no particular order. */

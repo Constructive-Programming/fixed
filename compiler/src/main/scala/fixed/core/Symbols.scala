@@ -274,10 +274,15 @@ final case class SymbolTable(
     if prelude.get(name).contains(id) then name else ""
 
   /** Whether code of row `fx` does no more than give its value: the prelude's `Rounding` marks a value, and does nothing
-    * (`spec/effects.md` Rule E3.6.k).
+    * (`spec/effects.md` Rule E3.6.k), nor does a read of an owner (Rule E8.8).
     */
   def silent(fx: EffectRow): Boolean = fx.effects.forall(e => silent(e.sym))
-  def silent(effect: SymbolId): Boolean = prelude.get("Rounding").contains(effect)
+  def silent(effect: SymbolId): Boolean = prelude.get("Rounding").contains(effect) || isRead(effect)
+
+  /** Whether the entry `effect` of a row is the read of an owner, which is the variable that binds it. */
+  def isRead(effect: SymbolId): Boolean =
+    val kind = apply(effect).kind
+    kind == SymKind.Local || kind == SymKind.ValueParam
 
   /** Whether no capability of the program or of its packages has a method `name`, which the prelude has. The prelude's
     * own capabilities do not count: `Decimal.toI64` gives an `Optional`, which no condition on a number can mean.

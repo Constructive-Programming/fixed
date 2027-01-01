@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.85
+**Status:** Draft v0.3.86
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
-**Last revised:** 2026-12-31
+**Last revised:** 2027-01-01
+
+**Changes from v0.3.85.** New Rule E8.8 (owner's decision of 2027-01-01, `docs/decisions/P15-reading-an-owner.md`): a row names the resources that the function reads from outside it.
 
 **Changes from v0.3.84.** The third arithmetic effect, `Rounding` (owner's decisions of 2026-12-31: "the marker should be an effect `Rounding` and f32 and f64 can then also implement it", and every operation that rounds performs it, with "a hierarchy of these marker effects, so code doesn't get too verbose"). New Rule E3.6.k: `Rounding` marks a value that is the nearest one its type has; it has no operation, no handler and no cost, `+`, `-`, `*` and `/` on `f32` and `f64` perform it, and so do the conversions that may round; `rounded` marks a value and `nearest` gives one without the mark. `Arithmetic` now names the three. New Rule E4.5.f: an alias of several effects in a `with` clause is a group, of which a body performs any part. Before, `f32` and `f64` performed no effect, and `Arithmetic` was `W081` where a body performed one of its two. Migration: a function that computes with floats, or that adds in generic code, declares `with Rounding` or `with Arithmetic`.
 
@@ -1249,6 +1251,16 @@ fn f(gs: List of (() -> u64)) -> u64 =
 ```
 
 The functions in `gs` may perform the `Ask` of the caller of `f`, and the second argument performs the `Ask` that `f` handles. In a call of a function of the list nothing tells which one is meant. A function that is at hand itself is told apart by Rule E7.8, so `all([g], () -> Ask.ask())` with a parameter `g: () -> u64` is accepted. The other way out is to say that the two are one: `gs: List of (() -> u64 with Ask)`. An effect that aborts causes no such error, since it has no entry.
+
+### 8.8 Reading a resource (Rule E8.8)
+
+A function that reads a resource bound outside it has that variable in its row, beside its effects: where `h` is an owner (`spec/quantities.md` Rule Q7.6), `() -> h.n` has the type `() -> u64 with h`. The entry is the variable and not its type, so a closure that reads another owner of the same type has another row. All rules of this chapter hold for it: it joins a row variable (Rule E8.5) and is compared where rows are (Rule E8.6). It differs from an effect in this:
+
+- No program can write it. It is inferred from the body, and shown in errors only.
+- It performs nothing. A function that only reads is pure, `handle` cannot take the entry away, and it takes no evidence.
+- It ends with the scope of the variable. A type that names a variable which is not in scope there is `E085`, and a call of a function that reads an owner uses that owner (`E072` where it moved).
+
+A variable whose type is a type parameter has no entry; `spec/quantities.md` Rule Q7.6 says what holds there.
 
 ## 9. Open questions
 
