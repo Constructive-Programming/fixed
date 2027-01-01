@@ -6,7 +6,7 @@ import fixed.ast.{Tree, Trees}
 import fixed.core.{SymbolId, render}
 import fixed.diagnostics.DiagCode
 import fixed.source.Span
-import fixed.typer.{Members, Paras, Resolution, Unfolding}
+import fixed.typer.{Members, NameUses, OwnerReads, Paras, Resolution, Unfolding}
 
 /** One function body's walk: its expressions and calls, and the contract read off its final state. `captured` holds
   * the outer binders a local function sees.
@@ -218,7 +218,10 @@ final private[qtt] class Walk(
 
   /** A value in a taking position hands its obligation on (the backend protects it until the receiver has it). */
   private def expr(t: Tree, pos: Pos, env: Env): Unit =
-    typeOf(t).foreach(elements)
+    typeOf(t).foreach { tp =>
+      elements(tp)
+      scoped(tp, t)
+    }
     if pos != Pos.Borrow && typeOf(t).exists(types.tracked) then { val _ = round.transfers.put(t, t) }
     unit.typing.flatMap(_.types.expanded(t)).getOrElse(t) match
       case i @ Trees.Ident(n, _) =>
@@ -430,6 +433,9 @@ final private[qtt] class Walk(
     val caught = h.operationClauses.flatMap(c => unit.typing.flatMap(_.types.clauseOf(c))).collect {
       case i if Members.abortive(symbols, i.effect, i.op) => EffectBound(i.effect, i.args.map(zonk))
     }.toSet
+    h.operationClauses.foreach(c =>
+      unit.typing.flatMap(_.types.clauseOf(c)).foreach(i => i.args.foreach(a => scoped(zonk(a), c)))
+    )
     val frame = HandleFrame(effects, entered, escapes, caught = caught, depth = depth)
     val handed = keptWithin(h.subject, env)
     within(s =>
@@ -517,21 +523,22 @@ final private[qtt] class Walk(
   private def lambda(l: Trees.LambdaExpr, pos: Pos, env: Env): Unit =
     val pts = paramTypes(l.params.size, typeOf(l))
     val row = rowEffects(typeOf(l)).map(_.sym).toSet
+    unread(l, env)
     within(s => s.copy(lambdaRow = s.lambdaRow ++ row, depth = s.depth + 1, invocation = s.depth + 1)) {
       val (inner, ps) = bindParams(l.params.zip(pts).map((p, t) => (p, t.filter(types.tracked))), env)
-      Trees.subtrees(l.body).foreach {
-        case i @ Trees.Ident(n, _) if isBorrowed(n, env) =>
-          report(
-            DiagCode.E085,
-            i.span,
-            s"a closure that captures `$n`, a borrowed suppressed payload, may run after its clause ends"
-          )
-        case _ => ()
-      }
       expr(l.body, Pos.Escape, inner)
       closeScope(l, l.span, ps)
     }
     temp(l, pos)
+
+  /** An owner that closure `l` reads and its type does not tell of: its type was not known where it was read. */
+  private def unread(l: Trees.LambdaExpr, env: Env): Unit =
+    val told = typeOf(l).fold(Set.empty)(OwnerReads.in(symbols, _)).flatMap(ownerOf).map(_.tree)
+    NameUses.free(l).toList.sorted.flatMap(env.get).foreach {
+      case Bound.Var(b) if concrete(b) && !told.exists(_ eq b.tree) =>
+        report(DiagCode.E085, l.span, s"the type of `${b.name}` is not known where a closure reads it: write it")
+      case _ => ()
+    }
 
   /** Bind lambda parameters in order: tracked ones (with a type) as binders, the others as plain values. */
   private def bindParams(params: List[(Trees.LambdaParam, Option[Type])], env: Env): (Env, List[Binder]) =
@@ -595,7 +602,7 @@ final private[qtt] class Walk(
         operands(args)((a, _) => expr(a, Pos.Move, env)) {
           noteUnknown()
           cleaned(typeOf(Trees.bare(f)))
-          performed(typeOf(Trees.bare(f)), t.span)
+          performed(typeOf(Trees.bare(f)), t)
         }
       case Some((sym, s)) =>
         varFn(f, env).flatMap(kept.get).foreach(readable(_, f))
@@ -613,13 +620,15 @@ final private[qtt] class Walk(
             }
             val _ = round.calls.put(t, ev)
             ev.foreach((_, it, plan) => require(plan, t.span, s"`${symbols.render(it)}` in a call to `${s.name}`"))
-          performed(inst, t.span, round.calls.getOrDefault(t, Nil).flatMap((_, _, plan) => planAborts(plan)))
+          performed(inst, t, round.calls.getOrDefault(t, Nil).flatMap((_, _, plan) => planAborts(plan)))
         }
 
   /** A call of a function of type `t` runs at `span`: the owners live there meet what its row may do, and the aborts
     * `more` of the cleanups it takes evidence for.
     */
-  private def performed(t: Option[Type], span: Span, more: List[Option[SymbolId]] = Nil): Unit =
+  private def performed(t: Option[Type], at: Tree, more: List[Option[SymbolId]] = Nil): Unit =
+    val span = at.span
+    readBy(rowEffects(t), at)
     val ms = multishotEffectsInRow(rowEffects(t))
     if ms.nonEmpty then multishotPoint(ms, span)
     noteRowVarLive(t)
@@ -732,7 +741,7 @@ final private[qtt] class Walk(
       typeOf(m.receiver).collect {
         case Type.TypeRef(tp, Nil) if fixed.typer.Resources.openReleaseBound(symbols, tp) => tp
       }.foreach(cleanupParams += _)
-      performed(signature(m), m.span)
+      performed(signature(m), m)
     else if selects then
       val owned = typeOf(m).exists(types.tracked)
       val p = if owned && pos != Pos.Borrow then pos else Pos.Borrow
@@ -755,7 +764,7 @@ final private[qtt] class Walk(
         else expr(a, pos, env)
       } {
         member.foreach(handsOn(m, _))
-        performed(signature(m), m.span, cleansFor(m, typeOf(m.receiver)))
+        performed(signature(m), m, cleansFor(m, typeOf(m.receiver)))
       })
       carried(parts, rowEffects(signature(m)), env)
       temp(m, pos)
@@ -943,5 +952,5 @@ final private[qtt] class Walk(
       }
     else
       val of = scope.get(s.qualifier).flatMap(symbols.dataType)
-      operands(args)((a, _) => expr(a, Pos.Move, env))(performed(signature(s), s.span, cleansFor(s, of)))
+      operands(args)((a, _) => expr(a, Pos.Move, env))(performed(signature(s), s, cleansFor(s, of)))
       carried(args, rowEffects(signature(s)), env)

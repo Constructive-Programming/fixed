@@ -66,7 +66,8 @@ private[typer] object Lambdas:
 
     /** The body was already checked against an expected result; report its mismatch once. */
     val result = expectedResult.getOrElse(bodyType)
-    val fn = Type.ArrowType(Type.TupleType(paramTypes), result, Effects.rowOf(row))
+    val own0 = OwnerReads.outer(s2, row, s.symbols.nextId)
+    val fn = Type.ArrowType(Type.TupleType(paramTypes), result, Effects.rowOf(own0))
     (s2, own.toList.flatMap(s2.symbols.typeParamsOf), fn)
 
   /** The types written on the parameters of `t`, with the type variables they introduce in scope: type parameters of

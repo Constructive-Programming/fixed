@@ -99,12 +99,9 @@ object Typer:
     }
 
   private[typer] def unify(s: TyperState, span: Span, expected: Type, actual: Type): TyperState =
-    solve(
-      s,
-      span,
-      s.unifying.unify(expected, actual, Members.isNumeric(s, _)),
-      Rows.hint(s, List(expected, actual))
-    )(mismatch(s, expected, actual))
+    val result = s.unifying.unify(expected, actual, Members.isNumeric(s, _))
+    val escaped = if result.isLeft then OwnerReads.escaped(s, List(expected, actual), span) else None
+    escaped.getOrElse(solve(s, span, result, Rows.hint(s, List(expected, actual)))(mismatch(s, expected, actual)))
 
   /** `expected X, got Y`. Where both print the same (two anonymous bounds `is Show`), each
     * anonymous bound is named by the value parameter of its signature that has it: "the type of
@@ -175,7 +172,7 @@ object Typer:
         val d = s.symbols(id)
         val used = Ranges.reference(s, id, t.span)
         d.kind match
-          case SymKind.ValueParam | SymKind.Local => (used, d.info)
+          case SymKind.ValueParam | SymKind.Local => (OwnerReads.performed(used, d, t.span), d.info)
           case SymKind.Fn                         => Members.reference(used, id, t)
           case _ => (s.error(DiagCode.T008, t.span, s"${t.name} is not a value"), Type.NeverType)
 

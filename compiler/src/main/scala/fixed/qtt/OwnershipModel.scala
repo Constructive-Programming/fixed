@@ -4,6 +4,7 @@ import scala.collection.mutable
 
 import fixed.ast.Tree
 import fixed.core.{EffectBound, SymKind, SymbolId, SymbolTable, Type}
+import fixed.typer.Obligations
 
 /** How a function treats ownership of one argument (`docs/plans/resource-ownership.md`, item 52). Ordered: a later
   * mode is a stronger demand on the caller.
@@ -168,10 +169,15 @@ object ImportedContract:
 
 /** Classification of types: which carry obligations, and how to clean them. Memoized per type. */
 final private[qtt] class Types(symbols: SymbolTable):
-  private val affineCap = symbols.prelude.get("AffineResource")
   private val resourceCap = symbols.prelude.get("Resource")
   private val plans = mutable.HashMap.empty[Type, TypeCleanup]
-  private val concretes = mutable.HashMap.empty[Type, Boolean]
+  private val owed = Obligations(symbols)
+
+  def concrete(t: Type): Boolean = owed.concrete(t)
+
+  def tracked(t: Type): Boolean =
+    val s = owed.of(t)
+    s.affine || s.release || s.params.nonEmpty
 
   private def isParam(s: SymbolId): Boolean = symbols(s).kind == SymKind.TypeParam
 
@@ -198,63 +204,11 @@ final private[qtt] class Types(symbols: SymbolTable):
     val by = symbols.argumentsOf(data, args)
     satisfies(data, resourceCap).map(_.flatMap(e => rowOf(e.substituted(by))))
 
-  /** A finite summary over a declaration's own parameters. Only fields that actually store a parameter
-    * propagate its ownership. Solve on declarations, before substituting concrete arguments, so even
-    * Nest of (Tuple of (T,T)) has a finite graph and phantom parameters never create obligations.
-    */
-  final private case class Shape(affine: Boolean, release: Boolean, params: Set[SymbolId]):
-    def union(other: Shape): Shape = Shape(affine || other.affine, release || other.release, params ++ other.params)
-
-  private val emptyShape = Shape(false, false, Set.empty)
-
-  private def shape(t: Type, summaries: Map[SymbolId, Shape]): Shape = t match
-    case Type.TypeRef(p, Nil) if isParam(p) => Shape(false, false, Set(p))
-    case Type.TypeRef(d, args) if isData(d) =>
-      val summary = summaries.getOrElse(d, emptyShape)
-      symbols.argumentsOf(d, args).foldLeft(summary.copy(params = Set.empty)) {
-        case (acc, (p, arg)) if summary.params(p) => acc.union(shape(arg, summaries))
-        case (acc, _)                             => acc
-      }
-    case Type.TupleType(ts) => ts.foldLeft(emptyShape)((acc, field) => acc.union(shape(field, summaries)))
-    case _                  => emptyShape
-
-  /** The data types, each with the types of its fields. */
-  private lazy val stored: List[(SymbolId, List[Type])] =
-    symbols.entries.iterator.filter(_.kind == SymKind.Data).map(_.id).toList
-      .map(d => d -> symbols.variantsOf(d).flatMap(v => symbols.fieldsOf(v.id).map(_.info)).toList)
-
-  private lazy val shapes: Map[SymbolId, Shape] =
-    val definitions = stored.map { (d, fields) =>
-      val own = Shape(satisfies(d, affineCap).isDefined, satisfies(d, resourceCap).isDefined, Set.empty)
-      (d, own, fields)
-    }
-
-    /** One pass over every declaration, each seeing the updates of those before it; repeated until none changes. */
-    @scala.annotation.tailrec
-    def solve(sums: Map[SymbolId, Shape]): Map[SymbolId, Shape] =
-      val next = definitions.foldLeft(sums) { case (acc, (d, own, fields)) =>
-        val grown = if own.release then own else fields.foldLeft(own)((s, f) => s.union(shape(f, acc)))
-        if acc.getOrElse(d, emptyShape) != grown then acc.updated(d, grown) else acc
-      }
-      if next == sums then sums else solve(next)
-    solve(Map.empty)
-
-  def concrete(t: Type): Boolean = concretes.getOrElseUpdate(
-    t, {
-      val s = shape(t, shapes)
-      s.affine || s.release
-    }
-  )
-
-  def tracked(t: Type): Boolean =
-    val s = shape(t, shapes)
-    s.affine || s.release || s.params.nonEmpty
-
   /** The data types with a function in a field, or in a part of one: codata too, whose observations are functions. */
   private lazy val closures: Set[SymbolId] =
     @scala.annotation.tailrec
     def solve(known: Set[SymbolId]): Set[SymbolId] =
-      val next = stored.collect { case (d, fs) if fs.exists(holdsFunction(_, known)) => d }.toSet
+      val next = owed.stored.collect { case (d, fs) if fs.exists(holdsFunction(_, known)) => d }.toSet
       if next == known then known else solve(next)
     solve(Set.empty)
 
@@ -267,13 +221,13 @@ final private[qtt] class Types(symbols: SymbolTable):
   /** Whether a value of type `t` may keep a closure. One of a type parameter keeps none that this function made. */
   def keepsClosure(t: Type): Boolean = holdsFunction(t, closures)
 
-  def mandatory(t: Type): Boolean = shape(t, shapes).release
+  def mandatory(t: Type): Boolean = owed.of(t).release
 
   /** Whether some data type of the program has a release: only then may a type parameter stand for one. */
-  lazy val anyRelease: Boolean = shapes.values.exists(_.release)
+  lazy val anyRelease: Boolean = owed.anyRelease
 
   def needs(t: Type): Boolean =
-    val s = shape(t, shapes)
+    val s = owed.of(t)
     s.release || s.params.nonEmpty
 
   /** A nested application written at the use site (Box of Box of H) shrinks as we enter its

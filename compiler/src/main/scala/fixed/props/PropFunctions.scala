@@ -93,7 +93,7 @@ private[props] object PropFunctions:
     case Type.ArrowType(_, _, row) =>
       unit.typing.exists(s =>
         Effects.expand(s, row.effects).forall(e =>
-          unit.symbols(e.sym).kind == fixed.core.SymKind.TypeParam ||
+          unit.symbols(e.sym).kind == fixed.core.SymKind.TypeParam || unit.symbols.silent(e.sym) ||
             e.args.exists { case Type.TypeVar(_) => true; case _ => false }
         )
       )

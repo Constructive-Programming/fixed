@@ -8,7 +8,7 @@ import fixed.qtt.{CloneNotice, DroppedNotice, Ownership, Quantified, QuantityPha
 import fixed.source.SourceFile
 import fixed.specificity.{ParameterSpecificity, SpecificityMode, Trials}
 import fixed.stack.Deep
-import fixed.typer.{Later, TyperPhase}
+import fixed.typer.{Later, OwnerReads, TyperPhase}
 
 /** The plan of the phases. A unit stops at the first phase that leaves it with errors. */
 object Compiler:
@@ -33,7 +33,7 @@ object Compiler:
   val quantified: Phase = unit =>
     unit.typing.fold(unit) { state =>
       val (table, found) = QuantityPhase.run(unit, state)
-      unit.copy(quantities = Some(table)).report(found)
+      unit.copy(quantities = Some(table), typing = Some(OwnerReads.erased(state))).report(found)
     }
 
   private val noticed: Phase = unit => unit.report(CloneNotice(unit) ++ DroppedNotice(unit))
