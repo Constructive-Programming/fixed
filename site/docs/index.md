@@ -149,54 +149,58 @@ fn main() -&gt; () with Console =
 
 ## How fast is it?
 
-Purely functional does not mean slow. CPU time on one core for four of the
-[nine language benchmarks](benchmarks.md#compared-with-other-languages)
-(shorter is better):
-
-<!-- languages:short-bars -->
+Purely functional does not mean slow. One highlight from each of the four
+[benchmark categories](benchmarks.md) (shorter is better):
 
 <div class="bench-grid">
-<div class="bench"><p class="bench-title">Generator</p>
-<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:77.9%"></span></span><span>142 ms</span></div>
-<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:71.3%"></span></span><span>130 ms</span></div>
-<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:71.7%"></span></span><span>130 ms</span></div>
-<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:72.1%"></span></span><span>131 ms</span></div>
-<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:71.8%"></span></span><span>131 ms</span></div>
-<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>182 ms</span></div>
-</div>
-<div class="bench"><p class="bench-title">Array snapshots</p>
-<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:95.0%"></span></span><span>91 ms</span></div>
-<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:96.0%"></span></span><span>92 ms</span></div>
-<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:96.3%"></span></span><span>93 ms</span></div>
-<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>96 ms</span></div>
-<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:92.4%"></span></span><span>89 ms</span></div>
-<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:92.3%"></span></span><span>89 ms</span></div>
-</div>
-<div class="bench"><p class="bench-title">Binary trees</p>
+<!-- languages:hero-trees -->
+
+<div class="bench bench-card">
+<p class="bench-cat"><a href="benchmarks.html#compared-with-other-languages">Compared with other languages</a></p>
+<p class="bench-title">Binary trees</p>
 <div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:34.5%"></span></span><span>111 ms</span></div>
 <div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:84.7%"></span></span><span>272 ms</span></div>
 <div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>321 ms</span></div>
 <div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:11.5%"></span></span><span>37 ms</span></div>
 <div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:42.4%"></span></span><span>136 ms</span></div>
 <div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:34.2%"></span></span><span>110 ms</span></div>
+<p class="bench-note">2.5&times; faster than C, 2.9&times; faster than Rust (CPU time, 1 core).</p>
 </div>
-<div class="bench"><p class="bench-title">13 queens</p>
-<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:80.3%"></span></span><span>67 ms</span></div>
-<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:81.0%"></span></span><span>68 ms</span></div>
-<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:80.8%"></span></span><span>68 ms</span></div>
-<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:69.9%"></span></span><span>58 ms</span></div>
-<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:71.2%"></span></span><span>60 ms</span></div>
-<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>84 ms</span></div>
+
+<!-- /languages:hero-trees -->
+<!-- languages:hero-threads -->
+
+<div class="bench bench-card">
+<p class="bench-cat"><a href="benchmarks.html#on-several-threads">On several threads</a></p>
+<p class="bench-title">13 queens (bitops, auto-parallel)</p>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:57.7%"></span></span><span>22.5 ms</span></div>
+<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:66.0%"></span></span><span>25.7 ms</span></div>
+<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:64.4%"></span></span><span>25.1 ms</span></div>
+<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:66.8%"></span></span><span>26.0 ms</span></div>
+<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:69.7%"></span></span><span>27.1 ms</span></div>
+<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>38.9 ms</span></div>
+<p class="bench-note">Fastest of all 6 on 1 thread; scales automatically to 5.1 ms on 16 threads (4.4&times; speedup).</p>
+</div>
+
+<!-- /languages:hero-threads -->
+<div class="bench bench-card">
+<p class="bench-cat"><a href="benchmarks.html#runtime-baseline">Runtime baseline</a></p>
+<p class="bench-title"><code>points</code> (CPU cycles vs C)</p>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:17.0%"></span></span><span>0.17&times; C</span></div>
+<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>1.00&times; C</span></div>
+<p class="bench-note">5.9&times; faster than C (0.12&times; instructions) via list fusion; 14 of 19 runtime programs match or beat C.</p>
+</div>
+<div class="bench bench-card">
+<p class="bench-cat"><a href="benchmarks.html#imaging-kernels">Imaging kernels</a></p>
+<p class="bench-title"><code>filter_grid</code> (CPU cycles vs C)</p>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:88.0%"></span></span><span>0.88&times; C</span></div>
+<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>1.00&times; C</span></div>
+<p class="bench-note">12% faster than C with proved bounds; <code>phantom_fbp</code> reaches 11.9&times; automatic speedup on 16 threads.</p>
 </div>
 </div>
 
-<!-- /languages:short-bars -->
-
-**13 queens (`67 ms`) and array snapshots (`91 ms`) beat both C and Rust**,
-and **binary trees run 2.5&times; faster than C's `malloc` and 2.9&times; faster than Rust**
-thanks to compiler-directed reuse. On ten of eleven
-[imaging kernels](benchmarks.md#imaging-kernels) (including CT reconstruction),
-Fixed runs within 0.9&ndash;1.1&times; the cycles of C.
+See [all four benchmark suites](benchmarks.md) for every workload, memory
+profile, multi-core scaling table, and how to reproduce them.
 
 ## Project status
 

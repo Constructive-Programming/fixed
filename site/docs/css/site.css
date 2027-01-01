@@ -75,6 +75,27 @@
   background: var(--primary-color);
 }
 
+.bench-card {
+  padding: 0.9rem 1rem;
+  border-radius: 10px;
+  border: 1px solid var(--primary-light);
+}
+
+.bench p.bench-cat {
+  margin: 0 0 0.2rem;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.bench p.bench-note {
+  margin: 0.65rem 0 0;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  opacity: 0.85;
+}
+
 /* ── Landing page hero ─────────────────────────────────────────────────── */
 .fx-hero {
   margin: 1.25rem 0 2.5rem;
