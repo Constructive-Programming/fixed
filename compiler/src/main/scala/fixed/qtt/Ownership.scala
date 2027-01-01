@@ -260,6 +260,9 @@ private[qtt] enum Pos:
 private[qtt] enum Bound:
   case Var(b: Binder)
   case Plain
+
+  /** A value that is no owner and keeps closures that read some. */
+  case Keeper(reads: Keeping.Reads)
   case LocalFn(d: Trees.FnDecl, sym: Option[SymbolId])
 
   /** A value of the snapshot `Fail.suppressed()` of a clause entered at lambda depth `depth` (the list, an entry). */
