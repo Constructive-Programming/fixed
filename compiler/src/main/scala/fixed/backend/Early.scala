@@ -17,14 +17,15 @@ final case class Early(
     marks: Map[Early.Mark, Set[String]],
     failures: Map[BigInt, String],
     arithmetic: Boolean,
-    laws: Map[String, String]
+    laws: Map[String, String],
+    members: Map[String, LinkFusion.Member] = Map.empty
 )
 
 object Early:
 
   /** What the names of variables (up to `Cleanup`) or of functions are listed for. */
   enum Mark:
-    case YieldClosure, YieldTable, Evidence, Cleanup
+    case YieldClosure, YieldTable, Evidence, Unproved, Cleanup
     case Diverging, Pure, Derived, FoldLoop, Handler
 
   import Mark.*
@@ -34,6 +35,7 @@ object Early:
     YieldClosure -> lower.yieldClosures,
     YieldTable -> lower.yieldTables,
     Evidence -> lower.evidenceVars,
+    Unproved -> lower.unprovedUnfolds,
     Cleanup -> lower.cleanupEvidenceVars,
     Diverging -> lower.diverging,
     Pure -> lower.pureCode,
@@ -42,11 +44,12 @@ object Early:
     Handler -> lower.handlerCodes
   )
 
+  private def variables(f: Fn): List[String] = (f.params ++ Core.lets(f.body).map(_._1)).map(_.name)
+
   /** What a package ships of `fns`, just lowered. */
   def of(fns: List[Fn], lower: Lower, pkg: String): Option[Early] = Option.when(lower.flat) {
     lower.markRowVariableClosures()
     val tracked = Ownership.ownershipTracked(lower.symbols, lower.represent(_))
-    def variables(f: Fn) = (f.params ++ Core.lets(f.body).map(_._1)).map(_.name)
     val shipped = fns.map(borderless).filter(f =>
       !lower.fips.contains(f.name) && !lower.nestedFips.contains(f.name) && !Forks.lane(f.name) &&
         Core.lets(f.body).forall((_, r) => alone(r)) &&
@@ -65,7 +68,8 @@ object Early:
       kept(lower).map((m, s) => m -> s.toSet.intersect(names)).toMap,
       lower.failureKeys.toMap,
       lower.arithHandled.nonEmpty,
-      lower.laws.filter((f, z) => names(f) && names(z))
+      lower.laws.filter((f, z) => names(f) && names(z)),
+      lower.shippedMembers(names, pkg)
     )
   }
 
@@ -118,7 +122,7 @@ object Early:
   /** `parts` as one program, in which each function has copies for the types it is used at ([[Instances]]), and the
     * lowering `make` of what is known of its types, with the facts of all packages; or why the link cannot compile it so.
     */
-  def linked(parts: List[Early], make: Map[String, Shape] => Lower): Either[String, (List[Fn], Lower)] =
+  def linked(parts: List[Early], make: (Map[String, Shape], Int) => Lower): Either[String, (List[Fn], Lower)] =
     val named = ordered(parts).zipWithIndex.map((p, i) => Named(p, i))
     val symbols = named.flatMap(n => n.part.fns.map(f => s"${n.part.pkg}::${f.name}" -> n.fn(f.name))).toMap
     val (types, all) = named.foldLeft((Shape.Names(), List.empty[Fn])) { case ((types, fns), n) =>
@@ -137,19 +141,29 @@ object Early:
       val marked = named.flatMap(n => n.part.marks.toList.map((m, names) => m -> names.map(n.marked(m, _))))
         .groupMapReduce(_._1)(_._2)(_ ++ _).withDefaultValue(Set.empty)
       val to = Instances(all, List("main"), types, marked(Cleanup))
-      val lower = make(types.shapes ++ to.shapes)
+      val lower = make(types.shapes ++ to.shapes, 1 + to.fns.map(largest).maxOption.getOrElse(0))
       kept(lower).foreach { (m, s) =>
         s ++= marked(m)
         s ++= (to.functions ++ to.variables).collect { case (x, of) if marked(m)(of) => x }
       }
-      val open = to.fns.filter(f => f.params.exists(p => p.ctype.slot || p.ctype == CType.Witness)).map(_.name).toSet
-      lower.mandatoryDerived ++= lower.derivedMembers.filterNot(open)
       lower.types ++= (types.of.filterNot(_._1.startsWith("w.of.")) ++ to.types).view.mapValues(Type.PrimType(_))
       lower.failureKeys ++= failures
       for n <- named; (f, z) <- n.part.laws; t = Type.PrimType(n.fn(f)) do
         lower.monoids ++= List((t, "combine") -> n.fn(f), (t, "zero") -> n.fn(z))
       if parts.exists(_.arithmetic) then lower.arithHandled += "Overflow"
-      Right((to.fns, lower))
+      val members = named.flatMap(n => n.part.members.map((f, m) => n.fn(f) -> m)).toMap
+      val copies = to.functions.flatMap((f, of) => members.get(of).map(f -> _))
+      lower.idle ++= to.idle
+      val fused = lower.fuseLinked(to.fns, members ++ copies)
+      val open = fused.filter(f => f.params.exists(p => p.ctype.slot || p.ctype == CType.Witness)).map(_.name).toSet
+      lower.mandatoryDerived ++= lower.derivedMembers
+      lower.mandatoryDerived --= open
+      Right((fused, lower))
+
+  /** The largest number in a name that `f` has or binds: lowering makes new names by counting. */
+  private def largest(f: Fn): Int = (f.name :: variables(f)).flatMap(
+    _.split('.').flatMap(p => p.takeWhile(_.isDigit).toIntOption)
+  ).maxOption.getOrElse(0)
 
   /** The names of package number `i` in the program: those of the first stay. A function's keeps the parts that passes
     * read, which are its beginning and, after the last dot, its end unless that is a number.

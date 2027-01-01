@@ -593,4 +593,4 @@ fn main() -> () with Console + Diverge =
         assertEquals(link(at, List("app", "lib"), "--dev")._1, 0, why)
       refused("no Core", "\"fuse\":", "\"fused\":")
       refused("another fact in the Core", "\"arithmetic\":false", "\"arithmetic\":true")
-    refused("a version to come", "\"version\":3", "\"version\":4")
+    refused("a version to come", "\"version\":4", "\"version\":5")

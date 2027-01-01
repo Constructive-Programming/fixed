@@ -337,7 +337,7 @@ object Backend:
     */
   def fused(parts: List[Early], unit: Checked, internal: Boolean): Either[String, Linked] = Deep.run {
     for
-      (fns, lower) <- Early.linked(parts, shapes => Lower(unit, flat = true, shapes = shapes))
+      (fns, lower) <- Early.linked(parts, (shapes, first) => Lower(unit, flat = true, shapes = shapes, firstId = first))
       s = Specialise.Result(lower, fns, Map.empty, Map.empty)
       said = (ds: List[Diagnostic]) => ds.map(_.message).mkString("; ")
       a <- analysed(unit, s, CodataFusion(fns, lower), Nil, Passes()).left.map(said)

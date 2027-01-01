@@ -50,9 +50,10 @@ final class Lower(
     private[backend] val checking: Boolean = false,
     selections: Map[List[SymbolId], SymbolId] = Map.empty,
     private[backend] val flat: Boolean = false,
-    shapes: Map[String, Shape] = Map.empty
-) extends Cases, RowByRow, Nested, Places, Immediates, Accessors, Methods, Handlers, HandlerBorders, Fusion, Arith,
-      Operators,
+    shapes: Map[String, Shape] = Map.empty,
+    firstId: Int = 1
+) extends Cases, RowByRow, Nested, Places, Immediates, Accessors, Methods, Handlers, HandlerBorders, Fusion, LinkFusion,
+      Arith, Operators,
       ScalarReplace, Diagnostics, LowerEvidence, Cleanups, CleanupPlacement, Callees, Arrays, ReadVersions,
       Derivations:
   private[backend] type Env = Map[String, Var]
@@ -105,7 +106,7 @@ final class Lower(
   /** Pattern `pat` met by the field of type `tpe` `at` a place of a value ([[Layout.fieldsOf]]). */
   final private[backend] case class FieldPat(pat: Tree, tpe: Type, at: Layout.Place)
 
-  private[backend] val ids = Iterator.from(1)
+  private[backend] val ids = Iterator.from(firstId)
   private[backend] val problems = mutable.ArrayBuffer.empty[Diagnostic]
 
   /** Hidden evidence parameters created for functions and closures: known handler specialisation

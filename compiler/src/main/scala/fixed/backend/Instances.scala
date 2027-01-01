@@ -66,14 +66,15 @@ private[backend] object Instances:
   private val chain = 4
 
   /** Functions with copies; what each copy, and each variable of one, was made from; and the names of the types of these
-    * variables, with the shapes of those that no package has.
+    * variables, with the shapes of those that no package has; and the variables that are closures that do nothing (`idle`).
     */
   final case class Made(
       fns: List[Fn],
       functions: Map[String, String],
       variables: Map[String, String],
       types: Map[String, String],
-      shapes: Map[String, Shape]
+      shapes: Map[String, Shape],
+      idle: Set[String]
   )
 
   /** The functions of `fns`, whose types are `types`, that `roots` reach, with their copies; `cleanups` are the variables
@@ -102,6 +103,7 @@ private[backend] object Instances:
     private val origins = mutable.HashMap.empty[String, String]
     private val variables = mutable.HashMap.empty[String, String]
     private val sources = mutable.HashMap.empty[String, String]
+    private val idles = mutable.HashSet.empty[String]
     private val named = mutable.HashMap.empty[(Key, Facts), String]
 
     private val shapes = mutable.HashMap.from(types.shapes)
@@ -119,7 +121,8 @@ private[backend] object Instances:
         )
 
     def all: Made =
-      Made(made.values.toList, origins.toMap, variables.toMap, sources.toMap, shapes.keys.map(k => k -> laid(k)).toMap)
+      val laidOut = shapes.keys.map(k => k -> laid(k)).toMap
+      Made(made.values.toList, origins.toMap, variables.toMap, sources.toMap, laidOut, idles.toSet)
 
     /** The functions being copied, each for the next. */
     private val at = scala.util.DynamicVariable(List.empty[Copied])
@@ -168,6 +171,7 @@ private[backend] object Instances:
           if !none then origins(name) = f
           val fn = own(base(f), mark)
           val taken = fn.params.zip(key._1._2).collect { case (p, Some(k)) => p.name -> k }.toMap
+          idles ++= taken.collect { case (p, Idle) => p }
           val facts = if whole(f) then Map.empty else loaded(fn.body, taken)
           val copied = Copied(f, mark, key._2) :: at.value
           val to = at.withValue(copied)(Fn(
@@ -356,6 +360,7 @@ private[backend] object Instances:
       val now = facts ++ known.map(x.name -> _)
       val typed = Typed(facts)
       def done: Expr = body(b, facts.updated(x.name, Idle))
+      if known.contains(Idle) then idles += x.name
       rhs match
         case _ if hidden(known) =>
           val rest = body(b, now)
