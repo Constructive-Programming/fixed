@@ -272,8 +272,8 @@ a mutable frame cell from a static cell. The shared count sentinel alone cannot 
 
 F4 in `docs/decisions/P6-resolution-round-2026-11-20.md` lets a cell with no child cell be built on a frame although one
 path lets it leave, and copies it to the heap on that path. It gains only where a cell leaves on some paths and not on
-others. Before any design, a census at `d8ae99c0` looked for such cells. **It found none in `bench` or `examples`, so
-the recommendation to the owner is that F4 stays deferred.**
+others. Before any design, a census at `d8ae99c0` looked for such cells. **It found none in `bench` or `examples`.** The
+owner decided (2027-01-01) that F4 is potentially replaced by flat values, and is kept in case anything else changes.
 
 A pass for this purpose alone, not kept, ran after placement. From each cell that placement had left on the heap, and
 from each call that returns one, it followed every path to the end of the function. Two paths count as different also
