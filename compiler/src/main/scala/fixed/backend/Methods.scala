@@ -136,7 +136,7 @@ private[backend] trait Methods:
               if arrayElement(recvType).isDefined &&
                 Arrays.positional(c) =>
             arrayMember(m, recvType, name, sc)(k)
-              .getOrElse(noMember(m, s"$c.$name", recvType, k))
+              .getOrElse(noMember(m, s"$c.$name", recvType, sc, k))
           case ("Concat", "concat", List(arg)) =>
             expr(m.receiver, sc)(r =>
               expr(arg, sc)(a => bind(Rhs.Call("fx_str_concat", List(r, a), runtime = true), m, sc)(k))
@@ -184,7 +184,7 @@ private[backend] trait Methods:
           case ("Folding", "fold", List(_, _)) if listLike =>
             generatedCall(recvType, m, sc, Some(typeOf(m, sc)))(foldLeft(_, _, _, m.span))(k)
           case (_, "fold", _) if inPrelude.value && foldsInPlace(recvType, args) =>
-            mappedFold(cap, recvType, args.size).fold(noMember(m, "fold", recvType, k))(foldInPlace(m, _, sc)(k))
+            mappedFold(cap, recvType, args.size).fold(noMember(m, "fold", recvType, sc, k))(foldInPlace(m, _, sc)(k))
           case (_, "fold", _) if mappedFold(cap, recvType, args.size).isDefined =>
             derivedFoldCall(recvType, m, sc, fixed.typer.Paras.Form.Fold, mappedFold(cap, recvType, args.size))(k)
           case ("Functor", "map", List(arg))
@@ -208,7 +208,7 @@ private[backend] trait Methods:
           case (_, name, Nil) if productField(recvType, name).isDefined => fieldRead(recvType, m, sc)(k)
           case _ if hasBody(recvType, member, fromPrelude = true)       => bodyCall(m, member, sc)(k)
           case (c, name, _)                                             =>
-            noMember(m, s"$c.$name", recvType, k)
+            noMember(m, s"$c.$name", recvType, sc, k)
       case None | Some(
             _: Resolution.NestedFn | _: Resolution.Arith | Resolution.UnprovedUnfold | _: Resolution.Intrinsic
           ) =>
@@ -582,8 +582,12 @@ private[backend] trait Methods:
                 )
               case _ => noStatic(s, k))
 
-  private def noMember(m: Trees.MethodCall, member: String, recvType: Type, k: K): Expr =
-    unsupported(m.span, s"member $member on ${symbols.render(recvType)}", k)
+  /** A receiver whose bound no type stands for is lowered first: the function that gives it reports the value that does not
+    * fit there ([[Places.fits]]), which says what to write.
+    */
+  private def noMember(m: Trees.MethodCall, member: String, recvType: Type, sc: Scope, k: K): Expr =
+    def missing = unsupported(m.span, s"member $member on ${symbols.render(recvType)}", k)
+    if recvType.unresolved then expr(m.receiver, sc)(_ => missing) else missing
 
   private def noStatic(s: Trees.StaticCall, k: K): Expr = unsupported(s.span, s"`${s.qualifier}.${s.method}`", k)
 
