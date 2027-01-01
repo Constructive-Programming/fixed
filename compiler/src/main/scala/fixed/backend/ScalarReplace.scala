@@ -168,7 +168,7 @@ private[backend] trait ScalarReplace:
   private def replaced(e: Expr): Expr =
     val gone: Map[Atom, Rhs.Con] = cells(e).filter((x, c) => onlyRead(x, e, Map.empty) && picks(x, c, e)).toMap
     def go(e: Expr, sub: Map[Var, Atom]): Expr =
-      val at = (a: Atom) => substituted(a, sub)
+      val at = (a: Atom) => Core.substituted(a, sub)
       e match
         case Expr.Let(x, _, b) if gone.contains(x)                       => go(b, sub)
         case Expr.Let(y, Rhs.Field(o: Var, s, _), b) if gone.contains(o) =>
@@ -190,9 +190,3 @@ private[backend] trait ScalarReplace:
       case (z, Rhs.Switch(`x`, cases)) => tail(chosen(c.tag, cases)).exists(_ != Atom.UnitC || z.ctype == CType.Unit)
       case _                           => true
     }
-
-  private def substituted(a: Atom, sub: Map[Var, Atom]): Atom =
-    a match
-      case v: Var               => sub.get(v).fold(a)(substituted(_, sub))
-      case Atom.DynTable(l, cs) => Atom.DynTable(l, cs.map(substituted(_, sub)))
-      case _                    => a

@@ -328,6 +328,13 @@ object Core:
       case Expr.Drop(x, b)        => Expr.Drop(x, rebuilt(b)(f))
       case Expr.Ret(_)            => e
 
+  /** `a` with each variable that `sub` has as what that gives for it. */
+  def substituted(a: Atom, sub: Map[Atom.Var, Atom]): Atom =
+    a match
+      case v: Atom.Var          => sub.get(v).fold(a)(substituted(_, sub))
+      case Atom.DynTable(l, cs) => Atom.DynTable(l, cs.map(substituted(_, sub)))
+      case _                    => a
+
   /** `a` and `b` merged by key, `f` joining the values of a key in both; the smaller is added to the larger. */
   def merge[K, V](a: Map[K, V], b: Map[K, V])(f: (V, V) => V): Map[K, V] =
     if a.size < b.size then merge(b, a)((x, y) => f(y, x))
