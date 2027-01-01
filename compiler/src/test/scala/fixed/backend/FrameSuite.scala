@@ -561,6 +561,19 @@ class FrameSuite extends fixed.SlowTests:
       Map.empty
     )
 
+  /** A value with a field of a type the code does not know may be built in a fresh heap cell, not in the one it reuses. */
+  test("a frame cell rebuilt in place is given no cell that may be a fresh one"):
+    def placed(field: CType) =
+      val (p, q, w, f) = (v("p"), v("q"), v("w", CType.Witness), v("f", field))
+      val inner = v("x") -> Rhs.Reuse(q, 1, List(f), unconditional = true)
+      val outer = v("y") -> Rhs.Reuse(p, 1, List(inner._1), unconditional = true)
+      val g = Fn("g", List(p, q, w, f), CType.Unit, bind(inner, outer)(unit))
+      val cells = List("a", "b").map(x => v(x) -> Rhs.Con(1, List(Atom.StrC("s"))))
+      val call = v("r", CType.Unit) -> Rhs.Call("g", List(v("a"), v("b"), Atom.UnitC, Atom.UnitC), runtime = false)
+      placedCore(Fn("own", Nil, CType.Unit, bind(cells :+ call*)(unit)))(g).areas("own").keySet
+    assertEquals(placed(CType.Boxed), Set("a", "b"))
+    assertEquals(placed(CType.Slot("w")), Set.empty)
+
   test("a static result of a function without a destination may be a field of a frame cell"):
     val empty = Fn("empty", Nil, CType.Boxed, bind(v("e") -> Rhs.Con(0, Nil))(Expr.Ret(v("e"))))
     val lets = List(

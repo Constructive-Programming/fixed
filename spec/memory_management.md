@@ -826,7 +826,7 @@ The last two are built by score within the clone budget (Rules CM5.3, CM5.4). Fo
 
 **Rule PR6.3.b (reuse of a frame cell, as built).** A caller may give a parameter `p` of `f` cells of its own frame, though `f` rebuilds them in place, where all of this holds:
 
-1. Every reuse of a cell of `p` in `f` is unconditional. A test would fail on a frame cell, whose count is the sentinel, and the new cell would be on the heap.
+1. Every reuse of a cell of `p` in `f` is unconditional. A test would fail on a frame cell, whose count is the sentinel, and the new cell would be on the heap. A cell with a field of a type that `f` does not know does not count either: its size may differ, so the new cell may be a fresh one on the heap.
 2. `f` keeps and returns no cell of `p`, before or after it is rebuilt. Each use of one is a read, a `match`, a field of a cell rebuilt in the memory of such a parameter, or an argument for which this rule holds in turn.
 3. The fields given to a rebuilt cell are static or come from such parameters. The parameters whose cells `f` may link in this way lie in one area at each call: a caller that has one of them on its frame has all of them there, or static.
 

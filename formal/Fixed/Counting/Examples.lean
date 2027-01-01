@@ -343,6 +343,8 @@ def reused (take place : String) := s!"fd f 0 {value 2} L bk r {take} 0 0 0 1 bv
 /-- A list `bx` turned round in its own memory, onto `ba`: of one area, on the heap or on a frame of a caller. -/
 def down := "fn down 2 bx 0 ba 0 L bs s bx 2 X bx R ba " ++
   "L by g bx 0 L bt r fx_reuse_excl_moved 0 0 1 1 bx L bz u bt 1 ba L br c down 2 by bz R br R bs "
+/-- What both say of a `main` that reads a cell after a callee reused it. -/
+def reusedSince (what : String) := some ([s!"main: {what} after its last reference is gone"], some "reads a cell reused since")
 /-- A list `bw` of two cells. -/
 def two (place : Nat) := s!"{value place} L bw k {place} 1 bv "
 -- Every area that the callee may reach is one: not the heap and a frame, nor two frames, also not within one list.
@@ -364,6 +366,27 @@ def reread (first second : String) := s!"fn f 2 {first} 0 {second} 0 L bt r fx_r
   some (["main: bv is passed to f beside bv, which that may reuse without a test"], some "reads a cell reused since")
 #guard both 2 s!"{reread "bx" "ba"} fn main 0 {two 1} L ou c f 2 bv bw R _" =
   some (["main: bw is passed to f beside bv, which that may reuse without a test"], none)
+-- Nor what shares a cell with what the callee takes: the result of a call or of branches, a cell with a hole that a
+-- callee filled, another cell with the same part, and what a callee rebuilds round another argument.
+def takenApart (x : String) := s!"L be c down 2 {x} bc L bz g bv 0 R _"
+#guard both 3 s!"{down} fd f 1 bx 1 L bz k 2 1 bx R bz fn main 0 {value 1} L br d 1 f 1 bv {takenApart "br"}" = reusedSince "bv is read"
+#guard both 3 s!"{down} fn f 2 bx 0 oc 0 L bz i oc R bx L bn k 0 0 R bn R bz fn main 0 {value 1} L br c f 2 bv _ {takenApart "br"}" =
+  reusedSince "bv is read"
+#guard both 2 s!"{down} fn main 0 {value 1} L bx i _ L bp k 1 1 bv R bp L bq k 1 1 bv R bq {takenApart "bx"}" = reusedSince "bv is read"
+#guard both 3 s!"{down} fn f 3 bx 1 hx 0 by 0 L ou f hx by R _ fn main 0 {holedIn 1} {value 1} L ou c f 3 bx hx bv {takenApart "bx"}" =
+  reusedSince "bv is read"
+#guard both 3 (s!"{down} fn peek 1 bx 1 L by g bx 0 L bz g by 0 R _ fn main 0 {two 1} L bt g bw 0 L bk k 1 1 bt " ++
+  "L br c down 2 bk bc L oz c peek 1 bw R _") = some (["main: bw is lent to peek after its last reference is gone"], none)
+#guard both 3 (s!"{down} fn f 2 bx 0 ba 0 L bt r fx_reuse_excl 0 0 0 1 bx L bz u bt 1 ba R bz fn main 0 {value 1} L bh k 1 1 bc " ++
+  "L br c f 2 bh bv " ++ takenApart "br") = reusedSince "bv is read"
+-- What the callee only reads is in no result.
+#guard both 3 (s!"{down} fn f 2 bx 0 ba 0 L bz g ba 0 R bx fn main 0 {value 1} L bh k 1 1 bc L br c f 2 bh bv " ++ takenApart "br") =
+  some ([], none)
+-- What may be lent on one path is lent, whichever branch comes first.
+def oneLent (first second : String) := s!"fn f 3 bx 0 by 1 oc 0 L bz i oc R {first} R {second} L bt r fx_reuse_excl 0 0 0 1 bz " ++
+  s!"L bn k 0 0 L bq u bt 1 bn R _ fn main 0 {value 1} L bw k 1 1 bc L ou c f 3 bw bv _ L by g bv 0 R _"
+#guard both 2 (oneLent "by" "bx") = some (["f: bz, which is lent, is reused without a test"], some "reads a cell reused since")
+#guard both 2 (oneLent "bx" "by") = some (["f: bz, which is lent, is reused without a test"], some "reads a cell reused since")
 -- A text read from a frame cell may be appended to: it is static there.
 #guard problems 2 "fn f 1 bx 1 L bs g bx 0 L bt r fx_str_append 0 2 0 2 bs _ X bt R _ fn main 0 L bv k 1 1 \" L ou c f 1 bv R _" = some []
 -- Nor is a cell reused that the caller only lends, or read after that.

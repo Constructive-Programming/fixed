@@ -555,7 +555,9 @@ on a frame, and needs no `drop`. The checker accepts
   of one area at every call is assumed and withdrawn as the rest is: both on the heap, both cells of the caller's own
   frame that reach no other, or both of arguments of the caller for which the same holds. After that nobody reads the
   cell, or one that it reaches or is reached from, in the caller either, nor is one given to another parameter of the
-  same call. A text (`fx_str_append`) is never on a frame: no `k` makes one. With the
+  same call. What a function that takes a whole value may have reused includes every cell that shares a part with it:
+  the checker follows a part through a cell it is put into, the result of branches, a hole that a callee fills, and the
+  result of a call, for which it finds which arguments may share a cell with it (`Sig.shares`). A text (`fx_str_append`) is never on a frame: no `k` makes one. With the
   test, a frame cell is left alone and the new one is made on the heap;
 - *an abort:* after a call that may have aborted before it filled a hole, the cell is not read
   or handed on before a test says that no abort is pending. A handler tests at once whether

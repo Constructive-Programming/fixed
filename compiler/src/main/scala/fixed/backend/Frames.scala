@@ -13,7 +13,8 @@ import fixed.backend.Expr.{Let, Ret}
   * one through a closure or a table passes nothing, and builds on the heap.
   *
   * A value has `Own` only where [[Memory]] says that it lives no longer (`framed`), and `Dest` only where it surely is
-  * in the result; its uses must show that only cells of the same area point to it (Rule MM4.1) and no code reuses it.
+  * in the result; its uses must show that only cells of the same area point to it (Rule MM4.1) and no code reuses it, but
+  * for a callee that only rebuilds it in place ([[inPlace]], Rule PR6.3.b).
   * Each use of the value, and of every variable that holds it or a part of it, is one of these: a field read, a `match`
   * or a print; a field of a cell in the same area, given when that cell is built or filled into its hole later; an
   * argument of a direct call whose parameter is not kept ([[kept]]), or is to the callee a cell of the area that the
@@ -264,7 +265,7 @@ object Frames:
             defs.get(z).collect {
               case Rhs.Con(_, Nil) | Rhs.Closure(_, Nil, _) | _: Rhs.Static                       => found
               case Rhs.Call("fx_hole", _, true) if !inPlace                                       => found
-              case Rhs.Reuse(_, _, _, true) if inPlace                                            => found
+              case _: Rhs.Reuse if inPlace && origin.contains(z)                                  => found
               case _: Rhs.Con | Rhs.Call(_, _, false)                                             => found + z
               case Rhs.Field(o, _, _) if Core.countedVar(o).isDefined                             => found
               case _: Rhs.Hole                                                                    => found

@@ -1,4 +1,4 @@
-// Frame cells built again in place (spec/memory_management.md Rules PR6.3.a, MM11.4). FrameSuite counts the cells.
+// Frame cells built again in place (spec/memory_management.md Rules PR6.3.b, MM11.4). FrameSuite counts the cells.
 use std.io.Console
 
 data L:

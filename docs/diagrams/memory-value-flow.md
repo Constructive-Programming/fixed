@@ -280,7 +280,7 @@ A frame cell has no count to test, so it is reused only where it is exclusively 
 
 ```mermaid
 flowchart TD
-    %% Built (compiler at 7a6e07b), except the dashed grey box.
+    %% Built.
     Op["A cell dies where a constructor of the same size is built:\nList.Cons(x, xs) rebuilt as List.Cons(f(x), ys)"]
     ClassCheck{"Where does the dying cell live?"}
     FrameCell["Frame cell: only given to code that reuses it\nwithout a test (Frames.inPlace, Rule PR6.3.b)"]
