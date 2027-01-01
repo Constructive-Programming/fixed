@@ -25,10 +25,10 @@ object PackageCodec:
   val BodyFormat = "fixed-package-body"
   val FormatVersion = 1L
 
-  /** The version of a body tier with a [[FuseTier]]; one without it has [[FormatVersion]]. Version 2 had another part, which
-    * no link reads now.
+  /** The version of a body tier with a [[FuseTier]]; one without it has [[FormatVersion]]. Version 2 had another part, and that of
+    * version 3 does not say what its derived members are: no link reads them now.
     */
-  val FuseVersion = 3L
+  val FuseVersion = 4L
 
   private val validPkgName = "^[a-zA-Z_][a-zA-Z0-9_]*(\\.[a-zA-Z_][a-zA-Z0-9_]*)*$".r
 

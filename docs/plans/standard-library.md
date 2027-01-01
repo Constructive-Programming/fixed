@@ -100,10 +100,10 @@ So the member costs nothing. As built (`spec/stdlib.md` Rule S4.14.e):
 |---|---|
 | `FoldingSequence.indices(n)`, folded in the library or in the application | 9 to 10 MB |
 | The library's own `upto`, folded in the library | 9 MB |
-| The library's own `upto`, folded in the application | 159 MB: the list is built |
-| `indices(n)` or `upto(n)`, passed to a `fn` of the library that folds it | 159 MB: the list is built |
+| The library's own `upto`, folded in the application | 9 MB; 154 MB before item 62 |
+| `indices(n)` or `upto(n)`, passed to a `fn` of the library that folds it | 9 to 10 MB; 154 MB before item 62 |
 
-So `indices` is the loop to use in every package. Rule 7.4.b.1 promises the fusion of a program's own builders and consumers in one package only; item 62 of the [implementation plan](implementation-plan.md) is to fuse them across packages. `MultishotLinkRunSuite` tests the first two rows by their allocations, and the result of the others.
+The last two rows fuse since a release link fuses lists across packages (item 62 of the [implementation plan](implementation-plan.md)). Rule 7.4.b.1 still promises the fusion of a program's own builders and consumers in one package only, so `indices`, folded where it is called, is the loop to use in every package. `MultishotLinkRunSuite` tests all rows by their allocations.
 
 **Not done:** `xs.size()` on a sequence whose type is left to the compiler is `B005`, and `xs.clone()`, `xs == ys` and `xs <= ys` are `T022`. The sequence then needs its type, as in `FoldingSequence.indices(n) is List of u64`.
 
