@@ -46,6 +46,22 @@ Built here, 31 rounds in random order, one core.
 | Fixed effects, base | 34.19 | 383.5 | 118.9 |
 | Fixed effects, new | 13.28 | 225.1 | 42.9 |
 
+## Hosted run
+
+The [base run](https://github.com/Constructive-Programming/fixed/actions/runs/53177406511) is `main` at `3f87ccf6` on an
+AMD EPYC 7763, the [new run](https://github.com/Constructive-Programming/fixed/actions/runs/53204919594) the branch at
+`cbcf71cb`, with `main` merged in, on an AMD EPYC 9V45. Both have 21 rounds and correct answers. The machines differ, so
+compare the ratios and not the times. A ratio below one favors Fixed.
+
+| Program | Fixed, ms | Goose, ms | Fixed / Goose | Fixed / Rust |
+|---|---:|---:|---:|---:|
+| `subset-sum`, direct | 39.00 to 10.30 | 22.19 to 17.93 | 1.76 to 0.58 | 1.01 to 0.33 |
+| `subset-sum`, effects | 42.94 to 12.61 | 22.19 to 17.93 | 1.93 to 0.70 | 1.11 to 0.40 |
+
+Other ratios moved in both directions, such as `closures` against C from 0.80 to 1.04 and `decimal` against Goose from
+1.13 to 0.95. This change is not the cause: built here from `main` at `580ad190` and from the branch, the other 41
+programs have the same instructions in their code and run as many, within 1%. They also run as many as at `3f87ccf6`.
+
 ## Continuations
 
 `bench/comparison/continuations/effects.fixed`, half the input of the full run, 9 rounds. Two of its handlers now
