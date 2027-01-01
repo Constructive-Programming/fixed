@@ -16,8 +16,6 @@ Parsed satisfies Result:
 fn parse(s: String) -> is Result of (ParseError, u64) = u64.parse(s)
 fn readSize() -> u64 with Console + Decode = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
 
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-
 fn ops(k: u64) -> List of (u64 -> u64 with Overflow) =
     List.unfold(0, (i, build) ->
         if i >= k:
@@ -31,4 +29,4 @@ fn apply(fs: is Folding of (A -> A with E), x: A) -> A with E = fs.fold(x, (v, f
 fn main() -> () with Console + Decode + Overflow =
     let n = readSize()
     let fs = ops(readSize())
-    Console.printLine(upto(n).fold(0, (acc, x) -> (acc + apply(fs, x)) % 1000003).show())
+    Console.printLine(FoldingSequence.indices(n).fold(0, (acc, x) -> (acc + apply(fs, x)) % 1000003).show())

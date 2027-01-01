@@ -18,18 +18,10 @@ Parsed satisfies Result:
 fn parse(s: String) -> is Result of (ParseError, u64) = u64.parse(s)
 fn readSize() -> u64 with Console + Decode = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
 
-fn upto(n: u64) -> List of u64 =
-    List.unfold(0, (i, build) ->
-        if i >= n:
-            List.Nil
-        else:
-            List.Cons(i, build(i + 1))
-    )
-
 // A checksum, not a sum: clang replaces a fused loop that only adds by its closed form.
 fn checksum(xs: is Folding of u64, start: u64) -> u64 with Overflow = xs.fold(start, (a, x) -> (a * 31 + x) % 1000003)
 
 fn main() -> () with Console + Decode + Overflow =
     let n = readSize()
-    let t = upto(readSize()).fold(0, (acc, i) -> acc + checksum(upto(n).map((x) -> x + 1), i))
-    Console.printLine((t + upto(n).fold(0, (a, x) -> a + x)).show())
+    let t = FoldingSequence.indices(readSize()).fold(0, (acc, i) -> acc + checksum(FoldingSequence.indices(n).map((x) -> x + 1), i))
+    Console.printLine((t + FoldingSequence.indices(n).fold(0, (a, x) -> a + x)).show())
