@@ -10,9 +10,6 @@ class BoundRefinementSuite extends munit.FunSuite:
     """type Line = RandomAccess of (f64, u64)
                           |type Image = Grid of f64
                           |
-                          |fn upto(n: u64) -> List of u64 =
-                          |    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-                          |
                           |fn sameSizeAs(a: Line) -> cap of Line =
                           |    prop long: Self.size() == a.size()
                           |
@@ -20,9 +17,9 @@ class BoundRefinementSuite extends munit.FunSuite:
                           |    prop sides: Self.width == Self.height
                           |
                           |fn dot(a: Line, b: is Line + sameSizeAs(a)) -> f64 with Rounding =
-                          |    upto(a.size()).fold(0.0, (s, i) -> s + a.at(i) * b.at(i))
+                          |    FoldingSequence.indices(a.size()).fold(0.0, (s, i) -> s + a.at(i) * b.at(i))
                           |
-                          |fn diagonal(img: is Image + square()) -> f64 with Rounding = upto(img.width).fold(0.0, (s, i) -> s + img.at(i, i))
+                          |fn diagonal(img: is Image + square()) -> f64 with Rounding = FoldingSequence.indices(img.width).fold(0.0, (s, i) -> s + img.at(i, i))
                           |""".stripMargin
 
   /** `Odd`, a grid with fields named as the sides, of which only the first is one, where `tabulate` gives this value. */
@@ -80,7 +77,7 @@ class BoundRefinementSuite extends munit.FunSuite:
                   |fn even(n: u64) -> Wave is squares(n) with Overflow = Wave.Wave(ones(n, n), ones(n, n))
                   |
                   |fn sum(n: u64, w: Wave is squares(n)) -> f64 with Rounding =
-                  |    upto(n).fold(0.0, (rows, y) -> upto(n).fold(rows, (s, x) -> s + w.re.at(x, y) * w.im.at(y, x)))
+                  |    FoldingSequence.indices(n).fold(0.0, (rows, y) -> FoldingSequence.indices(n).fold(rows, (s, x) -> s + w.re.at(x, y) * w.im.at(y, x)))
                   |
                   |data Two:
                   |    Two(a: Line, b: Line)
@@ -131,7 +128,7 @@ class BoundRefinementSuite extends munit.FunSuite:
     val swapped = odd("Odd.Odd(h, 0, w)")
     assertEquals(errors(swapped), List(E107 -> "Odd.Odd(h, 0, w)"))
     val opaque = odd("Odd.Odd(w, 0, size(h))") +
-      "fn size(h: u64) -> u64 = upto(h).fold(0, (n, _i) -> n.wrappingAdd(1))\n"
+      "fn size(h: u64) -> u64 = FoldingSequence.indices(h).fold(0, (n, _i) -> n.wrappingAdd(1))\n"
     val tested = "\n        let tall = size(h)\n        if tall == h: Odd.Odd(w, 0, tall) else: Odd.Odd(w, 0, h)"
     assertEquals(errors(opaque).map(_._1), List(E107))
     accepted(opaque.replace(" Odd.Odd(w, 0, size(h))", tested))
@@ -140,7 +137,7 @@ class BoundRefinementSuite extends munit.FunSuite:
     val third = "fn over(n: u64) -> cap of Line =\n    prop some: Self.size() > n\n\n" +
       "fn long(n: u64) -> cap of Line =\n    prop same: Self.size() == n\n\n" +
       "fn third(a: is Line + over(2)) -> f64 = a.at(2)\n\n" +
-      "fn count(n: u64) -> u64 = upto(n).fold(0, (k, _i) -> k.wrappingAdd(1))\n\n" +
+      "fn count(n: u64) -> u64 = FoldingSequence.indices(n).fold(0, (k, _i) -> k.wrappingAdd(1))\n\n" +
       "fn made(n: u64) -> is Line + long(n) =\n    let a = ones(count(n))\n" +
       "    if a.size() == n: a else: ones(n)\n\n" +
       "fn ones(n: u64) -> Array of f64 = Updating.tabulate(n, (_i) -> 1.0)\n"

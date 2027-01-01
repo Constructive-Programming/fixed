@@ -25,14 +25,13 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
 
   /** The array is made, passed on, written in one loop and then in a loop inside another; `kept` is read afterwards. */
   test("a loop that writes an array the program holds alone never asks whether it does, from the first write on"):
-    val src = ramp + "fn upto(n: u64) -> List of u64 =\n" +
-      "    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n\n" +
+    val src = ramp +
       "type Own = RandomAccess of (u64, u64) + Updating of (u64, u64)\n\n" +
       "fn same(a: Own) -> Own = a\n\n" +
       "fn once(a: Own, n: u64) -> Own with OutOfBounds =\n" +
-      "    upto(n).fold(a, (a, i) ->\n        let c = a.at(i)\n        a.set(i, c.wrappingAdd(7)))\n\n" +
+      "    FoldingSequence.indices(n).fold(a, (a, i) ->\n        let c = a.at(i)\n        a.set(i, c.wrappingAdd(7)))\n\n" +
       "fn often(a: Own, n: u64) -> Own with OutOfBounds =\n" +
-      "    upto(n).fold(a, (a, i) ->\n        upto(n).fold(a, (a, j) ->\n            let c = a.at(j)\n" +
+      "    FoldingSequence.indices(n).fold(a, (a, i) ->\n        FoldingSequence.indices(n).fold(a, (a, j) ->\n            let c = a.at(j)\n" +
       "            a.set(j, c.wrappingAdd(a.at(i)))))\n\n" +
       "fn main() -> () with Console + OutOfBounds =\n" +
       "    Console.printLine(often(once(same(ramp(10)), 10), 10).at(9).show())\n" +
@@ -86,10 +85,9 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
 
   test("Console.writeByte writes every byte as it is, in order with printLine"):
     val src = header +
-      "fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n" +
       "fn main() -> () with Console + Overflow + OutOfBounds =\n    Console.printLine(\"<\")\n" +
       "    let raw = Console.readAll()\n" +
-      "    upto(raw.size()).fold((), (_, i) -> Console.writeByte(raw.at(i)))\n    Console.printLine(\">\")\n"
+      "    FoldingSequence.indices(raw.size()).fold((), (_, i) -> Console.writeByte(raw.at(i)))\n    Console.printLine(\">\")\n"
     val input = Array.tabulate(256)(_.toByte)
     modes.foreach { mode =>
       val exe = Backend.ship(ir("write_byte", src, mode), dir.resolve(s"write_byte-$mode"), true, true)
@@ -225,10 +223,9 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
 
   test("a loop whose step ends in a second read, or a write, at an index already read keeps no frame for a step"):
     val src = header + "type Own = RandomAccess of (u64, u64) + Updating of (u64, u64)\n\n" +
-      "fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n\n" +
-      "fn bumped(a: Own, by: Own) -> Own with OutOfBounds =\n    upto(1000000).fold(a, (a, i) ->\n" +
+      "fn bumped(a: Own, by: Own) -> Own with OutOfBounds =\n    FoldingSequence.indices(1000000).fold(a, (a, i) ->\n" +
       "        let l = by.at(i)\n        let c = a.at(l)\n        a.set(l, c.wrappingAdd(1)))\n\n" +
-      "fn last(a: Own) -> u64 with OutOfBounds =\n    upto(1000000).fold(0, (s, i) ->\n" +
+      "fn last(a: Own) -> u64 with OutOfBounds =\n    FoldingSequence.indices(1000000).fold(0, (s, i) ->\n" +
       "        let c = a.at(i)\n        if c < s: s else: a.at(i))\n\n" +
       "fn main() -> () with Console + OutOfBounds =\n" +
       "    let by = Updating.tabulate(1000000, (i) -> i / 2)\n" +

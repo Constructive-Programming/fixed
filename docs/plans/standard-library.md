@@ -1,6 +1,6 @@
 # The prelude and a standard library in modules
 
-**Status: draft of 2027-01-01, revised the same day after the owner's first answers. Step 2 is built, but for the test programs; the rest is not.** It works out item 59 of the [implementation plan](implementation-plan.md): a decision, name by name, of what stays in scope everywhere.
+**Status: draft of 2027-01-01, revised the same day after the owner's first answers. Step 2 is built; the rest is not.** It works out item 59 of the [implementation plan](implementation-plan.md): a decision, name by name, of what stays in scope everywhere.
 
 ## What there is
 
@@ -67,7 +67,7 @@ What follows from it:
 
 ### `indices` and `FoldingSequence`
 
-Owner, 2027-01-01: `indices` belongs to `Sequencing`. The member would be `Self.fn indices(n: u64) -> Self of u64`.
+Owner, 2027-01-01: code calls a member `Self.fn indices(n: u64) -> Self of u64` and does not name `List`. It was first asked for on `Sequencing`, and then put on `FoldingSequence` (D5).
 
 Tried on `8a3b30cb` with a capability `Counted` of the program's own that has this member, satisfied by `List`. Each program folds 5,000,000 numbers to a checksum, and all that ran gave the same answer as `List` does. About 9 MB of peak memory means that no list was built.
 
@@ -86,13 +86,26 @@ Tried on `8a3b30cb` with a capability `Counted` of the program's own that has th
 So the member costs nothing. As built (`spec/stdlib.md` Rule S4.14.e):
 
 1. **The capability.** `cap FoldingSequence extends Sequencing + Folding` (D7). `List` and `Array` say that they satisfy it.
-2. **`indices` is a member of `FoldingSequence`, and not of `Sequencing` as D5 has it.** As a requirement of `Sequencing` it broke every type that satisfies `Sequencing`: nine tests failed. A default body does not repair that: a type may satisfy `Sequencing` for one element type alone, as a program's own bytes do, and has no `Self of u64` to give. Such a type cannot satisfy `Folding`, so the question does not arise at `FoldingSequence`. Programs write `FoldingSequence.indices(n)` in both cases. The owner has still to confirm this.
+2. **`indices` is a member of `FoldingSequence`, and not of `Sequencing`** (D5). As a requirement of `Sequencing` it broke every type that satisfies `Sequencing`: nine tests failed. A default body does not repair that: a type may satisfy `Sequencing` for one element type alone, as a program's own bytes do, and has no `Self of u64` to give. Such a type cannot satisfy `Folding`, so the question does not arise at `FoldingSequence`.
 3. **The choice of a type.** `Self of B` of a bound now has the elements `B`, and what a use requires of `xs.map(f)` holds for `xs` too (`spec/type_system.md` Rule 5.4.c). Before, `map` on a choice point was an error, and `List of String` was accepted for a sequence of `u64`.
 4. **What is known of the elements.** They are below `n` (`spec/effects.md` Rule E3.6.d, item 4). Without this, 22 of the 43 benchmarks did not compile, as their reads needed a test.
 
-43 benchmark programs had an `upto` or `indices` of their own and now use the member: 258 lines fewer. Each gives the result it gave, with the same allocations; on the inputs run, the count of instructions differs by less than 0.03%. Two imaging programs, `lodopab_fbp` and `walnut_fdk`, were only compiled, as their measured data is not in the repository. The generated sources of `bench/comparison` (`bench_*.py`, `*.fixed.inc`) keep their own.
+43 benchmark programs had an `upto` or `indices` of their own and now use the member: 258 lines fewer. Each gives the result it gave, with the same allocations; on the inputs run, the count of instructions differs by less than 0.03%. Two imaging programs, `lodopab_fbp` and `walnut_fdk`, were only compiled, as their measured data is not in the repository. The generated sources of `bench/comparison` (`bench_*.py`, `*.fixed.inc`) use it too, and so do the test programs.
 
-The test programs keep theirs too. Many of them test how an `unfold` that a program writes is fused, which the member would hide.
+**Who keeps an `upto` of its own** (owner, 2027-01-01): only a test whose subject is an `unfold` that a program writes. Those are the programs `modes/fusion_{generic,order,params,shapes}`, `FusionSuite`, two tests of `ArithmeticRunSuite` (Rule 7.4.b.1, condition 4, and the range of a builder's elements), `ArithmeticSuite` and `RefinementSuite` (what the prover knows of a program's own builder), and `FipSuite` (a `fip` builder). Tests with a list type of their own keep the builder of that type.
+
+**Across packages.** Peak memory of a fold over 5,000,000 numbers, in an application linked with a library compiled apart:
+
+| Fold | Peak memory |
+|---|---|
+| `FoldingSequence.indices(n)`, folded in the library or in the application | 9 to 10 MB |
+| The library's own `upto`, folded in the library | 9 MB |
+| The library's own `upto`, folded in the application | 159 MB: the list is built |
+| `indices(n)` or `upto(n)`, passed to a `fn` of the library that folds it | 159 MB: the list is built |
+
+So `indices` is the loop to use in every package. Rule 7.4.b.1 promises the fusion of a program's own builders and consumers in one package only. `MultishotLinkRunSuite` tests the first two rows by their allocations, and the result of the others.
+
+**Not done:** `xs.size()` on a sequence whose type is left to the compiler is `B005`, and `xs.clone()` is `T022`. The sequence then needs its type, as in `FoldingSequence.indices(n) is List of u64`.
 
 `List` stands on 200 lines of `bench/`, 64 of `examples/` and 394 of the test programs, 266 of them in all with `List.Cons` or `List.Nil`. Some tests are about `List` itself and keep it.
 
@@ -147,6 +160,6 @@ Each step is its own pull request, with `spec/stdlib.md`, the site and the progr
 - **D2. Parsing.** Decided 2027-01-01: `Parseable`, `Parsed` and `ParseError` move to `std.parsing`. By D4 a call such as `u64.parse("42")` needs no `use`.
 - **D3. `Nat` and `Empty`.** Decided 2027-01-01: `Nat` moves to `std.nat`, and `Empty` goes.
 - **D4. A member needs no `use` of its capability.** Decided 2027-01-01.
-- **D5. `indices`.** Decided 2027-01-01: a member of `Sequencing`. Code stops naming `List`. **To confirm:** it is built as a member of `FoldingSequence`, for the reason above.
+- **D5. `indices`.** Decided 2027-01-01: a member of `FoldingSequence`, for the reason above. Code stops naming `List`.
 - **D6. Streams.** Decided 2027-01-01: the modules are merged first, and the functions of `std.stream` become members of a capability afterwards.
 - **D7. `Sequencing` and `Folding`.** Decided 2027-01-01: `Sequencing` does not extend `Folding`. A separate capability, `FoldingSequence`, has both.

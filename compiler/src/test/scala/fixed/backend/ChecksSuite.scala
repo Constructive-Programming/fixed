@@ -64,9 +64,8 @@ class ChecksSuite extends munit.FunSuite, EmitHarness:
     )
 
   test("a loop over a small constant range is unrolled, a longer or an unknown one is not"):
-    val upto = "use std.io.Console\n\nfn upto(n: u64) -> List of u64 =\n" +
-      "    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n\n" +
-      "fn sum(n: u64, k: u64) -> u64 = upto(BOUND).fold(k, (a, x) -> a.wrappingMul(x))\n\n" +
+    val upto = "use std.io.Console\n\n" +
+      "fn sum(n: u64, k: u64) -> u64 = FoldingSequence.indices(BOUND).fold(k, (a, x) -> a.wrappingMul(x))\n\n" +
       "fn main() -> () with Console = Console.printLine(sum(4.saturatingAdd(1), 1).show())\n"
     val hinted = (bound: String) =>
       "!llvm\\.loop !(\\d+)".r.findAllIn(ir(s"unroll_$bound", upto.replace("BOUND", bound), Mode.Default)).toList

@@ -266,10 +266,8 @@ class GpuSuite extends munit.FunSuite, MatrixTests:
       "gpu_oom.fixed",
       """use std.io.Console
         |
-        |fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-        |
         |fn main() -> () with Console + Overflow =
-        |    let xs = upto(4000000)
+        |    let xs = FoldingSequence.indices(4000000)
         |    Console.printLine(xs.fold(0, (a, x) -> a + x).show())
         |    Console.printLine(xs.fold(0, (a, x) -> a + 1).show())
         |""".stripMargin
@@ -308,19 +306,20 @@ class GpuSuite extends munit.FunSuite, MatrixTests:
       "gpu_deep_sum.fixed",
       """use std.io.Console
         |
-        |fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-        |
         |rec fn sum(xs: List of u64) -> u64 with Overflow =
         |    match xs:
         |        List.Cons(x, r) => x + sum(r)
         |        List.Nil => 0
         |
         |fn main() -> () with Console + Overflow =
-        |    Console.printLine(sum(upto(2000)).show())
+        |    Console.printLine(sum(FoldingSequence.indices(2000)).show())
         |""".stripMargin
     )
     assertEquals(sameAsNative(src, Mode.Default)._2, "1999000\n")
-    val deep = ir(SourceFile.fromString("gpu_too_deep.fixed", src.content.replace("upto(2000)", "upto(50000)")))
+    val deep = ir(SourceFile.fromString(
+      "gpu_too_deep.fixed",
+      src.content.replace("FoldingSequence.indices(2000)", "FoldingSequence.indices(50000)")
+    ))
     assertEquals(run(ship(deep, dir.resolve("gpu_too_deep"), gpu = false), "")._1, 0, "the host build first ends")
     assertEquals(run(ship(deep, dir.resolve("gpu_too_deep.gpu"), gpu = true), ""), (102, "", "fixed: stack overflow\n"))
 

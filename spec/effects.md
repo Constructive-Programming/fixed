@@ -584,7 +584,7 @@ Celsius satisfies Show:
 **Rule E3.6.e.9 (What a `fold` passes on keeps its size).** (Owner's request of 2026-12-24.) In `x.fold(init, (acc, e) -> body)` and `x.foldRight(init, (e, acc) -> body)` with a lambda written as the argument, `acc` has the size of `init` in every step, and so has the result, where the prover shows that the value of `body` has the size of `init` if `acc` has it. So a step may also build its value anew, `(a, _) -> Updating.tabulate(n, f)` from an `init` of size `n`. For a type that satisfies `Grid` it is both sides. It follows by induction over the steps, and for the `fold` of every type: the type of `acc` is a parameter of the member, so the member has no value of it but `init` and what a step returns.
 
 ```fixed
-fn ones(a: Own) -> Own = upto(a.size()).fold(a, (b, i) -> b.set(i, 1))      // i < a.size(), and b.size() == a.size()
+fn ones(a: Own) -> Own = FoldingSequence.indices(a.size()).fold(a, (b, i) -> b.set(i, 1))      // i < a.size(), and b.size() == a.size()
 ```
 
 The value of `body` has the size of `acc` as a proof of a read sees it (Rule E3.6.e): through `set`, `let`s, calls of functions by name that keep it, inner `fold`s, and every branch of an `if` or a `match`. A step that returns a value of another size, or one whose size nothing states, leaves the size of `acc` unknown, and a `set` in it needs a test. An array inside a tuple that is passed on is not covered *(state of the implementation)*. A `fold` inside a step may need what the outer one passes on to have the size of its `init`; it is shown as part of the outer induction. The compiler types the bodies again when it finds such a `fold`, as it does for a table (Rule E3.6.e.4); the proof for one `fold` never takes the claim it proves.
@@ -596,7 +596,7 @@ data Wave:
     Wave(re: Image, im: Image)
 
 fn apart(n: u64, w: Wave is square(n), i: u64 is indexBelow(n)) -> Wave is square(n) =
-    upto(n).fold(w, (t, x) -> match t:
+    FoldingSequence.indices(n).fold(w, (t, x) -> match t:
         Wave.Wave(re, im) => Wave.Wave(re.set(x, i, 0.0), im.set(x, i, 1.0))      // t.re.width == w.re.width, and so on
     )
 ```
@@ -684,7 +684,7 @@ fn sameSizeAs(a: Line) -> cap of Line =
     prop long: Self.size() == a.size()
 
 fn dot(a: Line, b: is Line + sameSizeAs(a)) -> f64 with Rounding =
-    upto(a.size()).fold(0.0, (s, i) -> s + a.at(i) * b.at(i))        // no `OutOfBounds`
+    FoldingSequence.indices(a.size()).fold(0.0, (s, i) -> s + a.at(i) * b.at(i))        // no `OutOfBounds`
 
 fn both(a: Line, b: Line) -> f64 with Rounding = if a.size() == b.size(): dot(a, b) else: 0.0
 fn wrong(a: Line, b: Line) -> f64 with Rounding = dot(a, b)          // E107
@@ -699,7 +699,7 @@ fn wrong(a: Line, b: Line) -> f64 with Rounding = dot(a, b)          // E107
 
 ```fixed
 fn dot(a: Line, b: is Line + sameSizeAs(a) else OutOfBounds) -> f64 with Rounding =
-    upto(a.size()).fold(0.0, (s, i) -> s + a.at(i) * b.at(i))
+    FoldingSequence.indices(a.size()).fold(0.0, (s, i) -> s + a.at(i) * b.at(i))
 
 fn norm(a: Line) -> f64 with Rounding = dot(a, a)                          // proved: no `OutOfBounds`
 fn both(a: Line, b: Line) -> f64 with Rounding + OutOfBounds = dot(a, b)   // not proved: tested

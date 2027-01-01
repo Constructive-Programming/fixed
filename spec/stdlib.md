@@ -1254,7 +1254,7 @@ cap FoldingSequence extends Sequencing + Folding:
 
 - `Sequencing` does not extend `Folding`, and no type has `FoldingSequence` because it has both: it says so with `satisfies`. `List` and `Array` do.
 - `indices` is not a member of `Sequencing`. A type may satisfy `Sequencing` for one element type alone, as a program's own bytes do (Rule S3.7.a), and such a type has no `Self of u64`. It cannot satisfy `Folding` either (`spec/type_system.md` Rule 5.3).
-- `List.indices(n)` is an `unfold`, which fuses (`spec/type_system.md` Rule 7.4.b). `Array.indices(n)` is a `tabulate`: the array is built.
+- `List.indices(n)` is an `unfold`, which fuses in every package that folds it (`spec/type_system.md` Rule 7.4.b.1). A builder that a library writes need not fuse in the packages that import it. `Array.indices(n)` is a `tabulate`: the array is built.
 
 ### 4.15 `cap Decimal`, `cap ExactDecimal` and `data BigDecimal`
 

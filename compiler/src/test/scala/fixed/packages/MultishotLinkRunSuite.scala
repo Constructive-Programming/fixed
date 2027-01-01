@@ -37,7 +37,7 @@ class MultishotLinkRunSuite extends munit.FunSuite:
     assertEquals(status, 0, errors)
     out
 
-  private def prints(dir: Path, app: Path, lib: Path, expected: String): Unit =
+  private def prints(dir: Path, app: Path, lib: Path, expected: String): Map[String, Long] =
     val exe = dir.resolve("app.bin")
     val link = List("link", app.toString, lib.toString, "-o", exe.toString, "--lock", dir.resolve("l").toString)
     val (code, errors) = quiet(LinkCli.run(link, CommonOptions(), ShipConfig(stats = true)))
@@ -47,6 +47,7 @@ class MultishotLinkRunSuite extends munit.FunSuite:
     val counts = Native.counters(err)
     assertEquals(counts.get("allocs"), counts.get("frees"), s"leak: $err")
     assertEquals(counts.get("frame_allocs"), counts.get("frame_frees"), s"frame leak: $err")
+    counts
 
   private val choice =
     """pub multishot effect Choice:
@@ -73,7 +74,7 @@ class MultishotLinkRunSuite extends munit.FunSuite:
           |""".stripMargin,
         Map("lib" -> lib)
       )
-      prints(dir, app, lib, "3\n")
+      prints(dir, app, lib, "3\n"): Unit
     }
 
   test("a library with its own local capturing handler keeps its prompt and frames distinct from its importer's"):
@@ -97,7 +98,7 @@ class MultishotLinkRunSuite extends munit.FunSuite:
           |""".stripMargin,
         Map("lib" -> lib)
       )
-      prints(dir, app, lib, "3\n1\n")
+      prints(dir, app, lib, "3\n1\n"): Unit
     }
 
   test("a library's fused fold and higher-order callback keep their yield markers across packages"):
@@ -106,13 +107,8 @@ class MultishotLinkRunSuite extends munit.FunSuite:
         """pub multishot effect Choice:
           |    fn choose() -> bool
           |
-          |fn indices(n: u64) -> List of u64 =
-          |    List.unfold(0, (i, build) ->
-          |        if i >= n: List.Nil else: List.Cons(i, build(i + 1))
-          |    )
-          |
           |pub fn fusedFork(depth: u32, x: u32) -> u32 with Choice =
-          |    indices(depth.toU64()).fold(x, (v, _) ->
+          |    FoldingSequence.indices(depth.toU64()).fold(x, (v, _) ->
           |        if Choice.choose(): v.wrappingAdd(1) else: v.wrappingAdd(10)
           |    )
           |
@@ -137,7 +133,38 @@ class MultishotLinkRunSuite extends munit.FunSuite:
           |""".stripMargin,
         Map("lib" -> lib)
       )
-      prints(dir, app, lib, "44\n221\n")
+      prints(dir, app, lib, "44\n221\n"): Unit
+    }
+
+  /** Rule 7.4.b.1, condition 1, and `spec/stdlib.md` Rule S4.14.e: the prelude's `indices` fuses in each package that
+    * folds it. A builder or a consumer that a library writes fuses in that library; from another package the result is
+    * the same, but the list may be built.
+    */
+  test("a fold of `indices` builds no list in a library or its importer; a builder fuses in its own package"):
+    withTempDir("fixed-link-fusion") { dir =>
+      val libSource =
+        """pub fn upto(n: u64) -> List of u64 =
+          |    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
+          |
+          |pub fn sum(xs: List of u64) -> u64 = xs.fold(0, (a, x) -> a.wrappingMul(3).wrappingAdd(x))
+          |
+          |pub fn inside(n: u64) -> u64 = sum(upto(n))
+          |
+          |pub fn counted(n: u64) -> u64 = sum(FoldingSequence.indices(n))
+          |""".stripMargin
+      val lib = compile(dir, "lib", libSource)
+      def cells(name: String, total: String): Long =
+        val at = Files.createDirectories(dir.resolve(name))
+        val source = "use lib.{counted, inside, sum, upto}\nuse std.io.Console\n" +
+          s"fn main() -> () with Console = Console.printLine($total.show())\n"
+        val counts = prints(at, compile(at, "app", source, Map("lib" -> lib)), lib, "10774198961052718292\n")
+        counts("allocs") + counts("frame_allocs")
+      val step = "(0, (a, x) -> a.wrappingMul(3).wrappingAdd(x))"
+      val fused =
+        List("inside(1000)", "counted(1000)", s"FoldingSequence.indices(1000).fold$step")
+      fused.zipWithIndex.foreach((total, i) => assertEquals(cells(s"fused$i", total), 1L, total))
+      val apart = List("sum(upto(1000))", s"upto(1000).fold$step", "sum(FoldingSequence.indices(1000))")
+      apart.zipWithIndex.foreach((total, i) => cells(s"apart$i", total): Unit)
     }
 
   test("a library's unnamed-row higher-order callback keeps its yield marker across packages"):
@@ -164,7 +191,7 @@ class MultishotLinkRunSuite extends munit.FunSuite:
           |""".stripMargin,
         Map("lib" -> lib)
       )
-      prints(dir, app, lib, "221\n")
+      prints(dir, app, lib, "221\n"): Unit
     }
 
   test("a library's `para` whose callback resumes several times keeps its yield markers across packages"):
@@ -200,7 +227,7 @@ class MultishotLinkRunSuite extends munit.FunSuite:
           |""".stripMargin,
         Map("lib" -> lib)
       )
-      prints(dir, app, lib, "52\n")
+      prints(dir, app, lib, "52\n"): Unit
     }
 
   test("a clause that resumes last in a library says nothing of its importer's clause"):
@@ -231,7 +258,7 @@ class MultishotLinkRunSuite extends munit.FunSuite:
           |""".stripMargin,
         Map("lib" -> lib)
       )
-      prints(dir, app, lib, "272\n")
+      prints(dir, app, lib, "272\n"): Unit
     }
 
   test("a failure after a resumption reaches the handler of its shot"):
@@ -261,7 +288,7 @@ class MultishotLinkRunSuite extends munit.FunSuite:
           |""".stripMargin,
         Map("lib" -> lib)
       )
-      prints(dir, app, lib, "a!b!\n")
+      prints(dir, app, lib, "a!b!\n"): Unit
     }
 
   test("the row of a function that returns a function is its own, and an operation can return one"):
@@ -292,7 +319,7 @@ class MultishotLinkRunSuite extends munit.FunSuite:
           |""".stripMargin,
         Map("lib" -> lib)
       )
-      prints(dir, app, lib, "108;115;\n")
+      prints(dir, app, lib, "108;115;\n"): Unit
     }
 
   test("a package exports codata, whose values its importer observes, stages and makes, with an effect of its own"):
@@ -334,5 +361,5 @@ class MultishotLinkRunSuite extends munit.FunSuite:
           |""".stripMargin,
         Map("lib" -> lib)
       )
-      prints(dir, app, lib, "100\n14\n3060300\n")
+      prints(dir, app, lib, "100\n14\n3060300\n"): Unit
     }

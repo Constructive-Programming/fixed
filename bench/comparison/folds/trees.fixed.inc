@@ -13,11 +13,11 @@ fn check(tree: Tree) -> u64 with Overflow =
 fn main() -> () with Console + Overflow =
     Console.printLine(check(make(18)).show())
     let retained = make(17)
-    let _ = indices(7).fold(131072 is u64, (iterations, i) ->
+    let _ = FoldingSequence.indices(7).fold(131072 is u64, (iterations, i) ->
         let depth = 4 + 2 * i
         Console.printLine(iterations.show())
         Console.printLine(depth.show())
-        let checksum = indices(iterations).fold(0 is u64, (sum, _) -> sum + check(make(depth)))
+        let checksum = FoldingSequence.indices(iterations).fold(0 is u64, (sum, _) -> sum + check(make(depth)))
         Console.printLine(checksum.show())
         iterations / 4
     )

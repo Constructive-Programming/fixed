@@ -26,10 +26,8 @@ fn taken(s: Slot of A, other: A) -> A = match s:
     Slot.Full(a) => a
     Slot.Empty => other
 
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-
 // From a list that one function fills in a loop and another maps.
-fn mapped(n: u64) -> List of (u64 -> u64 with Overflow) = upto(n).map((i) -> if i % 2 == 0: (x) -> x % (i + 11) else: (x) -> x % (i + 21))
+fn mapped(n: u64) -> List of (u64 -> u64 with Overflow) = FoldingSequence.indices(n).map((i) -> if i % 2 == 0: (x) -> x % (i + 11) else: (x) -> x % (i + 21))
 
 // Given to a handler, and returned past it.
 fn thrown(n: u64) -> (u64 -> u64) with Fail of (u64 -> u64) =
@@ -54,5 +52,5 @@ fn main() -> () with Console + Diverge + Overflow =
     Console.printLine(all([after((x) -> x / 2, (x) -> x % 13), after((x) -> x / 3, after((x) -> x % 17, (x) -> x / 2))], 100).show())
     Console.printLine((taken(kept((x) -> x % 51, true), (x) -> x % 52)(100) * 100 + taken(kept((x) -> x % 53, false), (x) -> x % 54)(100)).show())
     Console.printLine((drawn(Small.Small(61), 0, 100) * 100 + drawn(Large.Large(5), 1, 100)).show())
-    let (f, g) = if upto(3).size() == 3: ((x) -> x % 71, (x) -> x % 72) else: ((x) -> x % 73, (x) -> x % 74)
+    let (f, g) = if FoldingSequence.indices(3).size() == 3: ((x) -> x % 71, (x) -> x % 72) else: ((x) -> x % 73, (x) -> x % 74)
     Console.printLine((f(100) * 100 + g(100)).show())
