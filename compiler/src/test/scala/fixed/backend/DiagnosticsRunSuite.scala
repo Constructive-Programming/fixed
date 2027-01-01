@@ -23,11 +23,13 @@ class DiagnosticsRunSuite extends munit.FunSuite, EmitHarness:
     val src =
       """data Pt:
         |    P(a: u64, b: String)
-        |fn half(x: X is Numeric) -> X with Arithmetic =
+        |fn read(r: R is Result of (ParseError, u64)) -> u64 =
         |    let _s = inspect(Pt.P(1, "a"))
-        |    x * 0.5
-        |fn main() -> () with Arithmetic =
-        |    let _h = half(3.0)
+        |    match r:
+        |        Parsed.Ok(v) => v
+        |        Parsed.Err(_) => 0
+        |fn main() -> () =
+        |    let _h = read(u64.parse("3"))
         |    ()
         |""".stripMargin
     val (code, _, err) = run("diag_abandoned", src, "", Mode.Default)

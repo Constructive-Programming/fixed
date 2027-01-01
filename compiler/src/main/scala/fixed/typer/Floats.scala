@@ -33,8 +33,9 @@ object Floats:
     def ordered = Patterns.dataOf(s, s.typeOf(pat).getOrElse(Type.NeverType)).exists(isOrdered(s, _))
     pat match
       case Trees.LiteralPat(_: Trees.FloatLit, span) if !inSubset =>
-        val shown = s.typeOf(pat).map(s.symbols.render).getOrElse("float")
-        s.error(DiagCode.E098, span, s"a float literal pattern on a plain $shown: match the value of `ordered()`")
+        s.typeOf(pat).map(s.symbols.render).fold(s) { shown =>
+          s.error(DiagCode.E098, span, s"a float literal pattern on a plain $shown: match the value of `ordered()`")
+        }
       case p: Trees.DataVariantPat                 => p.fields.getOrElse(Nil).foldLeft(s)(patterns(_, _, ordered))
       case Trees.StructDestructurePat(_, fs, _, _) => fs.foldLeft(s)((si, f) => patterns(si, f._2, ordered))
       case Trees.TuplePat(ps, _)                   => ps.foldLeft(s)(patterns(_, _, false))

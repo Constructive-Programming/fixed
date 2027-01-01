@@ -8,7 +8,7 @@ import fixed.core.{EffectBound, EffectRow, SymbolId, Type, TypeF}
 /** A persistent substitution over [[Type.TypeVar]]s. `bindings` is indexed by variable id (ids are
   * dense); an unbound variable's slot holds the variable itself. A variable may be required to be
   * `Numeric`; a literal's variable carries the type it defaults to when nothing else solves it
-  * (`i64` / `f64`). A float literal's variable may be solved to no primitive type except `f32` or
+  * (`i64` / `f64`), and is solved to a type that has a value for an integer literal (`literals`). A float literal's variable may be solved to no primitive type except `f32` or
   * `f64`; an integer literal that meets it takes the float literal's default: `3 + 2.5` is `f64`,
   * and `x + 2.5` with `x: u64` is a mismatch. A variable instantiated from a bounded type
   * parameter keeps that bound: members resolve on it before it is solved, and every type it is
@@ -34,6 +34,7 @@ final case class Unifier(
     inferredEffects: SymbolId => Boolean = _ => false,
     rowPairs: List[(EffectRow, EffectRow)] = Nil,
     rowParam: (SymbolId, Int) => Option[SymbolId] = (_, _) => None,
+    literals: Type => Boolean = _ => true,
     kin: IntMap[List[Unifier.Kin]] = IntMap.empty,
     reshape: (Type, Type, Type) => Type = (t, _, _) => t,
     generic: SymbolId => Boolean = _ => false,
@@ -51,6 +52,9 @@ final case class Unifier(
       ),
       v
     )
+
+  /** Whether variable `id` is a number's: of a literal, or required to be `Numeric`. */
+  def isNumber(id: Int): Boolean = numericVars.contains(id) || defaults.contains(id)
 
   /** The bound an unsolved variable was instantiated with. */
   def boundsOf(id: Int): List[Type] = varBounds.getOrElse(id, Nil)
@@ -156,7 +160,8 @@ final case class Unifier(
       case (full @ (_: Type.TypeRef | _: Type.CapRef), Type.AppliedVar(x, xs)) => bindHead(x, xs, full, numeric)
 
       /** A bound that is numeric is `Self` of a prop, which a literal takes as it takes a type parameter. */
-      case (bound @ Capabilities(_), Type.TypeVar(y)) if constrained(y) && !numeric(bound) =>
+      case (bound @ Capabilities(_), Type.TypeVar(y))
+          if constrained(y) && !numeric(bound) && !(defaults.contains(y) && literals(bound)) =>
         Right(oblige(Type.TypeVar(y), bound))
       case (Type.TypeVar(x), t)                                     => bind(x, t, numeric)
       case (t, Type.TypeVar(y))                                     => bind(y, t, numeric)
@@ -249,7 +254,7 @@ final case class Unifier(
     * obligation instead and stays unsolved.
     */
   private def constrained(id: Int): Boolean =
-    varBounds.contains(id) || numericVars.contains(id) || defaults.contains(id)
+    varBounds.contains(id) || isNumber(id)
 
   /** `value` must satisfy the expected `bound`: an obligation the capability-closure pass checks
     * once types are solved (`docs/plans/phase-3.1-capability-closure.md` §3.1). An abstract value
@@ -385,7 +390,7 @@ final case class Unifier(
                 .fold(u.defaults)(u.defaults.updated(other, _))
             )
           )
-        case _ if numericVars.contains(id) && !numeric(t) => Left(())
+        case _ if numericVars.contains(id) && !numeric(t) || defaults.contains(id) && !literals(t) => Left(())
 
         /** A float literal's variable at a primitive type other than `f32` or `f64` is a mismatch. */
         case p: Type.PrimType if defaults.get(id).exists(Unifier.isFloat) && !Unifier.isFloat(p) => Left(())
@@ -426,8 +431,8 @@ object Unifier:
     val varBounds = lens[Unifier](_.varBounds)
     val diverging = lens[Unifier](_.diverging)
 
-  /** A primitive type a float literal may take: `Numeric` has no `fromF64` yet (`spec/stdlib.md`
-    * §4.9). At a type parameter it is accepted, and the backend refuses an integer instance.
+  /** A primitive type a float literal may take. That a data type or a type parameter has the literal's value is checked
+    * once types are solved ([[LiteralChecks.pointLiterals]]).
     */
   def isFloat(t: Type): Boolean = t == Type.PrimType("f32") || t == Type.PrimType("f64")
 

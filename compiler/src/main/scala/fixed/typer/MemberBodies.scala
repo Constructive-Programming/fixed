@@ -23,19 +23,17 @@ final case class MemberBodies(symbols: Map[(Span, String), SymbolId], runs: Map[
     runs.get(self -> s.members.identity(member))
 
   /** The body that operator or integer literal `t` runs on a value of type `on`, with its arguments: a member of
-    * `Numeric` (`a + b` its `add`, `-a` its `negate`, a literal its `fromI64`).
+    * `Numeric` (`a + b` its `add`, `-a` its `negate`), or the one that the literal calls.
     */
   def ran(s: TyperState, t: Tree, on: Type): Option[(SymbolId, List[Tree])] =
-    val called = t match
-      case Trees.BinOp(op, l, r, _) => MemberBodies.operators.get(op).map((_, SymKind.Method, List(l, r)))
-      case Trees.UnaryOp(Trees.UnaryOperator.Neg, e, _) => Some(("negate", SymKind.Method, List(e)))
-      case lit: Trees.IntLit                            => Some(("fromI64", SymKind.StaticMethod, List(lit)))
-      case _                                            => None
+    val called = MemberBodies.literal(t).map(l => (l.cap, l.member, l.args)).orElse(t match
+      case Trees.BinOp(op, l, r, _) => MemberBodies.operators.get(op).map(("Numeric", _, List(l, r)))
+      case Trees.UnaryOp(Trees.UnaryOperator.Neg, e, _) => Some(("Numeric", "negate", List(e)))
+      case _                                            => None)
     for
-      (name, kind, args) <- called
-      numeric <- s.symbols.prelude.get("Numeric")
-      entry <- s.members.definedBy(numeric, kind, name).headOption
-      body <- of(s, on, entry.member.id)
+      (cap, name, args) <- called
+      member <- s.symbols.preludeMember(cap, name)
+      body <- of(s, on, member.id)
     yield body -> args
 
   /** These bodies, the prelude's, with `more`, a program's. */
@@ -43,6 +41,42 @@ final case class MemberBodies(symbols: Map[(Span, String), SymbolId], runs: Map[
 
 object MemberBodies:
   val empty: MemberBodies = MemberBodies(Map.empty, Map.empty)
+
+  /** The static member of the prelude's capability `cap` that a numeric literal calls at a type other than a primitive
+    * one (`spec/stdlib.md` §4.9), and its arguments. The sign before a literal is a part of it, but before zero it is
+    * a negation, whose result is `-0.0` at a type that has it.
+    */
+  final case class Literal(cap: String, member: String, args: List[Trees.IntLit | Trees.StringLit])
+
+  def literal(t: Tree): Option[Literal] = Number.unapply(t).map(called(_, _))
+
+  /** [[literal]] of the literal `l` whose value with its sign is `v`. */
+  def called(v: BigDecimal, l: Trees.IntLit | Trees.FloatLit): Literal = l match
+    case Trees.IntLit(_, at) if v.isValidLong =>
+      Literal("FromInteger", "fromI64", List(Trees.IntLit(v.toBigInt, at)))
+    case _ => decimal(v, l.span)
+
+  /** A numeric literal with its sign, as its value and the literal without the sign. */
+  object Number:
+    def unapply(t: Tree): Option[(BigDecimal, Trees.IntLit | Trees.FloatLit)] = t match
+      case l: Trees.IntLit   => Some(BigDecimal(l.value) -> l)
+      case l: Trees.FloatLit => Some(l.value -> l)
+      case Trees.UnaryOp(Trees.UnaryOperator.Neg, l: (Trees.IntLit | Trees.FloatLit), _) =>
+        unapply(l).collect { case (v, _) if v != 0 => -v -> l }
+      case _ => None
+
+  /** `v` by its digits and its power of ten, or where an `i64` does not hold its digits, by its text, and by the first 17
+    * of them and a 1 for the others, the last of which is not 0.
+    */
+  private def decimal(v: BigDecimal, at: Span): Literal =
+    val d = v.bigDecimal.stripTrailingZeros
+    val (digits, power) = (BigInt(d.unscaledValue), -BigInt(d.scale))
+    def integers(ns: BigInt*) = ns.toList.map(Trees.IntLit(_, at))
+    if digits.isValidLong then Literal("FromDecimal", "fromDecimal", integers(digits, power))
+    else
+      val cut = digits.abs.toString.length - 17
+      val first = digits / BigInt(10).pow(cut) * 10 + digits.signum
+      Literal("FromDecimal", "fromText", Trees.StringLit(s"${digits}e$power", at) :: integers(first, power + cut - 1))
 
   /** The member of `Numeric` that each arithmetic operator runs. */
   val operators: Map[Trees.BinOperator, String] =

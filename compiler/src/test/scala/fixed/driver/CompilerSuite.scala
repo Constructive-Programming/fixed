@@ -8,7 +8,7 @@ import fixed.core.Type
 import fixed.diagnostics.{DiagCode, Diagnostic, Severity}
 import fixed.source.{SourceFile, Span}
 
-class CompilerSuite extends munit.FunSuite:
+class CompilerSuite extends SlowTests:
 
   /** `fixed <args>`: its exit code, standard output and standard error. */
   private def runMain(args: String*): (Int, String, String) =

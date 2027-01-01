@@ -89,23 +89,27 @@ private[backend] trait Operators:
       ownScalar(typeOf(b.lhs, sc), member).map(f => bind(f(operands), b, sc)(negated(negate, b, sc)(k)))
     )
 
-  /** Integer literal `l` lowered with value `v`, which includes a leading `-` (but not on `0`, whose
-    * negation is a float's `-0.0`), so that at a type parameter `-9223372036854775808` reaches
-    * `fromI64` as the most negative `i64` instead of wrapping before it is negated.
+  /** Number literal `l` lowered with value `v`, which includes a leading `-` (but not on `0`,
+    * whose negation is a float's `-0.0`), so that at a type parameter `-9223372036854775808` reaches `fromI64` as the
+    * most negative `i64` instead of wrapping before it is negated: a constant at a type of the machine, and at any other
+    * the call of the member that it stands for.
     */
-  private[backend] def intLit(v: BigInt, l: Trees.IntLit, sc: Scope)(k: K): Expr =
-    val t = typeOf(l, sc)
-    ctype(t, l.span) match
-      case f: CType.Float                                             => k(Atom.FloatC(BigDecimal(v), f))
-      case _: CType.Slot | CType.Boxed | _: CType.Imm | _: CType.Flat =>
-        val n = Atom.IntC(v, CType.Int(64, signed = true))
-        tableCall(TableCall(t, symbols.prelude("FromInteger"), "fromI64", List(n)), l, sc)(k)
-
-      /** In a clone, a literal of a type parameter that does not fit the instance's type: `fromI64` overflows. */
-      case CType.Int(bits, signed) if !Arith.fits(v, bits, signed) =>
-        val n = Atom.IntC(v, CType.Int(64, signed = true))
-        bind(Rhs.Prim(PrimOp.Checked(PrimOp.Convert, position(l.span), true, false), List(n)), l, sc)(k)
-      case c => k(Atom.IntC(v, c))
+  private[backend] def numberLit(v: BigDecimal, l: Trees.IntLit | Trees.FloatLit, sc: Scope)(k: K): Expr =
+    (ctype(typeOf(l, sc), l.span), l) match
+      case (c: CType.Float, _)                    => k(Atom.FloatC(v, c))
+      case (c: CType.Int, Trees.IntLit(_, where)) =>
+        /** In a clone, a literal of a type parameter that does not fit the instance's type: `fromI64` overflows. */
+        if Arith.fits(v.toBigInt, c.bits, c.signed) then k(Atom.IntC(v.toBigInt, c))
+        else
+          val n = Atom.IntC(v.toBigInt, CType.Int(64, signed = true))
+          bind(Rhs.Prim(PrimOp.Checked(PrimOp.Convert, position(where), true, false), List(n)), l, sc)(k)
+      case _ =>
+        val call = MemberBodies.called(v, l)
+        val args = call.args.map {
+          case Trees.IntLit(n, _)    => Atom.IntC(n, CType.Int(64, signed = true))
+          case Trees.StringLit(s, _) => Atom.StrC(s)
+        }
+        tableCall(TableCall(typeOf(l, sc), symbols.prelude(call.cap), call.member, args), l, sc)(k)
 
   private[backend] def unaryOp(u: Trees.UnaryOp, sc: Scope)(k: K): Expr =
     val op = u.op match

@@ -60,8 +60,9 @@ private[typer] object ValueArguments:
     case (Type.ValueArg(SymbolicTerm.LitString(_)), _)               =>
       s.symbols.prelude.get("String").exists(ty == Type.TypeRef(_, Nil))
     case (Type.ValueArg(SymbolicTerm.BoundVar(q)), _)                                       => s.symbols(q).info == ty
-    case (Type.ValueArg(_: (SymbolicTerm.LitInt | SymbolicTerm.LitFloat)), _: Type.TypeRef) => Members.isNumeric(s, ty)
-    case _                                                                                  => false
+    case (Type.ValueArg(_: (SymbolicTerm.LitInt | SymbolicTerm.LitFloat)), _: Type.TypeRef) =>
+      Members.takesLiterals(s, ty)
+    case _ => false
 
   /** The literal that `t` is, at `at`. */
   private def literal(t: SymbolicTerm, at: Span): Option[Tree] =

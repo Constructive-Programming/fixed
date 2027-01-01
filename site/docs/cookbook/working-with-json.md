@@ -168,11 +168,33 @@ fn price(text: String) -> Decimal64 with Rounding =
     Decimal64.parse(text).fold((d) -> d, (_) -> Decimal64.fromI64(0))
 
 fn main() -> () with Console + Arithmetic =
-    let total = price("19.99") * price("3")
+    let total = price("3") * 19.99                            // the literal is a Decimal64
     Console.printLine(total.show())                           // prints 59.97
     match Json.Number(total):                                 // a Json number that is a Decimal64
         Json.Number(n) => Console.printLine(n.isInteger().show()) // prints false
         _ => Console.printLine("not a number")
+```
+
+A literal with a point or an exponent (`2.5e-7`) takes the type its place asks
+for, `f64` where nothing does, and at `Decimal64` or `BigDecimal` it is the
+decimal written: `0.1` there is 0.1, and was never a float. It may have any
+number of digits, and `BigDecimal` keeps them all. Such a literal calls
+`fromDecimal` of `FromDecimal`, so generic code that writes one asks for it, and
+a type of your own may satisfy it ([`stdlib.md` §4.9](../stdlib.md)):
+
+```fixed
+fn half(x: N is Numeric + FromDecimal) -> N with Arithmetic = x * 0.5
+```
+
+`x.roundTo(2)` rounds to two digits after the point, and `x.fixed(2)`, or `%.2f`
+in an `f"…"`, writes two. The type keeps no zeros at the end, so `1.50` and
+`1.5` are one value, and the count of digits belongs to the text
+([`stdlib.md` Rules S4.9.o and S4.20.h](../stdlib.md)):
+
+```fixed
+fn receipt(net: Decimal64) -> String with Overflow + Rounding =
+    let gross = (net * 1.21).roundTo(2)
+    f"net $net%.2f, gross $gross%.2f"                         // receipt(12.5): net 12.50, gross 15.12
 ```
 
 `Decimal64` satisfies both `Numeric` and `Decimal` (they share

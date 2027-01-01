@@ -912,7 +912,7 @@ object Totality:
             case Eq | Neq => inference.derivedNamed("eq")
             case Lt | Gt  => inference.derivedNamed("lt", "compare")
             case Le | Ge  => inference.derivedNamed("le", "compare")
-            case _        => MemberBodies.operators.get(op).toList.flatMap(inference.preludeMember("Numeric", _))
+            case _ => MemberBodies.operators.get(op).flatMap(s.symbols.preludeMember("Numeric", _)).map(_.id).toList
 
           /** `l > r` and `l >= r` compare `r` with `l`. */
           val operands = if op == Gt || op == Ge then List(rhs, lhs) else List(lhs, rhs)
@@ -921,17 +921,16 @@ object Totality:
           go(lhs)
           go(rhs)
 
-        /** `-1` is a literal (`fromI64(-1)`), as the backend builds it, not a negation. */
-        case u @ Trees.UnaryOp(Trees.UnaryOperator.Neg, operand, _) if !operand.match
-              case l: Trees.IntLit => l.value != 0
-              case _               => false
-            =>
-          inference.preludeMember("Numeric", "negate").foreach(capMember(_, u.span, List(operand)))
+        /** A numeric literal, with its sign, calls a member of its type, if that is a data type or a type parameter. */
+        case l if MemberBodies.literal(l).isDefined =>
+          for
+            call <- MemberBodies.literal(l)
+            if !typeAt(c, l).exists { case _: Type.PrimType => true; case _ => false }
+            member <- s.symbols.preludeMember(call.cap, call.member)
+          do capMember(member.id, l.span, call.args)
+        case u @ Trees.UnaryOp(Trees.UnaryOperator.Neg, operand, _) =>
+          s.symbols.preludeMember("Numeric", "negate").foreach(m => capMember(m.id, u.span, List(operand)))
           go(operand)
-
-        /** An integer literal at a program's type that satisfies `Numeric`, or at a type parameter, is its `fromI64`. */
-        case l: Trees.IntLit if !typeAt(c, l).exists { case _: Type.PrimType => true; case _ => false } =>
-          inference.fromI64.foreach(capMember(_, l.span, List(l)))
         case _ => Trees.children(t).foreach(go)
 
     /** The statements of a block in order: a `let` binds for the statements after it, and a

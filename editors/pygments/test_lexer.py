@@ -47,6 +47,12 @@ def test_names_and_primitive_types():
     assert tokens("u64x")[0] == (Name, "u64x")
 
 
+def test_numbers():
+    for number in ("1.5", "1e21", "2.5E-3", "6.02e+23"):
+        assert tokens(number) == [(Number.Float, number)], number
+    assert tokens("42") == [(Number.Integer, "42")]
+
+
 def test_contextual_modifiers():
     declaration = Keyword.Declaration
     assert tokens("singular cap Resource")[0] == (declaration, "singular")

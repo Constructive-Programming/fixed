@@ -78,7 +78,7 @@
         },
         {
           className: "number",
-          begin: /\b\d[\d_]*(?:\.\d[\d_]*(?:[eE][+-]?\d+)?)?\b/,
+          begin: /\b\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?\b/,
         },
         sequence([/\bSelf\b/, /\s*\.\s*/, /\bfn\b/, /\s+/, LOWER], { 1: "built_in", 3: "keyword", 5: "title.function" }),
         sequence([/\bsingular\b/, /\s+/, /\bcap\b/, /\s+/, UPPER], { 1: "keyword", 3: "keyword", 5: "title.class" }),
