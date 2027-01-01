@@ -57,6 +57,8 @@ final case class Analysed(
     laws: Map[String, String] = Map.empty,
     /** What a package ships for a link to compile with its callers. */
     early: Option[Early] = None,
+    /** The functions of imported packages whose code this has copies of, by package. */
+    copied: Map[String, Set[String]] = Map.empty,
     infer: List[Fn] => DemandTable = Demands.untyped(_).run()
 ):
   /** Function `f` as a diagnostic names it: a nested function by its name in the source. */
@@ -84,7 +86,8 @@ final case class Analysed(
   * `localClauses` off (`--no-local-clauses`), no handler runs its clauses without a saved continuation
   * ([[LocalClauses]]); with `loans` off (`--no-loans`, `--dev`) no frame cell borrows ([[Loans]]), and with `frameReuse`
   * off (`--no-frame-reuse`) none goes to a function that rebuilds it in place ([[Frames]]), all three for measurement and
-  * differential testing. With `internal` off (the
+  * differential testing; with `fuseImports` (`--fuse-imports`) lists fuse with the code of imported packages, which a
+  * package then has copies of ([[ImportFusion]]). With `internal` off (the
   * `--stats` build) every function keeps external linkage ([[EmitLLVM.linkage]]), so that `perf`
   * and `objdump` see each one.
   */
@@ -102,7 +105,8 @@ final case class Mode(
     recursiveInline: Boolean = true,
     loans: Boolean = true,
     frameReuse: Boolean = true,
-    localClauses: Boolean = true
+    localClauses: Boolean = true,
+    fuseImports: Boolean = false
 ):
 
   /** This mode for a build for `target`: a GPU runs one lane (`spec/memory_management.md` Rule MM16.4). */
@@ -341,13 +345,22 @@ object Backend:
       owning: Boolean = true,
       flat: Boolean = true,
       recursiveInline: Boolean = true,
-      localClauses: Boolean = true
+      localClauses: Boolean = true,
+      imports: List[ImportFusion.Import] = Nil
   ): Either[List[Diagnostic], Analysed] = Deep.run {
     Specialise(unit, budget, fusion, scalar, roots, checking, selections, flat).flatMap { s =>
       val passes = Passes(budget, ownership, steps, owning, recursiveInline, localClauses)
       val early = unit.packageName.filter(_ => fusion).flatMap(Early.of(s.fns, s.lower, _))
-      val fused = if fusion then CodataFusion(s.fns, s.lower) else s.fns
-      analysed(unit, s, fused, roots, passes).map(_.copy(early = early))
+      val joined =
+        for
+          pkg <- unit.packageName if fusion && flat
+          made <- ImportFusion(s.fns, s.lower, pkg, imports)
+        yield made
+      val fns = joined.fold(s.fns)(_.fns)
+      val fused = if fusion then CodataFusion(fns, s.lower) else fns
+      analysed(unit, s, fused, roots, passes).map(
+        _.copy(early = early, copied = joined.fold(Map.empty[String, Set[String]])(_.copied))
+      )
     }
   }
 
@@ -361,7 +374,7 @@ object Backend:
     */
   def fused(parts: List[Early], unit: Checked, internal: Boolean): Either[String, Linked] = Deep.run {
     for
-      (fns, lower) <- Early.linked(parts, (shapes, first) => Lower(unit, flat = true, shapes = shapes, firstId = first))
+      (fns, lower) <- Early.linked(parts, (shapes, first) => Lower(unit, flat = true, known = shapes, firstId = first))
       s = Specialise.Result(lower, fns, Map.empty, Map.empty)
       said = (ds: List[Diagnostic]) => ds.map(_.message).mkString("; ")
       a <- analysed(unit, s, CodataFusion(fns, lower), Nil, Passes()).left.map(said)

@@ -26,6 +26,7 @@ object CliParser:
     "--no-ownership-clones",
     "--no-frames",
     "--no-fusion",
+    "--fuse-imports",
     "--no-scalar",
     "--no-step-copies",
     "--no-parallel",
@@ -73,6 +74,7 @@ object CliParser:
       noOwnership: Boolean = false,
       noFrames: Boolean = false,
       noFusion: Boolean = false,
+      fuseImports: Boolean = false,
       noScalar: Boolean = false,
       noStepCopies: Boolean = false,
       noParallel: Boolean = false,
@@ -104,6 +106,7 @@ object CliParser:
         ownership = !noOwnership,
         frames = !noFrames,
         fusion = !noFusion,
+        fuseImports = fuseImports,
         scalar = !noScalar,
         parallel = !noParallel,
         flat = !noFlatValues,
@@ -181,6 +184,7 @@ object CliParser:
           |  --no-ownership-clones   Disable non-fip ownership clones
           |  --no-frames             Keep cells on the heap
           |  --no-fusion             Disable unfold/fold fusion
+          |  --fuse-imports          Fuse lists with copies of imported packages' code (packages)
           |  --no-scalar             Disable scalar replacement
           |  --max-step-inline-size=<n>  Bound optional closure step copies
           |  --no-step-copies        Disable optional closure step copies
@@ -423,6 +427,7 @@ object CliParser:
       case "--no-ownership-clones"                      => Right(flags.copy(noOwnership = true))
       case "--no-frames"                                => Right(flags.copy(noFrames = true))
       case "--no-fusion"                                => Right(flags.copy(noFusion = true))
+      case "--fuse-imports"                             => Right(flags.copy(fuseImports = true))
       case "--no-scalar"                                => Right(flags.copy(noScalar = true))
       case "--no-step-copies"                           => Right(flags.copy(noStepCopies = true))
       case "--no-parallel"                              => Right(flags.copy(noParallel = true))

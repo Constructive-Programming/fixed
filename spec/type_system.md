@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.84
+**Status:** Draft v0.5.85
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.39.
 **Last revised:** 2027-01-02
+
+**Changes from v0.5.84.** Rule 7.4.b.1, as built: the compile of an importer fuses with the code of imported packages where `--fuse-imports` asks for it.
 
 **Changes from v0.5.83.** §5.7, item 3 (owner's decision of 2027-01-02): a member that the literal's default type lacks is looked up in the capabilities in scope, and the one that declares it becomes the literal's bound. Before, `3.dbl()` was `T001` where `u64` has `dbl` and `i64` lacks it, also with a `u64` expected.
 
@@ -1497,7 +1499,7 @@ State of the implementation: `typer/Unfolding.scala` chooses the form before the
    - **Empty observable effect rows.** The step of the `unfold` or `unfoldN`, and the function of every `map` between it and the `fold`, have an empty effect row (owner's decision, 2026-11-23). With an effect there, fusion would change the order in which effects are performed: unfused, every step runs before the fold starts; fused, they alternate. A step or `map` function whose integer arithmetic can overflow or divide by zero performs `Overflow` or `DivideByZero` (`spec/effects.md` §3.6), so it is fused only when its row is empty again: the prover removes the effect (`spec/effects.md` Rule E3.6.e), or the function handles the effect itself (owner's decision, 2026-11-23: `docs/decisions/P6-resolution-round-2026-11-20.md`, "Fusion: three points (2026-11-23)"). An `unfoldN` whose step has an empty row has no `Diverge` of its own and is eligible for fusion, while one whose step has any effect (including `Diverge`) is not fused.
    - **No reachable language panic.** The step and every intermediate transformer, together with every known function or callback they call transitively, must be free of reachable language panics, including `unreachable` (Rule 5.6) and calls to an `impossible` constructor mapping (Rule 8.2). The analysis follows known callbacks and calls, and treats unknown callbacks, indirect table calls and unrecorded functions conservatively as possibly panicking. A panic path may be discharged only when relevant facts in the facts lane actually exclude that path: only `proved` or explicitly `assumed` props (`spec/properties.md` Rule P7.8), relevant to the value and path, may discharge it (`spec/properties.md` Rule P9.2). Unrelated, open or failed props never discharge a panic; assumptions are the programmer's explicit responsibility as in Rule P7.8.a. The fold's own functions may have effects and may panic; only the producer and transformations before the fold are required to be panic-free.
 
-**Across packages** (owner's decision, 2027-01-01). Condition 1 names functions of the same package, so the rule promises nothing for a builder, consumer or transformer of another one: that package may ship no bodies, and the structure is then built, with the same result. The compiler fuses there where it can. *As built:* a release link that compiles the program as one does (`spec/compilation_model.md` Rule CM8.7, which also says what it leaves built); the compile of an importer and a `--dev` link do not.
+**Across packages** (owner's decision, 2027-01-01). Condition 1 names functions of the same package, so the rule promises nothing for a builder, consumer or transformer of another one: that package may ship no bodies, and the structure is then built, with the same result. The compiler fuses there where it can. *As built:* a release link that compiles the program as one does (`spec/compilation_model.md` Rule CM8.7, which also says what it leaves built). The compile of an importer does with the option `--fuse-imports` (Rule CM7.3.a there), and a `--dev` link of that package then has the loop. Without the option, neither does.
 
 Outside this class the compiler is permitted, but not required, to fuse. A step or a `map` function that reads an array has an empty row where every read in it is proved in range (`spec/stdlib.md` Rule S4.16.e), so it is in the class.
 

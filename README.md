@@ -99,6 +99,8 @@ Compile dependencies first. For example, after `fixed compile lib -o out/lib`, a
 
 After an edit that leaves the public declarations of a library as they were, or adds one, compile only the library and link again: the packages that import it stay valid. If a declaration they were compiled against has changed, the link stops with `L001`, names it, and they must be compiled again ([Rule CM7.1.a](spec/compilation_model.md#71-interface-tier-rule-cm71)).
 
+`fixed compile app -o out/app --fuse-imports` copies the functions of imported packages by which a list of the application fuses, so that a `--dev` link does not build the list either. The importer is then stale also when a body that it copied changes ([Rule CM7.3.a](spec/compilation_model.md#73-body-tier-rule-cm73)).
+
 ### Linking and representation selection
 
 ```sh

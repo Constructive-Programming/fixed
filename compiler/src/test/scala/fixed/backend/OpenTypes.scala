@@ -13,7 +13,7 @@ private[fixed] object OpenTypes:
       parts,
       (shapes, first) =>
         see(shapes)
-        Lower(unit, flat = true, shapes = shapes, firstId = first)
+        Lower(unit, flat = true, known = shapes, firstId = first)
     )
     made.fold(sys.error, identity)
 

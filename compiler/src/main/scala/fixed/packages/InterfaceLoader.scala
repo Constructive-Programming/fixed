@@ -57,7 +57,7 @@ object InterfaceLoader:
       all.toList.sortBy(_._1).map((name, hashes) => (name, hashes, owner))
     )
     val stale = entries.flatMap { (name, hashes, owner) =>
-      byName.get(name).flatMap(now => InterfaceTier.changed(hashes, now.declarations)).map(d =>
+      byName.get(name).flatMap(now => InterfaceTier.changed(hashes, now.now)).map(d =>
         s"dependency `$owner` was compiled against stale `$name`: `$d` has changed"
       )
     }

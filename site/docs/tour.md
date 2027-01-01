@@ -731,6 +731,11 @@ keeps the machine code it made in `out/app/link`. After an edit of one package
 it makes again only what that edit changes. You can delete the folder at any
 time.
 
+To have a list of one package fuse with a function of another in a `--dev`
+build too, compile the package that imports with `--fuse-imports`. It then has
+copies of the library's functions, so an edit of one of them asks for the
+importer to be compiled again: the link says so (`L001`).
+
 More: [Compiling packages](https://github.com/Constructive-Programming/fixed/blob/main/README.md#compiling-packages).
 
 ## One program, three kinds of machine

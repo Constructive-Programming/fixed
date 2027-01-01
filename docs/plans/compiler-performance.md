@@ -421,6 +421,13 @@ Peak memory of a fold over 5,000,000 numbers that crosses two packages, the same
 | `upto(n)` of the library, folded in the application | 154 MB | 9 MB |
 | `sum(indices(n))`, `sum` of the library | 154 MB | 9 MB |
 
+**At the importer.** Since 2027-01-02 the compile of a package does the same with `--fuse-imports`
+([`backend/ImportFusion.scala`](../../compiler/src/main/scala/fixed/backend/ImportFusion.scala), Rule CM7.3.a of
+`spec/compilation_model.md`), for links that do not compile the program as one. The same three programs in a `--dev` link
+take 10 MB with the option and 159 MB without it, and print the same. For the third one, a compile of the application
+takes 145 ms with the option and 141 ms without it, and its `--dev` link 83 and 81 ms (medians of 28, one warm JVM on four
+cores).
+
 Time to compile and link `numbers` (`bench/packages/times.py`, 10 rounds, median of each step, mean over the steps, on a
 busy machine), as a ratio to the compiler before. The control is a second copy of the compiler before:
 

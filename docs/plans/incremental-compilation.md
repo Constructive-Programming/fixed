@@ -156,7 +156,7 @@ Both together bring `ship` of `mri_sense` from 3.0 s to 1.8 s.
 
 Today a comment added to a library makes `link` refuse every package compiled against it (`L001`), although Rule CM6.7 says that such a package need not be compiled again. The interface gets a second hash, over what the compile of an importer reads: the exports, with the facts taken from bodies that are part of them (ownership contracts, effects), and nothing of the sources, the bodies or the code. An importer records that hash, and staleness compares it. `link` reads the code of every package, as today, so it always takes the current bodies.
 
-The compile of an importer reads no bodies today. Once it clones one (Rule CM7.3), it records the hash of that body too.
+The compile of an importer reads no bodies, unless `--fuse-imports` asks for it (since 2027-01-02, Rule CM7.3.a). It then records the hash of each body that it copied too.
 
 This is the first step that reuses work after an edit. It saves little time now, since a small package compiles in 50 ms; what it removes is the need to compile every importer again, in the right order.
 

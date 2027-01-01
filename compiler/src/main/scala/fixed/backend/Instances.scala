@@ -78,15 +78,22 @@ private[backend] object Instances:
   )
 
   /** The functions of `fns`, whose types are `types`, that `roots` reach, with their copies; `cleanups` are the variables
-    * with the evidence of a `Cleanup`.
+    * with the evidence of a `Cleanup`. Of the functions `home`, which the compile of a package has lowered itself, none
+    * is copied, and only the calls in `roots` are of the copies.
     */
-  def apply(fns: List[Fn], roots: List[String], types: Shape.Names, cleanups: Set[String]): Made =
+  def apply(
+      fns: List[Fn],
+      roots: List[String],
+      types: Shape.Names,
+      cleanups: Set[String],
+      home: Set[String] = Set.empty
+  ): Made =
     val base = fns.map(f => f.name -> f).toMap
 
     @annotation.tailrec
     def settle(whole: Set[String]): Made =
       val made = boundary[Outcome] {
-        val maker = Maker(base, types, cleanups, whole)
+        val maker = Maker(base, types, cleanups, whole, home, roots.toSet)
         roots.foreach(maker.instance(_, Nil))
         Right(maker.all)
       }
@@ -96,7 +103,14 @@ private[backend] object Instances:
     settle(Set.empty)
 
   /** `whole`: the functions that have no copies. */
-  final private class Maker(base: Map[String, Fn], types: Shape.Names, cleanups: Set[String], whole: Set[String])(using
+  final private class Maker(
+      base: Map[String, Fn],
+      types: Shape.Names,
+      cleanups: Set[String],
+      whole: Set[String],
+      home: Set[String],
+      roots: Set[String]
+  )(using
       boundary.Label[Outcome]
   ):
     private val made = mutable.LinkedHashMap.empty[String, Fn]
@@ -156,39 +170,41 @@ private[backend] object Instances:
       * made if it is new.
       */
     def instance(f: String, known: List[Option[Known]], facts: Facts = Map.empty): String =
-      val outer = if whole(f) then Map.empty
+      val outer = if whole(f) || home(f) then Map.empty
       else
         lacks(f).flatMap(w =>
           standing(w, mark, facts).filter(_.source.nonEmpty).map(k => w -> k.copy(own = false))
         ).toMap
-      val none = whole(f) || known.forall(_.isEmpty) && outer.isEmpty || origins.sizeIs >= most ||
+      val none = whole(f) || home(f) || known.forall(_.isEmpty) && outer.isEmpty || origins.sizeIs >= most ||
         at.value.count(_.of == f) >= chain
       val key = (f, if none then Nil else known) -> (if none then Map.empty else outer)
-      named.getOrElse(
-        key, {
-          val name = if none then f else s"$f[${origins.count(_._2 == f) + 1}]"
-          val mark = if none then "" else s".c${origins.size}"
-          if !none then origins(name) = f
-          val fn = own(base(f), mark)
-          val taken = fn.params.zip(key._1._2).collect { case (p, Some(k)) => p.name -> k }.toMap
-          idles ++= taken.collect { case (p, Idle) => p }
-          val facts = if whole(f) then Map.empty else loaded(fn.body, taken)
-          val copied = Copied(f, mark, key._2) :: at.value
-          val to = at.withValue(copied)(Fn(
-            name,
-            fn.params.filterNot(p => hidden(facts.get(p.name))).map(placed(_, facts)),
-            Typed(facts).tpe(fn.ret),
-            fn.body
-          ))
-          made(name) = to
-          named(key) = name
-          if !whole(f) then made(name) = to.copy(body = at.withValue(copied)(body(fn.body, facts)))
-          val asIs =
-            if whole(f) then Core.callees(fn.body).filter(base.contains) else Core.tableEntries(made(name).body)
-          at.withValue(Nil)(asIs.foreach(instance(_, Nil)))
-          name
-        }
-      )
+      if home(f) && !roots(f) then f
+      else
+        named.getOrElse(
+          key, {
+            val name = if none then f else s"$f[${origins.count(_._2 == f) + 1}]"
+            val mark = if none then "" else s".c${origins.size}"
+            if !none then origins(name) = f
+            val fn = own(base(f), mark)
+            val taken = fn.params.zip(key._1._2).collect { case (p, Some(k)) => p.name -> k }.toMap
+            idles ++= taken.collect { case (p, Idle) => p }
+            val facts = if whole(f) then Map.empty else loaded(fn.body, taken)
+            val copied = Copied(f, mark, key._2) :: at.value
+            val to = at.withValue(copied)(Fn(
+              name,
+              fn.params.filterNot(p => hidden(facts.get(p.name))).map(placed(_, facts)),
+              Typed(facts).tpe(fn.ret),
+              fn.body
+            ))
+            made(name) = to
+            named(key) = name
+            if !whole(f) then made(name) = to.copy(body = at.withValue(copied)(body(fn.body, facts)))
+            val asIs =
+              if whole(f) then Core.callees(fn.body).filter(base.contains) else Core.tableEntries(made(name).body)
+            at.withValue(Nil)(asIs.foreach(instance(_, Nil)))
+            name
+          }
+        )
 
     /** `facts` with the witnesses and tables that code `e` takes from its closure or computes before any branch ends it: its
       * parameters and its result may be of their types.
@@ -369,7 +385,7 @@ private[backend] object Instances:
             case _                               => rest
         case Rhs.Catch(g, as) if x.ctype == CType.Unit && idle(g, as.map(typed.known)) => done
         case Rhs.CallClosure(c, as, _) if x.ctype == CType.Unit && still(c, as, typed) => done
-        case Rhs.Catch(g, as) if g.startsWith(Cleanups.protect)                        => bounded(x, g, as, b, facts)
+        case Rhs.Catch(g, as) if g.startsWith(Cleanups.protect) && !home(g)            => bounded(x, g, as, b, facts)
         case Rhs.Call(Cleanups.suspend, Nil, true)                                     =>
           body(b, facts) match
             case Let(_, Rhs.Call(Cleanups.resume, List(`x`), true), rest) => rest
@@ -481,7 +497,7 @@ private[backend] object Instances:
                 case Atom.DynTable(l, _) => l.entries(i)._1
                 case l: Atom.StaticTable => l.entries(i)._1
                 case _                   => ""
-              if !base.contains(code) || whole(code) then rhs.mapAtoms(typed.open)
+              if !base.contains(code) || whole(code) || home(code) then rhs.mapAtoms(typed.open)
               else called(code, t :: as, facts, Rhs.Call(_, _, false))
             case _ => rhs.mapAtoms(typed.atom)
         case _: (Rhs.Hole | Rhs.Fill | Rhs.Reuse | Rhs.Closure) => refuse()

@@ -2,10 +2,12 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.71
+**Status:** Draft v0.3.72
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2027-01-02
 **Why this document exists.** Until v0.3 of `spec/memory_management.md` the compilation model was implicit: lowering monomorphised every function from `main`, and code that could not be monomorphised (higher-order code, separate compilation) was a special case handled by class witnesses. This document reverses the default. Every function has one **baseline** version that is polymorphic and passes witnesses, in the style of Neut. Specialised versions are an optimisation added where the compiler can identify the types, ownership and classes that matter. A package cannot know how the rest of the program uses an abstract type it declares, so a choice of representation that depends on that use is made when the application is linked, from summaries, and bound by the linker: **decide late, compile early** (§8). The decisions behind it are recorded in `docs/decisions/P1`–`P6`.
+
+**Changes from v0.3.71.** New Rule CM7.3.a (owner's decision of 2027-01-01): with `--fuse-imports`, the compile of a package copies the functions of imported packages by which its lists fuse. Rule CM7.1.a: such a package is stale when one of the bodies it copied changes.
 
 **Changes from v0.3.70.** Rule CM6.3, as built: the code of a package tests for an abort after it calls a function that it is given. Before, a package in which nothing aborts had no such test, and its code ran on after an abort of the caller's function, so some programs printed wrong results. A program of one source, or one that a release link compiles as one (Rule CM8.7), had no such fault.
 
@@ -908,7 +910,7 @@ A satisfaction that is added is not always one more declaration:
 
 A new type can take a name that a signature already uses, such as `List`. The signature is written as before and means another type. That is why the import hash has where each name comes from.
 
-An importer that builds clones of a body into its own code (Rule CM7.3) also records the hash of that body. No compile of a package does so yet.
+An importer that builds clones of a body into its own code (Rule CM7.3) also records the hash of that body, and is stale when the body has another hash now. The message names the function. *As built*, only a compile with `--fuse-imports` does so (Rule CM7.3.a). A package records nothing of bodies that it did not copy, so a change to one of those leaves it valid.
 
 ### 7.2 Props travel as typed expressions (Rule CM7.2)
 
@@ -930,6 +932,14 @@ Present by default. A package ships the **Core of the baseline version** of ever
 - Default-bodied capability methods do not need the body tier to be usable: a satisfying type's table points at the compiled default (Rule CM4.2). They need it only to be specialised.
 
 Bodies ship by default because the application link can only clone what it can read; a package that withholds them gives up specialisation across its edge, not correctness.
+
+**Rule CM7.3.a (Fusion with imported code).** *(Owner's decision of 2027-01-01.)* `fixed compile <package-dir> --fuse-imports` copies a function of an imported package into the importer where a list, or other data, fuses by it (`spec/type_system.md` Rule 7.4.b.1). The program then needs no release link for that fusion: a `--dev` link has it, and so does a program that a release link does not compile as one (Rule CM8.7). The result of the program is the same with the option and without it.
+
+- **The default is off.** With the option, an edit of a body can make an importer stale (Rule CM7.1.a), which without it only a change of a declaration does.
+- **What is copied.** The code comes from the part `fuse` of the package's body tier, with all that the function reaches in its package and, where it calls a function of a third package, the code of that one too. A call by which nothing fuses stays a call of the floor entry. Where nothing fuses, the option changes no file of the importer.
+- **What is recorded.** The interface of each package has the hash of the body of every public function that an importer can copy, over all the code that would be copied. The importer records the hashes of those that it did copy, beside the import hashes of Rule CM7.1.a. The hash does not depend on the rest of the package, so an edit of another function leaves it as it was.
+- **What a release link gets.** The importer ships its Core from before the copies. A release link that compiles the program as one so fuses from the packages' own bodies.
+- **What is not copied.** A function that the part leaves out; one that looks up a handler at run time; one whose package ships no bodies. A `fip fn` of the importer, its lanes, the functions that these call, and calls with a value that has to be released do not fuse with imported code either. The list is then built.
 
 ### 7.4 Nothing else is serialised (Rule CM7.4)
 
