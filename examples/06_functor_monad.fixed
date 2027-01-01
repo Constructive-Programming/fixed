@@ -1,129 +1,76 @@
 // 06_functor_monad.fixed
-// Higher-kinded types: Functor, Monad, do-notation, generic programming.
+// Higher-kinded types (Functor, `Self of B`) and algebraic effects
+// replacing Monad and `do`-notation.
 //
 // Demonstrates:
-//   - HKT syntax: `Self of B` for type-constructor returns
-//   - Functor/Monad capability hierarchy using `extends`
-//   - `satisfies` connecting MyMaybe data type to Optional cap
-//   - `do` notation as sugar for flatMap chains
-//   - Generic functions that work over any Monad
-//   - Auto-derived fold and map; flatMap and pure written in the satisfaction
-//   - match for data types (List), fold for capabilities (Optional)
+//   - HKT syntax: `Self of B` for type-constructor returns (`Functor.map`)
+//   - Auto-derived `map` on user-defined parametric data (`Box of A`) and
+//     prelude containers (`List`, `Optional`)
+//   - Why Fixed has no `do`-notation or `Monad`: algebraic effects (`Fail`,
+//     `DivideByZero`) give direct-style sequencing with ordinary `let`
+//     bindings, and regular `map`/`fold` are already effect-polymorphic
+//   - `match` for data types (`List`), `fold` for capabilities (`Optional`)
 
 use std.io.Console
 
-// --- The capability hierarchy ---
-
-// Functor comes from the prelude (a structure-preserving transformation):
-// `fn map(f: Part -> B) -> Self of B`, where `Part` is the current element
-// type and `Self of B` the container at the new one. The compiler derives
-// `map` for the prelude's Functor only, not for a program's own `cap Functor`.
-
-// Monad: sequencing computations that produce wrapped values.
-// `pure` wraps a value; `flatMap` chains computations.
-cap Monad extends Functor:
-    Self.fn pure(value: Part) -> Self
-    fn flatMap(f: Part -> Self of B) -> Self of B
-
-// --- Optional is a Monad ---
+// --- Higher-kinded Functor (`Self of B`) ---
 //
-// Optional declares some/none/fold as constructor requirements.
-// The compiler auto-derives Functor (map) from the structure; Monad's
-// pure and flatMap are written in the satisfaction below.
+// `Functor` comes from the prelude:
+//   cap Functor:
+//       fn map(f: Part -> B) -> Self of B
+//
+// `Part` is the current element type and `Self of B` is the same container
+// shape holding `B`. The compiler auto-derives `map` for every parametric
+// data type whose structure supports it.
 
-cap Optional extends Monad:
-    Self.fn some(value: Part) -> Self
-    Self.fn none -> Self
-    fn fold(onSome: Part -> R, onNone: () -> R) -> R
+data Box of A:
+    Box(value: A)
 
-// A concrete data type satisfies Optional (and thus Monad + Functor):
-data MyMaybe of A:
-    Just(value: A)
-    Nothing
+// A generic function over any Functor: preserves the container shape `F`
+// while transforming its element type from `A` to `C`.
+fn mapComposed(container: F is Functor of A, f: A -> B, g: B -> C) -> F of C =
+    container.map((x) -> g(f(x)))
 
-MyMaybe satisfies Optional:
-    Just as some
-    Nothing as none
-    Self.fn pure(value: Part) -> Self = MyMaybe.Just(value)
-    fn flatMap(f: Part -> Self of B) = match self:
-        MyMaybe.Just(a) => f(a)
-        MyMaybe.Nothing => MyMaybe.Nothing
-// fold and map are auto-derived from MyMaybe's structure
+// --- Direct-style effects replace Monad + `do`-notation ---
+//
+// In monadic languages, chaining fallible operations requires `Monad`,
+// `flatMap`, `mapM`, `foldM` and `do`-notation. In Fixed, effects compose
+// directly with ordinary `let` bindings, and ordinary `map`/`fold` already
+// carry the callback's effect row `E`.
 
-// --- Generic monadic functions ---
-
-// `M is Monad` — M is a type constructor satisfying Monad.
-// `M of ()` applies M to the unit type.
-fn when(condition: bool, action: M is Monad of ()) -> M of () =
-    if condition:
-        action
-    else:
-        M.pure(())
-
-// Functions in Fixed are total — `sequence` and `foldM` cannot self-recurse.
-// Both are catamorphisms over the input List, so we use List's auto-derived
-// `fold` (catamorphism style: one callback per variant, with recursive
-// positions already folded to the result type R).
-
-fn sequence(list: List of (M is Monad of A)) -> M of (List of A) =
-    list.fold(
-        // Cons(head, tail): `tail` has already been folded to `M of (List of A)`.
-        (head, tailM) ->
-            do:
-                a <- head
-                rest <- tailM
-                M.pure(List.Cons(a, rest)),
-        // Nil:
-        () -> M.pure(List.Nil),
-    )
-
-fn mapM(list: List of A, f: A -> M of B) -> (M is Monad) of (List of B) =
-    sequence(list.map(f))
-
-fn foldM(
-    list: List of A,
-    init: B,
-    f: (B, A) -> M of B,
-) -> (M is Monad) of B =
-    // The natural shape is *right-folded* monadic build-up — but we want a
-    // left-fold-style traversal (apply `f` to elements in order). Express it
-    // as a continuation-passing fold: each Cons callback returns a function
-    // `B -> M of B` that, given the accumulator-so-far, runs `f` then chains
-    // into the tail's continuation.
-    let kont = list.fold(
-        (head, tailKont: B -> M of B) ->
-            (acc: B) ->
-                do:
-                    next <- f(acc, head)
-                    tailKont(next),
-        () -> (acc: B) -> M.pure(acc),
-    )
-    kont(init)
-
-// --- do notation example ---
-
-fn safeDivide(a: f64, b: f64) -> is Optional of f64 with Rounding =
+fn safeDivide(a: f64, b: f64) -> f64 with DivideByZero + Rounding =
     if b.ieeeEq(0.0):
-        Optional.none
+        DivideByZero.divideByZero()
     else:
-        Optional.some(a / b)
+        a / b
 
+// Convert an abortive `DivideByZero` computation into an `Optional` result.
+fn orNone(body: () -> A with DivideByZero + E) -> is Optional of A with E =
+    handle body():
+        DivideByZero.divideByZero() => Optional.none
+        return(v) => Optional.some(v)
+
+// Ordinary `let` bindings replace `do: x <- ...; y <- ...; z <- ...`:
 fn compute() -> is Optional of f64 with Rounding =
-    // `do` desugars to flatMap chains:
-    //   safeDivide(100.0, 3.0).flatMap((x) ->
-    //     safeDivide(x, 2.0).flatMap((y) ->
-    //       safeDivide(y, 7.0).flatMap((z) ->
-    //         Optional.pure(z))))
-    do:
-        x <- safeDivide(100.0, 3.0)
-        y <- safeDivide(x, 2.0)
-        z <- safeDivide(y, 7.0)
-        Optional.pure(x + y + z)
+    orNone(() ->
+        let x = safeDivide(100.0, 3.0)
+        let y = safeDivide(x, 2.0)
+        let z = safeDivide(y, 7.0)
+        x + y + z
+    )
 
-// --- Functor laws (expressed as properties) ---
+// `sequence` for `List of (is Optional of A)`: unwrap every element via `Fail`,
+// and handle the first `none` back to `Optional.none`. Because `List.map` is
+// effect-polymorphic, no separate `mapM` or `foldM` is needed.
+fn allPresent(opts: List of (is Optional of A)) -> is Optional of (List of A) =
+    handle opts.map((o) -> o.fold((v) -> v, () -> Fail.fail(()))):
+        Fail.fail(_) => Optional.none
+        return(xs) => Optional.some(xs)
 
-// fmap id == id
-// fmap (f . g) == fmap f . fmap g
+// Effect-polymorphic fold: stops early on the first division by zero using
+// ordinary `List.fold` — no `foldM` required.
+fn divideAll(start: f64, divisors: List of f64) -> is Optional of f64 with Rounding =
+    orNone(() -> divisors.fold(start, (acc, d) -> safeDivide(acc, d)))
 
 fn main() -> () with Console + Rounding =
     compute().fold(
@@ -131,9 +78,19 @@ fn main() -> () with Console + Rounding =
         () -> Console.printLine("Division by zero encountered"),
     )
 
-    // sequence example: all-or-nothing
     let opts = [Optional.some(1), Optional.some(2), Optional.some(3)]
-    sequence(opts).fold(
+    allPresent(opts).fold(
         (list) -> Console.printLine("All present: ".concat(list.show())),
         () -> Console.printLine("At least one was none"),
+    )
+
+    let boxed = mapComposed(Box.Box(21), (n: u64) -> n.wrappingMul(2), (n: u64) -> n.show())
+    Console.printLine("Boxed: ".concat(boxed.value))
+
+    let listed = mapComposed([1, 2, 3], (n: u64) -> n.wrappingMul(10), (n: u64) -> n.show())
+    Console.printLine("Listed: ".concat(listed.show()))
+
+    divideAll(100.0, [2.0, 5.0, 2.0]).fold(
+        (result) -> Console.printLine("Divided: ".concat(result.show())),
+        () -> Console.printLine("Divided: zero"),
     )

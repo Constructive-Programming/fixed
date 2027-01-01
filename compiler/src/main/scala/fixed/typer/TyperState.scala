@@ -101,8 +101,7 @@ final case class TyperState(
     imported: List[Imports.Laws] = Nil,
     ownLaws: List[(SymbolId, Trees.CapDecl)] = Nil,
     knots: Set[SymbolId] = Set.empty,
-    locals: Map[Span, Option[List[LocalCall]]] = Map.empty,
-    reads: Boolean = false
+    locals: Map[Span, Option[List[LocalCall]]] = Map.empty
 ):
   /** This state with the table `next`, which extends its own, and a type table of its own. */
   def on(next: SymbolTable): TyperState = copy(types = types.copied, symbols = next, members = MemberTables(next))
@@ -131,7 +130,8 @@ final case class TyperState(
       rowVars = symbols(_).kind == SymKind.TypeParam,
       literals = Members.takesLiterals(this, _),
       inferredEffects = Resources.cleanupEffect(symbols).contains,
-      rowParam = Rows.parameter(symbols, _, _)
+      rowParam = Rows.parameter(symbols, _, _),
+      generic = OwnerReads.generic(this, _)
     )
 
   /** Unify `expected` with `actual` without reporting: the extended state, if they unify and every

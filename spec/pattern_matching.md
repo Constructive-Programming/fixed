@@ -491,7 +491,7 @@ The `(p1, p2, ...)` parameter list of an effect-operation clause uses the same p
 
 The `return(Pat) => ...` clause's `Pat` is similarly irrefutable, matching the SUBJECT's normal-completion value.
 
-**Rule M10.1.** A refutable pattern in an operation clause is `error[E090]: refutable pattern in a handler clause`, in a `return` clause ``error[E090]: refutable pattern in a `return` clause``, and in a do-bind `pat <- m` (the pattern matched against `m`'s element type) `error[E090]: refutable pattern in a bind`; each names a value the pattern does not match and is found as in Rule M4.3. As built, `do` is `B005` in the backend, so only the check runs for a do-bind; the parser takes a pattern there where `DoBindStmt` names a `LOWER_IDENT`.
+**Rule M10.1.** A refutable pattern in an operation clause is `error[E090]: refutable pattern in a handler clause`, and in a `return` clause ``error[E090]: refutable pattern in a `return` clause``; each names a value the pattern does not match and is found as in Rule M4.3.
 
 ## 11. Open questions
 

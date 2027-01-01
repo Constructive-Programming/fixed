@@ -257,7 +257,7 @@ class QuantityPhaseSuite extends munit.FunSuite:
       val unit = CompilationUnit(SourceFile.fromString(f, Files.readString(Path.of(f))))
       beforeWalk.foldLeft(unit)((u, phase) => if u.hasErrors then u else phase(u))
     }.filterNot(_.hasErrors)
-    assertEquals(reached.size, 8, "examples 01 to 06, 09 and 10 reach the walk")
+    assertEquals(reached.size, 11, "all 11 examples reach the walk")
     reached.foreach { before =>
       val after = Compiler.quantified(before)
       assert(after.quantities.isDefined, before.source.path)

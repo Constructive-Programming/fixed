@@ -69,16 +69,16 @@ class EffectsSuite extends munit.FunSuite, TyperTestSupport:
   test("handle removes the effects its clauses name, and passes the rest"):
     val decls = ask + "effect Other:\n    fn other -> u64\n"
     val handled =
-      "    handle (do:\n        Other.other\n        Ask.ask(\"q\")\n    ):\n        Ask.ask(p) => resume(1)\n"
+      "    handle (if Other.other == 0: Ask.ask(\"q\") else: 0):\n        Ask.ask(p) => resume(1)\n"
     assertEquals(codes(decls + "fn g() -> u64 with Other =\n" + handled), Nil)
     assertEquals(codes(decls + "fn g() -> u64 =\n" + handled), List(DiagCode.E080))
 
   test("Rules E5.1 & E6.6: returning a function keeps its latent row out of the handle's row"):
     val keep =
       "fn keep(f: () -> u64 with Ask) -> (() -> u64 with Ask) =\n" +
-        "    handle (do:\n        Ask.ask(\"q\")\n        f):\n        Ask.ask(p) => resume(0)\n" +
+        "    handle (if Ask.ask(\"q\") == 0: f else: f):\n        Ask.ask(p) => resume(0)\n" +
         "fn keepIdentity(f: () -> u64 with Ask) -> (() -> u64 with Ask) =\n" +
-        "    handle (do:\n        Ask.ask(\"q\")\n        f):\n        Ask.ask(p) => resume(0)\n        return(v) => v\n"
+        "    handle (if Ask.ask(\"q\") == 0: f else: f):\n        Ask.ask(p) => resume(0)\n        return(v) => v\n"
     assertEquals(codes(ask + keep), Nil)
     val invoked = ask + keep + "fn run(f: () -> u64 with Ask) -> u64 with Ask = keep(f)()\n"
     assertEquals(codes(invoked), Nil)
@@ -96,7 +96,7 @@ class EffectsSuite extends munit.FunSuite, TyperTestSupport:
         "effect ReturnClause:\n    fn op -> u64\n"
     def inner(row: String) =
       decls + s"fn inner() -> u64$row =\n" +
-        "    handle (do:\n        SubjectRest.op\n        Handled.op):\n" +
+        "    handle (if SubjectRest.op == 0: Handled.op else: Handled.op):\n" +
         "        Handled.op() => resume(OpClause.op)\n" +
         "        return(_v) => ReturnClause.op\n"
     assertEquals(codes(inner(" with SubjectRest + OpClause + ReturnClause")), Nil)

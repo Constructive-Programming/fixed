@@ -59,13 +59,18 @@ object Invariants:
       }.flatten
     ).toMap
 
-  /** The props of each cap-generating function (`fn between(lo, hi) -> cap of N = prop …`, `spec/type_system.md` §6.3). */
+  /** The props of each cap-generating function (`fn between(lo, hi) -> cap of N = prop …`) or
+    * parameterized capability sugar (`cap Between(lo, hi) of N: prop …`, `spec/type_system.md` §6.3).
+    */
   def generators(symbols: SymbolTable, declared: Declared): PropsOf =
     declared.flatMap((ts, scope) =>
-      for
-        case f: Trees.FnDecl <- ts if Written.generates(f)
-        id <- scope.get(f.name).filter(symbols(_).kind == SymKind.Fn).toList
-      yield id -> PropDecls.ofFn(f)
+      ts.flatMap {
+        case f: Trees.FnDecl if Written.generates(f) =>
+          scope.get(f.name).filter(symbols(_).kind == SymKind.Fn).map(_ -> PropDecls.ofFn(f))
+        case c: Trees.CapDecl if c.valueParams.nonEmpty =>
+          scope.get(c.name).filter(symbols(_).kind == SymKind.Cap).map(_ -> PropDecls.declaredIn(c.body))
+        case _ => None
+      }
     ).toMap
 
   /** A predicate: a top-level `fn` that gives a `bool` and performs nothing, so that two calls with equal arguments give

@@ -33,7 +33,7 @@
     // `codata`, `rec` and `consume` are contextual and are handled by the modes below.
     const KEYWORDS = {
       keyword:
-        "if else match handle do let resume return " +
+        "if else match handle let resume return " +
         "forall suchThat implies is of with as extends in mod par " +
         "impossible unreachable " +
         "fn cap data effect type prop satisfies use using pub linear affine multishot fip",
@@ -45,7 +45,7 @@
     const FUNCTION_CALL = {
       className: "title.function.invoke",
       begin:
-        /\b(?!(?:if|else|match|handle|do|let|resume|return|forall|suchThat|implies|is|of|with|as|extends|in|mod|par|impossible|unreachable|fn|cap|data|effect|type|prop|satisfies|use|using|pub|linear|affine|multishot|fip|true|false|Self|self)\b)[a-z_][A-Za-z0-9_]*(?=\s*\()/,
+        /\b(?!(?:if|else|match|handle|let|resume|return|forall|suchThat|implies|is|of|with|as|extends|in|mod|par|impossible|unreachable|fn|cap|data|effect|type|prop|satisfies|use|using|pub|linear|affine|multishot|fip|true|false|Self|self)\b)[a-z_][A-Za-z0-9_]*(?=\s*\()/,
       relevance: 0,
     };
 

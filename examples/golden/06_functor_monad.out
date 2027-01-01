@@ -1,0 +1,5 @@
+Result: 52.38095238095238
+All present: Cons(1, Cons(2, Cons(3, Nil)))
+Boxed: 42
+Listed: Cons(10, Cons(20, Cons(30, Nil)))
+Divided: 5.0

@@ -170,7 +170,21 @@ object PropTyper:
     */
   def capProps(s: TyperState, d: Trees.CapDecl): TyperState =
     capNamed(s, d.name) { cap =>
-      val (params, self) = (s.symbols.typeParamsOf(cap), capSelf(s.symbols, cap))
+      val params = s.symbols.typeParamsOf(cap)
+      val self =
+        if d.valueParams.nonEmpty then
+          d.ofParams match
+            case List(Trees.PrimitiveType(n, _)) => Type.PrimType(n)
+            case List(p)                         =>
+              val target = p match
+                case Trees.TypeRef(n, _, _)    => Some(n)
+                case Trees.NamedAlias(n, _, _) => Some(n)
+                case _                         => None
+              target.flatMap(n => params.find(s.symbols(_).name == n).map(Type.TypeRef(_, Nil)))
+                .getOrElse(capSelf(s.symbols, cap))
+            case Nil if d.extendsList.nonEmpty => s.symbols(cap).info
+            case _                             => capSelf(s.symbols, cap)
+        else capSelf(s.symbols, cap)
       props(
         s,
         PropDecls.declaredIn(d.body),

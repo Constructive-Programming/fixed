@@ -360,10 +360,6 @@ object Trees:
 
   final case class ReturnClause(param: Tree, body: Tree, span: Span) extends Tree
 
-  final case class DoExpr(stmts: List[Tree], span: Span) extends Tree
-
-  final case class DoBind(pattern: Tree, expr: Tree, span: Span) extends Tree
-
   /** Lambda. Params may carry optional type annotations and defaults. */
   final case class LambdaExpr(
       params: List[LambdaParam],

@@ -4,23 +4,16 @@
 //
 // Demonstrates:
 //   - `prop` declarations inside capabilities and data types
-//   - Invariants the compiler checks (statically or via testing)
+//   - Invariants the compiler checks statically (or marks assumed/open)
 //   - `forall` quantification over values
-//   - `implies` for conditional properties
-//   - Properties as machine-checked documentation
+//   - `implies` and `suchThat` for conditional properties
 //   - Props composing through `extends`
-//   - Postconditions on functions
 //   - Partial satisfaction with `impossible`
 //   - `fn -> cap`: functions that return capabilities (refinement types)
 //   - Refinement types that constrain without wrapping (zero runtime cost)
-//   - First-class cap generators: pass, compose, return them
 //   - `cap Name(params)` as sugar for `fn name(params) -> cap`
-//   - `type` aliases with cap-generating functions
+//   - Parameterized `type` aliases with cap-generating functions
 //   - Contrast: data Bounded (wrapper) vs fn->cap (refinement)
-//
-// Most of this is specified and not built. The compiler today sends to the
-// static prover only props over bounded integers and `bool`, checks no
-// refinement, and reports errors in this file (README, "Status").
 
 use std.io.Console
 
@@ -28,20 +21,20 @@ use std.io.Console
 // Part 1: Properties on capabilities
 // =========================================================================
 
-// A Sorted collection carries a proof that its elements are in order.
-cap Sorted of (Part is Ord) extends Sequencing:
-    prop sorted: fold(true, (acc, prev, curr) -> acc && prev <= curr)
+// A Sorted collection carries the sortedness obligation; see Part 5
+// (`SortedIndexed`) for the quantified order prop over indexed lookups.
+cap Sorted of (A is Ord) extends Sequencing of A + Folding of A
 
 cap NonEmpty of (A, I is DenseIndex) extends Sized of (A, I):
     prop nonEmpty: forall (c: Self) -> c.size() > 0
 
 // A Stack with properties relating push/pop to size.
-cap Stack extends Sequencing + Sized:
+cap Stack extends Sequencing + Sized of (Part, u64) + Eq:
     fn push(value: Part) -> Self
     fn pop -> Self
 
     prop pushIncrements: forall (s: Self, x: Part) ->
-        s.size < 18446744073709551615 implies s.push(x).size == s.size + 1
+        s.size < u64.max implies s.push(x).size == s.size + 1
 
     prop popDecrements: forall (s: Self) suchThat s.size > 0 ->
         s.pop().size == s.size - 1
@@ -89,47 +82,50 @@ NonEmptyList satisfies Pushed:
 // =========================================================================
 //
 // Function-result postconditions (a `prop result*: ...` at the top of a
-// fn body) are deferred to a future release of Fixed. The sortedness and
-// size invariants that would otherwise be expressed as postconditions on
-// `sort` / `insertSorted` are instead carried by the result type's
-// capability bound — `C is Sorted` already obligates sortedness, and
-// `Sized` props on the cap (§Part 1) carry size-relation invariants.
+// fn body) are deferred to a future release of Fixed. The sortedness
+// obligation is carried by the result type's capability satisfaction
+// (`SortedList satisfies Sorted of A`).
 
-// sort returns a Sorted collection. The `Sorted` cap (Part 1) already
-// declares the sortedness invariant on any value of type `C is Sorted`,
-// so the typer enforces it at the call site without a separate
-// postcondition on this fn.
-fn sort(collection: C is Sequencing + Sized of (A is Ord)) -> C is Sorted =
-    collection.foldRight(C.empty, (x, acc) -> insertSorted(acc, x))
+data SortedList of (A is Ord):
+    SortedList(items: List of A)
 
-// insert into a sorted collection preserves sortedness — again carried
-// by the result type `C is Sorted`. A size-grows-by-one postcondition
-// would be a future-release feature.
-//
-// Implementation: walk the input as a List (concrete, foldable). The
-// fold-left accumulator is (prefix-already-decided-to-keep, inserted?).
-// On each element we either insert `value` before it (if not yet inserted
-// and `value <= e`), or simply append `e` to the prefix. After the fold,
-// if `value` was never inserted (it is the largest), append it.
-fn insertSorted(
-    sorted: C is Sorted of (A is Ord),
-    value: A
-) -> C is Sorted =
-    let initial = (C.empty, false)
+SortedList satisfies Sequencing of A:
+    fn head = self.items.head()
+    fn tail = SortedList.SortedList(self.items.tail())
+    Self.fn cons(h: A, t: is Sequencing of A) =
+        SortedList.SortedList(List.Cons(h, List.Nil))
+    Self.fn empty = SortedList.SortedList(List.Nil)
+
+SortedList satisfies Folding of A:
+    fn fold(consume init: R, f: (R, A) -> R) = self.items.fold(init, f)
+    fn foldRight(consume init: R, f: (A, R) -> R) = self.items.foldRight(init, f)
+
+SortedList satisfies Sorted of A
+
+fn reverseList(xs: List of A) -> List of A =
+    xs.fold(List.Nil, (acc, x) -> List.Cons(x, acc))
+
+// Insert into a sorted list preserving order.
+fn insertSorted(sorted: List of (A is Ord), value: A) -> List of A =
+    let initial = (List.Nil, false)
     let folded = sorted.fold(initial, (acc, e) ->
         let (out, inserted) = acc
         if inserted:
-            (C.cons(e, out), true)
+            (List.Cons(e, out), true)
         else if value <= e:
-            (C.cons(e, C.cons(value, out)), true)
+            (List.Cons(e, List.Cons(value, out)), true)
         else:
-            (C.cons(e, out), false)
+            (List.Cons(e, out), false)
     )
     let (out, inserted) = folded
     if inserted:
-        reverse(out)
+        reverseList(out)
     else:
-        reverse(C.cons(value, out))
+        reverseList(List.Cons(value, out))
+
+// sort returns a SortedList (which satisfies Sorted).
+fn sort(collection: C is Sequencing of (A is Ord) + Folding of A + Sized of (A, u64)) -> SortedList of A =
+    SortedList.SortedList(collection.foldRight(List.Nil, (x, acc) -> insertSorted(acc, x)))
 
 // `Bounded`'s `of` value-params (lo, hi) are *type-level indices* — different
 // bounds give different types (`Bounded of (i64, 0, 10)` is not the same type
@@ -148,11 +144,6 @@ fn clampUnit(value: N is Numeric + Ord) -> Bounded of (N, 0, 10) with Arithmetic
     if value < 0: Bounded.Bounded(0)
     else if value > 10: Bounded.Bounded(10)
     else: Bounded.Bounded(value)
-
-// The arguments of a refinement are constants (spec/type_system.md Rule
-// 6.3.3). Bounds that are values of the run cannot be typed yet (OQ-T3):
-// `clamp` in Part 8 and `validateWith` in Part 9 are kept from an earlier
-// version and are not legal under that rule.
 
 // =========================================================================
 // Part 5: Properties composing through `extends`
@@ -181,20 +172,26 @@ fn median(collection: C is SortedNonEmpty of (N is Ord, I is DenseIndex)) -> N w
 fn between(min: N is Ord, max: N) -> cap of N =
     prop inRange: min <= Self && Self <= max
 
+fn atLeast(lo: N is Ord) -> cap of N =
+    prop ge: Self >= lo
+
 fn positive() -> cap of (N is Numeric + Ord) =
     prop positive: Self > 0
 
-fn nonZero() -> cap of (N is Numeric) =
+fn nonNegative() -> cap of (N is Numeric + Ord) =
+    prop nonNegative: Self >= 0
+
+fn nonZero() -> cap of (N is Numeric + Eq) =
     prop nonZero: Self != 0
 
 fn maxLength(limit: u64) -> cap extends Sized =
-    prop bounded: size <= limit
+    prop bounded: Self.size() <= limit
 
 fn minLength(limit: u64) -> cap extends Sized =
-    prop bounded: size >= limit
+    prop bounded: Self.size() >= limit
 
-fn multipleOf(divisor: N is Numeric) -> cap of N =
-    prop multiple: self.wrappingRem(divisor) == 0    // E103: on N it may perform DivideByZero
+fn multipleOf(divisor: i64 is nonZero()) -> cap of i64 =
+    prop multiple: Self.wrappingRem(divisor) == 0
 
 // Sugar form — `cap Name(params)` desugars to `fn name(params) -> cap`
 cap Between(min: N is Ord, max: N) of N:
@@ -206,12 +203,12 @@ cap Between(min: N is Ord, max: N) of N:
 
 type Port = u16 + between(1, 65535)
 type Percentage = u8 + between(0, 100)       // a float has no `<=` (spec/stdlib.md Rule S4.9.f)
-type Username = String + minLength(3) + maxLength(32)
+type Username = Bytes + minLength(3) + maxLength(32)
 type EvenNumber = i64 + multipleOf(2)
 
 // Parameterized type aliases
 type PortRange(min: u16, max: u16) = u16 + between(min, max)
-type BoundedString(max: u64) = String + maxLength(max)
+type BoundedBytes(max: u64) = Bytes + maxLength(max)
 type Clamped(lo: N is Numeric + Ord, hi: N) = N + between(lo, hi)
 
 // =========================================================================
@@ -221,55 +218,49 @@ type Clamped(lo: N is Numeric + Ord, hi: N) = N + between(lo, hi)
 fn validateAge(age: N is Numeric + between(0, 150)) -> N =
     age
 
-// Not legal under Rule 6.3.3: `lo` and `hi` are parameters, not constants.
-fn clamp(value: N is Numeric + Ord, lo: N, hi: N) -> N is between(lo, hi) =
+// Uses the `cap Between(min, max)` sugar directly as a refinement.
+fn checkPercent(p: u8 is Between(0, 100)) -> u8 =
+    p
+
+// Rule 6.3.3: refinements may name the function's own parameters (`lo`, `hi`).
+fn clamp(value: i64, lo: i64, hi: i64 is atLeast(lo)) -> i64 is between(lo, hi) =
     if value < lo: lo
     else if value > hi: hi
     else: value
 
+// Proving `denominator != 0` via `nonZero()` discharges `DivideByZero` statically.
 fn safeDivide(
-    numerator: N is Numeric,
-    denominator: N is nonZero(),
-) -> N with Arithmetic =
+    numerator: i64,
+    denominator: i64 is nonZero(),
+) -> i64 with Overflow =
     numerator / denominator
 
+// Element refinements on arrays (`Array of (u64 is between(0, 100))`).
 fn sumBounded(
-    numbers: C is Folding of (N is Numeric + between(0, 100)),
-) -> N with Arithmetic =
+    numbers: Array of (u64 is between(0, 100)),
+) -> u64 with Overflow =
     numbers.fold(0, (acc, x) -> acc + x)
 
-fn abs(n: N is Numeric + Ord) -> N is positive() with Arithmetic =
+fn abs(n: i64) -> i64 is nonNegative() with Overflow =
     if n < 0: -n else: n
 
-fn parsePort(s: String) -> N is PortRange(1024, 49151) with Fail of String =
-    let n = parseU16(s)
+fn parsePort(s: String) -> u16 is PortRange(1024, 49151) with Fail of String =
+    let n = u16.parse(s).fold(
+        (v) -> v,
+        (_) -> Fail.fail("invalid port"),
+    )
     if n < 1024: Fail.fail("port too low")
     else if n > 49151: Fail.fail("port too high")
     else: n
 
-fn readUsername() -> S is BoundedString(32) with Console + Decode + Fail of String =
-    let name = Console.readLine()
-    if name.size > 32: Fail.fail("too long")
+fn readUsername() -> is Bytes + BoundedBytes(32) with Console + Decode + Fail of String =
+    let name = Console.readLine().bytes()
+    if name.size() > 32: Fail.fail("too long")
     else: name
 
 // =========================================================================
-// Part 9: First-class cap generators
+// Part 9: Composing cap generators
 // =========================================================================
-
-// Not legal under Rule 6.3.3: a generator parameter cannot be applied in a
-// bound (spec/type_system.md §6.3, "Higher-order positions"). The owner
-// decided to remove this example
-// (docs/decisions/P6-resolution-round-2026-11-20.md); it stays until the
-// file is next revised.
-fn validateWith(
-    value: N is Numeric,
-    constraint: (N, N) -> cap of N,
-    lo: N,
-    hi: N,
-) -> N is constraint(lo, hi) with Fail of String =
-    if value < lo: Fail.fail("too low")
-    else if value > hi: Fail.fail("too high")
-    else: value
 
 fn strictBetween(min: N is Ord, max: N) -> cap of N =
     prop inRange: min < Self && Self < max    // strict inequality
@@ -281,7 +272,7 @@ fn boundedPositive(lo: N is Numeric + Ord, hi: N) -> cap of N =
 
 // The input of `sort`. The result is no `List` by name: the
 // caller of `sample` picks `C`, here one that also satisfies `sort`'s bounds.
-fn sample() -> C is Sequencing + Sized of i64 =
+fn sample() -> C is Sequencing of i64 + Folding of i64 + Sized of (i64, u64) =
     C.cons(5, C.cons(2, C.cons(8, C.cons(1, C.cons(9, C.cons(3, C.empty))))))
 
 // =========================================================================
@@ -292,7 +283,7 @@ fn main() -> () with Console + Arithmetic =
     // --- Properties ---
     let numbers = sample()
     let sorted = sort(numbers)
-    Console.printLine("Sorted: ".concat(sorted.show()))
+    Console.printLine("Sorted: ".concat(sorted.items.show()))
 
     let bounded = clampDefault(42)
     Console.printLine("Clamped 42 to default [16,24]: ".concat(bounded.value.show()))
@@ -307,6 +298,9 @@ fn main() -> () with Console + Arithmetic =
     let age = validateAge(25)
     Console.printLine("Valid age: ".concat(age.show()))
 
+    let pct = checkPercent(75)
+    Console.printLine("Percent: ".concat(pct.show()))
+
     let clamped = clamp(42, 0, 10)
     Console.printLine("Clamped 42 to [0,10]: ".concat(clamped.show()))
 
@@ -316,11 +310,6 @@ fn main() -> () with Console + Arithmetic =
     let positiveVal = abs(-5)
     Console.printLine("abs(-5) = ".concat(positiveVal.show()))
 
-    // Pass a cap generator as an argument
-    handle validateWith(42, between, 0, 100):
-        Fail.fail(e) => Console.printLine("Error: ".concat(e))
-        return(v) => Console.printLine("Validated: ".concat(v.show()))
-
-    handle validateWith(50, strictBetween, 0, 100):
-        Fail.fail(e) => Console.printLine("Error: ".concat(e))
-        return(v) => Console.printLine("Strict validated: ".concat(v.show()))
+    handle parsePort("8080"):
+        Fail.fail(e) => Console.printLine("Port error: ".concat(e))
+        return(p) => Console.printLine("Parsed port: ".concat(p.show()))

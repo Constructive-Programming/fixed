@@ -1070,7 +1070,7 @@ Capturing a continuation uses **lazy yield-bubbling** into ordinary Perceus heap
 - **Escaping capture.** A `Frame` value reachable from an escaping continuation becomes long-lived by Rule MM5.2(a). A `multishot` continuation may escape; that of an `affine` operation is refused unless at most one invocation is established (`E072`, Rule Q5.11.a) and that of a `linear` operation is refused (`E083`). An escaping continuation that captures a borrowed resource is `E085` (Rule Q7.6).
 - The subject's result and values flowing to the handler's result are built in the handler's destination or evacuated there when the handler returns.
 
-Only expressions whose enclosing function has an instantiated row with a resuming operation that can yield receive yield checks; pure, abortive-only and verified tail-resumptive paths carry none. Example: the scheduler in `examples/08_effects_handlers.fixed` stores `() -> resume(())` in a queue that outlives the fold step. For an `affine` or unmarked operation Rule Q5.11.a rejects it (`E072`); a `multishot effect` allows that handler, and its continuation lives in counted cells on the heap. The example still has earlier front-end errors (and OQ-E8).
+Only expressions whose enclosing function has an instantiated row with a resuming operation that can yield receive yield checks; pure, abortive-only and verified tail-resumptive paths carry none. Example: the scheduler in `examples/08_effects_handlers.fixed` stores `() -> resume(())` in a `Step` queue that outlives the fold step. For an `affine` or unmarked operation Rule Q5.11.a rejects it (`E072`); `multishot effect Async` allows that handler, and its continuation lives in counted cells on the heap.
 
 ### 14.4 Continuation memory (Rule PR9.1)
 

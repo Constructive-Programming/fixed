@@ -521,7 +521,7 @@ private[backend] trait Handlers:
           body(CapturingResume.Direct(info.name, actualK :: actualSnap.toList ::: pid :: contextVars, there))
         case None =>
           val arg = fresh("resume.arg", plan.opRetCT)
-          closure(List(arg), resumeBody(actualK, actualSnap, arg, plan.info.result, plan.c.span), resultType) { kFn =>
+          closure(List(arg), resumeBody(actualK, actualSnap, arg, plan.opRetType, plan.c.span), resultType) { kFn =>
             body(CapturingResume.Closure(kFn))
           }
 
@@ -576,7 +576,7 @@ private[backend] trait Handlers:
         info.name,
         params,
         resultType,
-        resumeBody(info.k, info.snap, info.arg, info.plan.info.result, info.plan.c.span)
+        resumeBody(info.k, info.snap, info.arg, info.plan.opRetType, info.plan.c.span)
       )
     }
     clauseInfos.values.foreach { info =>
@@ -824,7 +824,6 @@ private[backend] trait Handlers:
       val _ = clauseTails.put(t, info.result)
       t match
         case Trees.Block(stmts, _)     => stmts.lastOption.foreach(yields)
-        case Trees.DoExpr(stmts, _)    => stmts.lastOption.foreach(yields)
         case Trees.IfExpr(_, a, b, _)  => List(a, b).foreach(yields)
         case Trees.MatchExpr(_, cs, _) => cs.foreach(c => yields(c.body))
         case Trees.Ascribed(e, _, _)   => yields(e)

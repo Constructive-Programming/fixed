@@ -188,7 +188,7 @@
       "patterns": [
         {
           "name": "keyword.control.fixed",
-          "match": "\\b(?:if|else|match|handle|do|let|resume|return)\\b"
+          "match": "\\b(?:if|else|match|handle|let|resume|return)\\b"
         },
         {
           "name": "storage.type.fixed",
@@ -264,7 +264,7 @@
       "patterns": [
         {
           "name": "keyword.operator.fixed",
-          "match": "->|=>|\\|>|<-"
+          "match": "->|=>|\\|>"
         },
         {
           "name": "keyword.operator.fixed",

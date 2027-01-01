@@ -303,11 +303,8 @@ object Scanner:
           case _   => single(state, TokenKind.Eq)
       case '-' if next == '>' => double(state, TokenKind.Arrow)
       case '-'                => single(state, TokenKind.Minus)
-      case '<'                =>
-        next match
-          case '-' => double(state, TokenKind.BackArrow)
-          case '=' => double(state, TokenKind.Le)
-          case _   => single(state, TokenKind.Lt)
+      case '<' if next == '=' => double(state, TokenKind.Le)
+      case '<'                => single(state, TokenKind.Lt)
       case '>' if next == '=' => double(state, TokenKind.Ge)
       case '>'                => single(state, TokenKind.Gt)
       case '!' if next == '=' => double(state, TokenKind.Neq)

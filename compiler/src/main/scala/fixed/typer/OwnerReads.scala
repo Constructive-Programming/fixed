@@ -10,22 +10,38 @@ import fixed.source.Span
   */
 private[fixed] object OwnerReads:
 
+  /** Whether a value of type `t` has an obligation, or may have one: a type parameter stands for a resource too. */
+  private def owned(s: TyperState, t: Type): Boolean =
+    val owes = s.members.owed.of(s.unifier.zonk(t))
+    owes.affine || owes.release || owes.params.nonEmpty
+
+  /** Whether `sym` is an owner that is a resource in some uses of its function only. Such a use is refused where a
+    * closure takes the read out of the scope (`lost`), and not the function.
+    */
+  def generic(s: TyperState, sym: SymbolId): Boolean =
+    s.symbols.isRead(sym) && !s.members.owed.concrete(s.unifier.zonk(s.symbols(sym).info))
+
   /** The name of `d` at `span` is used: it is read where its type carries an obligation. */
   def performed(s: TyperState, d: Denotation, span: Span): TyperState =
-    if !s.members.owed.any || !s.members.owed.concrete(s.unifier.zonk(d.info)) then s
-    else Effects.perform(s.copy(reads = true), EffectRow(List(EffectBound(d.id, Nil))), span)
+    if !owned(s, d.info) then s else Effects.perform(s, EffectRow(List(EffectBound(d.id, Nil))), span)
 
-  /** The row of a lambda that performs `row`: without its reads of what is bound in it, from symbol `first` on. */
+  /** The row of a lambda or a `handle` that performs `row`: without its reads of what is bound in it, from symbol
+    * `first` on, and without the effects on a type parameter that is bound in it (`Cleanup of T`), which no caller of
+    * it can name.
+    */
   def outer(s: TyperState, row: Performed, first: Int): Performed =
-    if !s.reads then row
-    else
-      row.flatMap((e, at) => Effects.expand(s, List(e)).map(_ -> at))
-        .filterNot((e, _) => s.symbols.isRead(e.sym) && e.sym.toInt >= first)
+    def inside(x: SymbolId) =
+      x.toInt >= first && (s.symbols.isRead(x) || s.symbols(x).kind == SymKind.TypeParam)
+    def names(t: Type): Boolean = s.unifier.resolve(t) match
+      case Type.TypeRef(x, _) if inside(x) => true
+      case other                           => other.children.exists(names)
+    row.flatMap((e, at) => Effects.expand(s, List(e)).map(_ -> at))
+      .filterNot((e, _) => inside(e.sym) || e.args.exists(names))
 
   /** The row of the nested function `id`, whose body `names` what is bound outside it. */
   def nested(s: TyperState, table: SymbolTable, id: SymbolId, names: List[SymbolId]): SymbolTable =
     val read = names.distinct.filter(n =>
-      table.isRead(n) && s.members.owed.any && s.members.owed.concrete(s.unifier.zonk(table(n).info))
+      table.isRead(n) && owned(s, table(n).info)
     ).map(EffectBound(_, Nil))
     table(id).info match
       case Type.ArrowType(l, r, fx) if read.nonEmpty =>
@@ -42,40 +58,44 @@ private[fixed] object OwnerReads:
 
   /** `E085` where one of `types`, which do not agree, has a function that reads an owner. */
   def escaped(s: TyperState, types: List[Type], at: Span): Option[TyperState] =
-    if !s.reads then None
-    else
-      types.map(t => in(s.symbols, s.unifier.zonk(t))).distinct match
-        case List(_) => None
-        case all     => all.flatten.headOption.map(refused(s, _, at))
+    types.map(t => in(s.symbols, s.unifier.zonk(t)).filterNot(generic(s, _))).distinct match
+      case List(_) => None
+      case all     => all.flatten.headOption.map(refused(s, _, at))
 
   /** `E085` for a function that takes the read of `owner` out of its scope, once for each owner. */
   def refused(s: TyperState, owner: SymbolId, at: Span): TyperState =
     val said = message(s.symbols(owner).name)
-    if s.diags.exists(d => d.code == DiagCode.E085 && d.message == said) then s else s.error(DiagCode.E085, at, said)
+    if generic(s, owner) then s.copy(unifier = s.unifier.copy(lost = s.unifier.lost + owner))
+    else if s.diags.exists(d => d.code == DiagCode.E085 && d.message == said) then s
+    else s.error(DiagCode.E085, at, said)
 
   def message(name: String): String = s"a closure that captures borrowed `$name` escapes its owner"
 
-  /** `t` without the owners that functions in it read: for the backend, which has no use for them. */
-  def erased(symbols: SymbolTable)(t: Type): Type = t match
-    case Type.ArrowType(l, r, fx) =>
-      val row = fx.effects.filterNot(e => symbols.isRead(e.sym))
-        .map(e => EffectBound(e.sym, e.args.map(erased(symbols))))
-      Type.ArrowType(erased(symbols)(l), erased(symbols)(r), EffectRow(row))
-    case Type.TypeRef(x, Nil) if symbols.isRead(x) => Type.UnitType
-    case Type.TupleType(ts) if ts.exists { case Type.TypeRef(x, Nil) => symbols.isRead(x); case _ => false } =>
-      ts.filter { case Type.TypeRef(x, Nil) => !symbols.isRead(x); case _ => true }.map(erased(symbols)) match
-        case Nil  => Type.UnitType
-        case rest => Type.TupleType(rest)
-    case other => other.mapChildren(erased(symbols))
+  /** `t` without the owners that functions in it read: for the backend, which has no use for them, and for messages. A
+    * table keeps types of a typing that was given up, whose symbols are not in `symbols`.
+    */
+  def erased(symbols: SymbolTable)(t: Type): Type =
+    def read(x: SymbolId) = x.toInt < symbols.nextId && symbols.isRead(x)
+    def isEntry(t: Type) = t match
+      case Type.TypeRef(x, Nil) => read(x)
+      case _                    => false
+    def go(t: Type): Type = t match
+      case Type.ArrowType(l, r, fx) =>
+        val row = fx.effects.filterNot(e => read(e.sym)).map(e => EffectBound(e.sym, e.args.map(go)))
+        Type.ArrowType(go(l), go(r), EffectRow(row))
+      case _ if isEntry(t)                          => Type.UnitType
+      case Type.TupleType(ts) if ts.exists(isEntry) =>
+        ts.filterNot(isEntry).map(go) match
+          case Nil  => Type.UnitType
+          case rest => Type.TupleType(rest)
+      case other => other.mapChildren(go)
+    go(t)
 
   /** `s` as the backend reads it. */
   def erased(s: TyperState): TyperState =
-    if !s.reads then s
-    else
-      val go = erased(s.symbols)
-      s.copy(
-        unifier = s.unifier.copy(bindings = s.unifier.bindings.map(go)),
-        symbols = s.symbols.copy(entries = s.symbols.entries.map(d => d.copy(info = go(d.info)))),
-        types = s.types.mapped(go),
-        reads = false
-      )
+    val go = erased(s.symbols)
+    s.copy(
+      unifier = s.unifier.copy(bindings = s.unifier.bindings.map(go)),
+      symbols = s.symbols.copy(entries = s.symbols.entries.map(d => d.copy(info = go(d.info)))),
+      types = s.types.mapped(go)
+    )

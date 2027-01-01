@@ -316,88 +316,6 @@ class ParserSuite extends FunSuite with ParserTestSupport:
           case other => fail(s"expected Block(let q = remaining.push(t), resume(())), got $other")
       case other => fail(s"expected HandleExpr with one clause, got $other")
 
-  test("M4.7: do-block with binds and a pure-style tail"):
-    val src =
-      """fn f() -> u64 = do:
-        |    x <- safeDivide(100.0, 3.0)
-        |    y <- safeDivide(x, 2.0)
-        |    Optional.pure(x + y)
-        |""".stripMargin
-    onlyFnBody(parseClean(src)) match
-      case Trees.DoExpr(
-            List(
-              Trees.DoBind(
-                Trees.BinderPat("x", _),
-                Trees.Apply(Trees.Ident("safeDivide", _), List(Trees.FloatLit(a, _), Trees.FloatLit(b, _)), _),
-                _
-              ),
-              Trees.DoBind(
-                Trees.BinderPat("y", _),
-                Trees.Apply(Trees.Ident("safeDivide", _), List(Trees.Ident("x", _), Trees.FloatLit(c, _)), _),
-                _
-              ),
-              Trees.StaticCall(
-                "Optional",
-                "pure",
-                Some(List(Trees.BinOp(Trees.BinOperator.Add, Trees.Ident("x", _), Trees.Ident("y", _), _))),
-                _
-              )
-            ),
-            _
-          ) => assertEquals(List(a, b, c), List(BigDecimal(100), BigDecimal(3), BigDecimal(2)))
-      case other => fail(s"expected x <- …, y <- …, Optional.pure(…), got $other")
-
-  test("M4.7: a `<-` inside brackets does not make the statement a bind"):
-    /** The `<-` of `y <- a` sits inside `M.pure(g(…))`, in a lambda's do-block: the outer statement is the
-      * `M.pure` call and only the inner statement is a DoBind.
-      */
-    val src =
-      """fn f() -> u64 = do:
-        |    M.pure(g((a) ->
-        |        do:
-        |            y <- a
-        |            M.pure(y)
-        |    ))
-        |""".stripMargin
-    onlyFnBody(parseClean(src)) match
-      case Trees.DoExpr(
-            List(
-              Trees.StaticCall(
-                "M",
-                "pure",
-                Some(
-                  List(
-                    Trees.Apply(
-                      Trees.Ident("g", _),
-                      List(
-                        Trees.LambdaExpr(
-                          List(Trees.LambdaParam("a", None, None, _)),
-                          Trees.Block(
-                            List(
-                              Trees.DoExpr(
-                                List(
-                                  Trees.DoBind(Trees.BinderPat("y", _), Trees.Ident("a", _), _),
-                                  Trees.StaticCall("M", "pure", Some(List(Trees.Ident("y", _))), _)
-                                ),
-                                _
-                              )
-                            ),
-                            _
-                          ),
-                          _
-                        )
-                      ),
-                      _
-                    )
-                  )
-                ),
-                _
-              )
-            ),
-            _
-          ) => ()
-      case other => fail(s"expected one M.pure(...) statement holding the inner bind, got $other")
-
   test("M5: else-if chain nests in the else branch"):
     onlyFnBody(parseClean("fn f(n: i64) -> i64 =\n    if n < 0: 0\n    else if n > 10: 10\n    else: n\n")) match
       case Trees.Block(
@@ -586,13 +504,13 @@ class ParserSuite extends FunSuite with ParserTestSupport:
           ) => ()
       case other => fail(s"expected an unqualified BoundingBox(mn, mx) pattern, got $other")
 
-  test("M5: handle on a parenthesised do-block whose lambdas nest two deep"):
-    /** A multi-line lambda body inside a multi-line lambda body inside a do-block inside the handle's
-      * parenthesised subject; the `)` at the outer indent closes them all, and the handle keeps its clause.
+  test("M5: handle on a parenthesised call whose lambdas nest two deep"):
+    /** A multi-line lambda body inside a multi-line lambda body inside the handle's parenthesised subject;
+      * the `)` at the outer indent closes them all, and the handle keeps its clause.
       */
     val body = onlyFnBody(parseClean(
       """fn main() -> () =
-        |    handle (do:
+        |    handle (
         |        outer(() ->
         |            inner(() ->
         |                a
@@ -604,7 +522,7 @@ class ParserSuite extends FunSuite with ParserTestSupport:
         |""".stripMargin
     ))
     body match
-      case Trees.Block(List(Trees.HandleExpr(Trees.DoExpr(List(outer), _), List(clause), None, _)), _) =>
+      case Trees.Block(List(Trees.HandleExpr(outer, List(clause), None, _)), _) =>
         outer match
           case Trees.Apply(
                 Trees.Ident("outer", _),
@@ -641,7 +559,7 @@ class ParserSuite extends FunSuite with ParserTestSupport:
               ) =>
             ()
           case other => fail(s"expected Op.op(x) => resume(()), got $other")
-      case other => fail(s"expected handle (do: outer(...)) with one clause, got $other")
+      case other => fail(s"expected handle (outer(...)) with one clause, got $other")
 
   test("MatchCaseList and HandlerClauseList: one case or clause on the `:` line"):
     val items = topItems(parseClean(

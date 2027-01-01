@@ -28,7 +28,7 @@ The [three-way Fixed study](../../bench/comparison/continuations/styles/README.m
 | 6 | [Text and recursive data](#6-text-construction-and-recursive-data) | Two temporary strings in the hot loop, nested renderer closures in JSON | Destination writer and context-aware traversal |
 | 7 | [Iteration and typestate](#7-iteration-typestate-and-units) | One-pass Fibonacci compiles to a loop, invalid state and unit combinations fail | Executable tutorial, smaller marker declarations |
 | 8 | [Layout and diagnostics](#8-tree-layout-and-compiler-feedback) | Goose used 7.75 MiB versus Fixed's 9.87 MiB on trees | Layout experiment and explanations of compiler choices |
-| 9 | [Native coverage](#9-get-all-eleven-examples-running) | Four of eleven examples shipped | Lower DoExpr and track each remaining blocker |
+| 9 | [Native coverage](#9-get-all-eleven-examples-running) | **Done (2027-01-01)** — all eleven examples (`01`–`11`) compile, run natively, and are golden-tested | Pinned in `EmitSuite` (`01`, `03`, `04`, `05`) and `ExamplesSuite` (`02`, `06`–`11`) |
 
 The order reflects evidence and implementation risk. Documentation, diagnostics and example repairs can proceed independently. A smaller source file alone is a weak reason to change syntax.
 
@@ -243,13 +243,13 @@ The original sweep tried native ship on every file in [examples](../../examples/
 
 | Example | First observed blocker | Suggested next step |
 |---|---|---|
-| 02 Collections | B005, unresolved representation | Trace the capability constraints through representation selection and identify the unresolved argument in the diagnostic |
-| 06 Functor and monad | B005, DoExpr | Specify evaluation and failure order, then lower the expression to supported operations |
-| 07 Recursive data | T001, max | Reconcile the example with available max, concat and fold operations, then address float patterns |
-| 08 Effects and handlers | T001, String.fold | Check the intended receiver and error type before extending handler support |
-| 09 Interpreter | B005, DoExpr | Share the lowering and regression tests with 06 |
-| 10 Geometry | B005, StructLit | Lower field construction with well-defined evaluation order and layout |
-| 11 Properties | T001, C.foldRight | Check the declared bounds and available members, then resolve bounded types and equality constraints |
+| 02 Collections | **Done (2027-01-01)** — prelude collection caps, Rule 5.8 alias arity-capping, choice-point `TypeVar` + Rule 4.1.a field-local resolution (`List` & `Array` auto-selected from `range`) | Pinned in `ExamplesSuite` (`examples/golden/02_collections.out`) |
+| 06 Functor and monad | **Done (2027-01-01)** — `do`-notation removed; algebraic effects replace `Monad`/`do` | Pinned in `ExamplesSuite` (`examples/golden/06_functor_monad.out`) |
+| 07 Recursive data | **Done (2027-01-01)** — helpers, `items.fold`, `.ieeeEq` guards, `showTree` via `tree.fold` | Pinned in `ExamplesSuite` (`examples/golden/07_recursive_data.out`) |
+| 08 Effects and handlers | **Done (2027-01-01)** — `std.io.FileSystem` runtime (`fx_read_file`/`fx_write_file`), `multishot` `Channel`/`Async` `Step` trampoline, polymorphic multishot flat-resume fix | Pinned in `ExamplesSuite` (`examples/golden/08_effects_handlers.out`) |
+| 09 Interpreter | **Done (2027-01-01)** — `DefaultBuiltins satisfies Builtins`, Rule 8.1.a field defaults lowered | Pinned in `ExamplesSuite` (`examples/golden/09_interpreter.out`) |
+| 10 Geometry | **Done (2027-01-01)** — `StructLit` typed and lowered via expansion | Pinned in `ExamplesSuite` (`examples/golden/10_geometry.out`) |
+| 11 Properties | **Done (2027-01-01)** — `cap Name(params)` sugar, parameterized refinement aliases (`PortRange`, `BoundedBytes`), Rule 6.3.3 `clamp` & `safeDivide` | Pinned in `ExamplesSuite` (`examples/golden/11_properties.out`) |
 
 Start with DoExpr because two programs reach that blocker. For each repaired example add a golden input and output, a negative test for its central guarantee, and a benchmark only when the program does measurable work. Keep teaching versions alongside compact application versions. Label examples that depend on planned features and ensure the documentation build checks runnable snippets.
 

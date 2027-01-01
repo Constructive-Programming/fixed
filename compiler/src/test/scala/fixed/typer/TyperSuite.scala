@@ -368,10 +368,10 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
       "    fn inner(z: R is Show) -> String = z.show()\n    let f = (x: Q is Show) -> help(x)\n    inner(v).concat(f(v))\n"
     assertEquals(codes(typedUnit(lambda)), Nil, "a lambda's annotation entered after it")
 
-  test("M5: cap statics, do-notation and higher-kinded type variables"):
+  test("M5: cap statics and higher-kinded type variables"):
     val s = typedUnit(
       "cap Box of A:\n    Self.fn wrap(value: A) -> Self\n    fn flatMap(f: A -> Self of B) -> Self of B\n" +
-        "fn twice(b: M is Box of u64) -> M of u64 with Overflow =\n    do:\n        x <- b\n        M.wrap(x.add(2))\n"
+        "fn twice(b: M is Box of u64) -> M of u64 with Overflow =\n    b.flatMap((x) -> M.wrap(x.add(2)))\n"
     )
     assertEquals(s.diags, Nil)
 

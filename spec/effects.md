@@ -2,17 +2,19 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.90
+**Status:** Draft v0.3.91
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
 **Last revised:** 2027-01-01
 
-**Changes from v0.3.89.** (User's request of 2027-01-01, to lift the limits of v0.3.89.) Rule E3.6.k, "Proved exact": a constant divisor may have any prime factor (`n.toF64() / 3.0` where `n % 3 == 0`), `roundTo` and `parse` are exact where the value has no more places or the text is one of the type's numbers, and what is proved exact performs no `Overflow` and no `DivideByZero` either, so that `Decimal64` arithmetic on known integers performs nothing. Rule E3.6.d, item 2: the prover bounds a product of two variables by the constants that conditions compare them with, or that bound their types. So `a * b` performs no `Overflow` under `a < 1000 && b < 1000`; before, it did, and it was no exact value of a float. Rule E3.6.c: a literal of more digits than an `i64` has is the type's `fromText`.
+**Changes from v0.3.90.** (User's request of 2027-01-01, to lift the limits of v0.3.90.) Rule E3.6.k, "Proved exact": a constant divisor may have any prime factor (`n.toF64() / 3.0` where `n % 3 == 0`), `roundTo` and `parse` are exact where the value has no more places or the text is one of the type's numbers, and what is proved exact performs no `Overflow` and no `DivideByZero` either, so that `Decimal64` arithmetic on known integers performs nothing. Rule E3.6.d, item 2: the prover bounds a product of two variables by the constants that conditions compare them with, or that bound their types. So `a * b` performs no `Overflow` under `a < 1000 && b < 1000`; before, it did, and it was no exact value of a float. Rule E3.6.c: a literal of more digits than an `i64` has is the type's `fromText`.
 
-**Changes from v0.3.88.** Rule E3.6.k: the prover removes `Rounding` from arithmetic on floats and decimals whose exact result the type has (user's request of 2027-01-01): `n.toF64() * 0.5` with `n: u32`, and `x * 2.0` where conditions bound `x`. Before, such an operation performed it whatever its values. What the numbers of a type are, the type says itself, by `Precision` (`spec/stdlib.md` Rule S4.9.p). Rule E3.6.e.7: a float that may be negative and is below an integer is, truncated, at most that integer; before, its truncation had no bound from above.
+**Changes from v0.3.89.** Rule E3.6.k: the prover removes `Rounding` from arithmetic on floats and decimals whose exact result the type has (user's request of 2027-01-01): `n.toF64() * 0.5` with `n: u32`, and `x * 2.0` where conditions bound `x`. Before, such an operation performed it whatever its values. What the numbers of a type are, the type says itself, by `Precision` (`spec/stdlib.md` Rule S4.9.p). Rule E3.6.e.7: a float that may be negative and is below an integer is, truncated, at most that integer; before, its truncation had no bound from above.
 
-**Changes from v0.3.87.** Rule E3.6.k: the prover removes `Rounding` where it shows that a value is exact (user's request of 2027-01-01): `n.toF64()` with `n` from -2^53 to 2^53, and `rounded(x)` under a condition that a call does not meet. Before, no proof removed it. Rules E3.6.e.1 and E3.6.e.4: the effect summary table covers it as the other two; and a call in a body of a `fn` whose effect is never removable, or that has no body, has an entry, that the conditions which lead to it do not hold, as an operation performed by name has, and neither has one under no condition. `f64.fromI64(n)` and `f32.fromI64(n)` perform no `Overflow`, as Rule E3.6.c says; as built, they did.
+**Changes from v0.3.88.** Rule E3.6.k: the prover removes `Rounding` where it shows that a value is exact (user's request of 2027-01-01): `n.toF64()` with `n` from -2^53 to 2^53, and `rounded(x)` under a condition that a call does not meet. Before, no proof removed it. Rules E3.6.e.1 and E3.6.e.4: the effect summary table covers it as the other two; and a call in a body of a `fn` whose effect is never removable, or that has no body, has an entry, that the conditions which lead to it do not hold, as an operation performed by name has, and neither has one under no condition. `f64.fromI64(n)` and `f32.fromI64(n)` perform no `Overflow`, as Rule E3.6.c says; as built, they did.
 
-**Changes from v0.3.86.** Rules E3.6.c and E3.6.k: a literal with a point at a type parameter or a data type is its `fromDecimal` (`spec/stdlib.md` §4.9) and has that call's row, as an integer literal has its `fromI64`'s. At a known type neither performs `Rounding`, as Rule E3.6.k says; before, as built, `5 is Decimal64` did.
+**Changes from v0.3.87.** Rules E3.6.c and E3.6.k: a literal with a point at a type parameter or a data type is its `fromDecimal` (`spec/stdlib.md` §4.9) and has that call's row, as an integer literal has its `fromI64`'s. At a known type neither performs `Rounding`, as Rule E3.6.k says; before, as built, `5 is Decimal64` did.
+
+**Changes from v0.3.86.** Rule E8.8 holds for a value of a type parameter too. A row with no place for the read of one is no mismatch: the function takes no resource there.
 
 **Changes from v0.3.85.** New Rule E8.8 (owner's decision of 2027-01-01, `docs/decisions/P15-reading-an-owner.md`): a row names the resources that the function reads from outside it.
 
@@ -991,7 +993,7 @@ handle SUBJECT:
     return(v) => body          // optional
 ```
 
-Per the grammar (`HandleExpr`), `SUBJECT` is a single `Expr`. For multi-line subject bodies, wrap in `do:` and parens: `handle (do: …): clauses`.
+Per the grammar (`HandleExpr`), `SUBJECT` is a single `Expr`. For multi-line subject bodies, extract a local helper `fn` (`handle inner(): clauses`) or wrap the handler in a combinator function taking a thunk (`withX(() -> …)`), as `arithmeticOrNone` and `boundsOrNone` do.
 
 **Rule E6.1.a (One effect at two `of` arguments).** `Fail of String` and `Fail of i64` are distinct effects (Rule E4.2), and one `handle` may handle both. A clause says which instance it handles by the type of a parameter (grammar `HandlerParam`):
 
@@ -1299,7 +1301,7 @@ A function that reads a resource bound outside it has that variable in its row, 
 - It performs nothing. A function that only reads is pure, `handle` cannot take the entry away, and it takes no evidence.
 - It ends with the scope of the variable. A type that names a variable which is not in scope there is `E085`, and a call of a function that reads an owner uses that owner (`E072` where it moved).
 
-A variable whose type is a type parameter has no entry; `spec/quantities.md` Rule Q7.6 says what holds there.
+A variable whose type is, or holds, a type parameter has an entry too, as it may be a resource at some calls. A row that has no place for it is no mismatch: the entry is dropped, and the function takes no resource for that value (`spec/quantities.md` Rule Q7.6).
 
 ## 9. Open questions
 
@@ -1315,7 +1317,7 @@ A variable whose type is a type parameter has no entry; `spec/quantities.md` Rul
 
 - **OQ-E5 — Resolved 2026-12-18.** Rule E3.5 guarantees exactly one tail resumption per invocation. OQ-Q5 is closed.
 - **OQ-E3 — Effect inheritance (deferred).** No `extends` for effects in v0.4.4. The need for a hierarchy that shortens rows (2026-12-31) is met by aliases, each a group (Rule E4.5.f). Adding `effect MyConsole extends Console: ...` is straightforward if stdlib needs it.
-- **OQ-E8 — Row-polymorphic data (deferred).** A data type cannot take a row variable, so a structure that stores callbacks (a task queue) fixes their row: `List of (() -> () with Async)`. A callback with an extra rigid row variable cannot be stored in it. `examples/08_effects_handlers.fixed`'s `runScheduler` hits this case and keeps one `E080` until it is resolved.
+- **OQ-E8 — Row-polymorphic data (deferred).** A data type cannot take a row variable, so a structure that stores callbacks (a task queue) fixes their row: `List of (() -> () with Async)` (or a concrete row such as `Console + Channel of ChatMessage`, as `examples/08_effects_handlers.fixed` now uses). A callback with an extra rigid row variable cannot be stored in it until row-polymorphic data is added.
 - **OQ-E9 — Parameterised effect aliases.** Rule E4.5.b: the grammar gives aliases value parameters only. An alias over an effect's `of` argument needs a type parameter on `TypeAlias` and a use form (`with AppEffect of String` would parse as an `EffectBound`).
 - **OQ-E11 — Removing effects by proof, in general.** The owner's direction (fourth round of P6): the compiler removes more effects as the system improves, in the end also a resumable effect such as `Console` that a body declares and does not use. The start is narrow: arithmetic effects by proof (Rule E3.6.e.1), a refined second function for the others (Rule E3.6.e.2), and the removal of a declared effect that the body cannot perform, with the warning `W081` (Rule E3.6.e.3). Open: removal of any other effect by proof at a call, a condition on an effect stated in the callee's signature ("performs `Decode` only if …"), which ties to dependent types (`spec/type_system.md` OQ-T3), and how a removal shows in the interface. Answered by the owner's effect summary table (decided 2026-11-24, see `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 9): a table per function of the conditions under which each effect site cannot be reached or cannot fail, checked by the prover at a call, recorded in the interface for a `pub` function. Built for the arithmetic effects within one compilation unit (Rule E3.6.e.4); the interface waits for packages. State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 32.
 - **OQ-E10 — Handler clauses for one effect at two `of` arguments.** Settled by the owner (fourth round of P6): the type written on a clause parameter picks the instance (Rule E6.1.a).
@@ -1358,22 +1360,18 @@ Inference walk:
 
 ### 10.2 `examples/08_effects_handlers.fixed` — main with nested handlers
 
-The deeply nested `handle (do: ... ): clauses` chain in `main` removes one effect per nesting level: `Fail`, then `Log`, then `Console`. Each level subtracts its handled effect from the row that the next outer level sees. The outermost `handle` for `Console` leaves `FileSystem`, which `readConfig` performs and no clause handles. `main` declares `with FileSystem`, consistent with §5.4's rule that `main`'s row must be a subset of the runtime-installed stdlib effects: the runtime handles `FileSystem`.
+The nested handler combinators (`withConsole`, `withLog`, `withFatal`) in `main` remove one effect per nesting level: `Fail`, then `Log`, then `Console`. Each level subtracts its handled effect from the row that the next outer level sees. The outermost `handle` for `Console` leaves `FileSystem`, which `readConfig` performs and no clause handles. `main` declares `with FileSystem`, consistent with §5.4's rule that `main`'s row must be a subset of the runtime-installed stdlib effects: the runtime handles `FileSystem`.
 
-### 10.3 `examples/06_functor_monad.fixed` — `sequence` (effect-poly callback)
+### 10.3 `examples/06_functor_monad.fixed` — algebraic effects replacing `Monad` and `do`-notation
 
 ```fixed
-rec fn sequence(list: is List of (M is Monad of A)) -> M of (is List of A) =
-    match list:
-        List.Cons(head, tail) =>
-            do:
-                a <- head
-                rest <- sequence(tail)
-                M.pure(List.Cons(a, rest))
-        List.Nil() => M.pure(List.Nil())
+fn allPresent(opts: List of (is Optional of A)) -> is Optional of (List of A) =
+    handle opts.map((o) -> o.fold((v) -> v, () -> Fail.fail(()))):
+        Fail.fail(_) => Optional.none
+        return(xs) => Optional.some(xs)
 ```
 
-`sequence` performs no direct effects — its `with` clause is empty. The Monad operations occur inside `M`, which the type system threads through but which is not an *effect* in the row sense (Monads in Fixed are caps with `do`-notation desugaring, not effects). This example confirms that Fixed's effect system and its monad-via-cap pattern coexist without overlap.
+Fixed has no `do`-notation and uses algebraic effects in place of `Monad`: ordinary `let` bindings sequence effectful operations directly, and ordinary higher-order functions such as `List.map` and `List.fold` are already effect-polymorphic (`with E`), eliminating the need for `mapM`, `foldM`, and monadic bind syntax. Here `opts.map(...)` propagates `Fail of ()` from its callback, and the enclosing `handle` converts the first failure back into `Optional.none`.
 
 ## 11. Cross-references
 

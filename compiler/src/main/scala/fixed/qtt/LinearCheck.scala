@@ -159,9 +159,6 @@ final private class LinearChecker(unit: Quantified, symbols: SymbolTable, typing
         case f: Trees.FnDecl =>
           val v = summaries.registerClosure(f, withSelf(f, c.env), c.session)
           (issues, c.copy(env = c.env.updated(f.name, v)))
-        case Trees.DoBind(p, e, _) =>
-          val here = safeExpr(e, c)
-          (issues ++ here, shadowNames(c, patternNames(p)))
         case other =>
           (issues ++ safeExpr(other, c), c)
     }
@@ -193,9 +190,6 @@ final private class LinearChecker(unit: Quantified, symbols: SymbolTable, typing
         here
       case l: Trees.LetExpr =>
         safeExpr(l.init, ctx)
-      case Trees.DoExpr(stmts, _) =>
-        val (here, _) = stmtEnv(stmts, ctx)
-        here
       case Trees.IfExpr(c, a, b, _) =>
         safeExpr(c, ctx) ++
           (if pathExcluded(a) then Nil else safeExpr(a, ctx)) ++
@@ -435,9 +429,8 @@ final private class LinearChecker(unit: Quantified, symbols: SymbolTable, typing
     t match
       case Trees.Resume(v, _) =>
         v.toList.flatMap(safeNoResume(_, ctx))
-      case Trees.Block(stmts, span)  => tailBlock(stmts, span, ctx)
-      case Trees.DoExpr(stmts, span) => tailBlock(stmts, span, ctx)
-      case Trees.IfExpr(c, a, b, _)  =>
+      case Trees.Block(stmts, span) => tailBlock(stmts, span, ctx)
+      case Trees.IfExpr(c, a, b, _) =>
         val cond = safeNoResume(c, ctx)
         val thenIssues = if pathExcluded(a) then Nil else tailClause(a, ctx)
         val elseIssues = if pathExcluded(b) then Nil else tailClause(b, ctx)
