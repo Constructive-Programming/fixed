@@ -158,7 +158,8 @@ object Typer:
           u.obligations.foldLeft(pending) { case (si, (value, bound)) => Satisfaction.adoptRows(si, value, bound) }
     )
 
-  private[typer] def show(s: TyperState, t: Type): String = s.symbols.render(s.unifier.zonk(t))
+  private[typer] def show(s: TyperState, t: Type): String =
+    s.symbols.render(OwnerReads.erased(s.symbols)(s.unifier.zonk(t)))
 
   /** Numeric literals are polymorphic (`spec/type_system.md`): a fresh `Numeric` variable defaulting to `default`. */
   private def literal(s: TyperState, default: Type): (TyperState, Type) =
@@ -870,7 +871,7 @@ object Typer:
     val (s1, subject, raw) = Effects.isolated(s)(typedExpr(_, h.subject, Proto.Wildcard))
 
     /** ponytail: row variables solved after the subject (by a later callback) bypass this handler. */
-    val performed = raw.flatMap((e, span) => Effects.expand(s1, List(e)).map(_ -> span))
+    val performed = OwnerReads.outer(s1, raw, s.symbols.nextId)
     val (s2, result) = (h.returnClause, pt) match
       case (None, _) if subject != Type.NeverType => (s1, subject)
       case (_, Proto.ExpectedType(e))             => (s1, e)
@@ -889,12 +890,13 @@ object Typer:
         Traverse[List].mapAccumulate(_, h.operationClauses)(typedClause(_, _, result, performed, more))
       )
       val passed = performed.filterNot((e, _) => handled.flatten.exists(Effects.handles(typed, _, e)))
-      val row = (passed ++ own ++ returns).distinct
+      val row = (passed ++ OwnerReads.outer(typed, own ++ returns, s.symbols.nextId)).distinct
       val missing = if moves then Effects.known(typed, row).filterNot((e, _) => more.exists(_._1 == e)) else Nil
       if missing.isEmpty then (typed, handled, row) else clauses(more ++ missing)
     lazy val moves = h.operationClauses.exists(c => Effects.resumesElsewhere(c.body)(_ => true))
     val named = h.operationClauses.flatMap(c => ctx.lookup(c.effect))
-    val outside = performed.filterNot((e, _) => named.contains(e.sym)) ++ returns
+    val outside = performed.filterNot((e, _) => named.contains(e.sym)) ++
+      OwnerReads.outer(s3, returns, s.symbols.nextId)
     val (typed, handled, row) = clauses(if moves then Effects.known(s3, outside) else Nil)
     val names = handled.flatten
     val s4 = Effects.unreachableClauses(typed, h.operationClauses.zip(handled))

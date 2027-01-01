@@ -20,10 +20,7 @@ final private[qtt] case class HandleFrame(
     /** Whether its resuming clauses may let a continuation-capturing closure escape. */
     escaping: Boolean,
     /** Entered binders live across a multi-shot operation of a handled effect, with the first such site. */
-    across: mutable.LinkedHashMap[Tree, Span] = mutable.LinkedHashMap.empty,
-    /** The failures that its clauses catch, and the depth it is at. */
-    caught: Set[EffectBound] = Set.empty,
-    depth: Int = 0
+    across: mutable.LinkedHashMap[Tree, Span] = mutable.LinkedHashMap.empty
 )
 
 /** The dynamically scoped part of a walk, restored where the construct that set it ends: the effects handled around
@@ -449,7 +446,7 @@ abstract private[qtt] class WalkBase(
         report(
           DiagCode.E085,
           at.span,
-          s"`${s.name}` takes no `${symbols.render(t)}`, which carries an obligation: it keeps one in an array, which releases no element, holds one across a multi-shot effect operation, or projects a suppressed payload, which borrows from a receiving clause it cannot prove live"
+          s"`${s.name}` takes no `${symbols.render(t)}`, which carries an obligation: it keeps one in an array, which releases no element, holds one across a multi-shot effect operation, lets a closure that reads one leave its scope, or projects a suppressed payload, which borrows from a receiving clause it cannot prove live"
         )
     }
 

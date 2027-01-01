@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.6.52
+**Status:** Draft v0.6.53
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
 **Last revised:** 2027-01-01
+
+**Changes from v0.6.52.** Rule Q7.6 (owner's decision of 2027-01-01, `docs/decisions/P15-reading-an-owner.md` §5): a closure names the values of a type parameter that it reads, too. New: a generic function that gives such a closure to an operation that resumes, puts it in a field whose function type has no row variable, or returns one that reads the parameter of a lambda, takes no resource there.
 
 **Changes from v0.6.51.** Rule Q7.6 (owner's decision of 2027-01-01, `docs/decisions/P15-reading-an-owner.md`): the row of a closure names the owners that it reads, so each way out of the scope is one rule on types. New: a closure given to an operation that resumes, whose handler keeps it, is refused (`E085`), and so is one in a field whose function type has no row variable, also where it stays in the function.
 
@@ -621,7 +623,7 @@ A matching `payload()` projection of an owned type permits only a borrow. The bo
 
 On each supported exit, end borrows and run the remaining cleanup plan, including on an abort before the first lookup. Each mandatory obligation gets one terminal attempt. An affine-only payload requires no release of its own. Preserve nested obligations and continue after failures under Rule E3.3.a. Require the cleanup effects at the receiving boundary even for an ignored list (`E080` if missing). A release body may use its satisfaction row to discharge local cleanup obligations.
 
-The current checker conservatively includes potential resource payloads from the subject’s effect row even when suppression cannot occur. It rejects a closure capturing a borrowed projection and a generic projection helper instantiated at a resource type when it cannot establish the originating clause (`E085`). The same holds of a type parameter `A` where the function, or one it calls, has an `Array of A`: an array runs no release (`spec/compilation_model.md` Rule CM3.6), so a resource there is `E085` at the call. The same holds where the function holds a value of `A` across a multi-shot operation (Rule Q7.6.d). An interface names all of these kinds of parameter.
+The current checker conservatively includes potential resource payloads from the subject’s effect row even when suppression cannot occur. It rejects a closure capturing a borrowed projection and a generic projection helper instantiated at a resource type when it cannot establish the originating clause (`E085`). The same holds of a type parameter `A` where the function, or one it calls, has an `Array of A`: an array runs no release (`spec/compilation_model.md` Rule CM3.6), so a resource there is `E085` at the call. The same holds where the function holds a value of `A` across a multi-shot operation (Rule Q7.6.d). The same holds where a closure that reads a value of `A`, which came from no parameter, leaves the scope of the value (Rule Q7.6). An interface names all of these kinds of parameter.
 
 **Rule Q7.6.c (Members of capabilities).** Rule Q7.6 holds for the body of every member: one that a satisfaction writes, and a default body of a capability. The callers of a member do not see which body runs, so its modes come from the capability and not from the body:
 
@@ -647,7 +649,7 @@ A reusable closure cannot leave the scope of a resource that it reads: a borrowe
 
 Within the scope, a closure is used only while what it reads is there. After the owner, or a part of it, moved or was released, on any path that leads there, a use of the closure, or of a value that keeps it, is `error[E072]`, as a use of the owner is. One call cannot be given both an owner and a closure that reads it.
 
-If the captured parameter is polymorphic, its closure has no such entry. Where a value of the scope, or an abort, takes the closure out, infer a duplicate mode for its source. This permits ordinary instantiations and rejects callers that supply a resource (`error[E072]`). *As built, one way out is not seen here: a closure given to an operation that resumes, which the handler keeps.*
+If the captured value is of a type parameter, the same rule decides, but the function is no error. Where its closure leaves the scope, or is used after the value moved, infer a duplicate mode for the parameter that the value came from. This permits ordinary instantiations and rejects callers that supply a resource (`error[E072]`). Where it came from no parameter of the function, as that of a lambda, the type parameter takes no resource (`error[E085]` at the call). *As built, a default body of a capability that returns a closure over `self` is not seen.*
 
 When a named function becomes a value, check its contract at instantiation, including through aliases. Reject a duplicating parameter that may receive an owner, a borrowing parameter whose argument requires cleanup under the function-value calling convention, or an affine-only parameter receiving a mandatory resource. If the instantiation needs inferred cleanup evidence that the function type omits, report `error[E072]`. Plain instantiations remain valid.
 

@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.86
+**Status:** Draft v0.3.87
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
 **Last revised:** 2027-01-01
+
+**Changes from v0.3.86.** Rule E8.8 holds for a value of a type parameter too. A row with no place for the read of one is no mismatch: the function takes no resource there.
 
 **Changes from v0.3.85.** New Rule E8.8 (owner's decision of 2027-01-01, `docs/decisions/P15-reading-an-owner.md`): a row names the resources that the function reads from outside it.
 
@@ -1260,7 +1262,7 @@ A function that reads a resource bound outside it has that variable in its row, 
 - It performs nothing. A function that only reads is pure, `handle` cannot take the entry away, and it takes no evidence.
 - It ends with the scope of the variable. A type that names a variable which is not in scope there is `E085`, and a call of a function that reads an owner uses that owner (`E072` where it moved).
 
-A variable whose type is a type parameter has no entry; `spec/quantities.md` Rule Q7.6 says what holds there.
+A variable whose type is, or holds, a type parameter has an entry too, as it may be a resource at some calls. A row that has no place for it is no mismatch: the entry is dropped, and the function takes no resource for that value (`spec/quantities.md` Rule Q7.6).
 
 ## 9. Open questions
 
