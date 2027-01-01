@@ -122,6 +122,7 @@ class InheritedOwnershipSuite extends munit.FunSuite:
     val dropped = List(
       "3",
       "let q = Maybe.Just(o)\n3",
+      "let q = Optional.some(o)\n3",
       "Self.take(o)",
       "fn f(x: u64) -> u64 =\n    let q = o\n    x\nf(3)"
     )

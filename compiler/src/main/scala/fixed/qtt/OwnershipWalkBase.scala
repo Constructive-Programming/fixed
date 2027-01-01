@@ -658,13 +658,23 @@ abstract private[qtt] class WalkBase(
   /** The capability whose default body this is, or is in: a value of it is of type `Self`. */
   def selfCap: Option[SymbolId] = analysis.defaultOf.get(owner)
 
-  /** `t` with its variables solved, and with the type that stands for each bound, but for `Self` in a default body. */
+  /** `t` with its variables solved, and with the type that stands for each bound, but for `Self` in a default body, also
+    * inside another bound (`is Optional of Self`).
+    */
   protected def zonk(t: Type): Type =
+    def selves(t: Type): List[Type] = t match
+      case Type.IsBound(List(Type.CapRef(c, _, _))) if selfCap.contains(c) => List(t)
+      case _                                                               => t.children.flatMap(selves)
     def known(t: Type): Type = t match
-      case Type.IsBound(List(Type.CapRef(c, _, _))) if selfCap.contains(c) => t
-      case _: (Type.IsBound | Type.CapRef)                                 => analysis.represent(t)
-      case other                                                           => other.mapChildren(known)
-    unit.typing.fold(t)(s => known(s.unifier.zonk(t)))
+      case _: (Type.IsBound | Type.CapRef) => analysis.represent(t)
+      case other                           => other.mapChildren(known)
+    unit.typing.fold(t) { s =>
+      val solved = s.unifier.zonk(t)
+      val hidden: Map[Type, Type] =
+        if selfCap.isEmpty then Map.empty
+        else selves(solved).distinct.zipWithIndex.map((self, i) => self -> Type.TypeVar(Int.MinValue + i)).toMap
+      Members.replaced(known(Members.replaced(solved, hidden)), hidden.map(_.swap))
+    }
 
   /** The type parameters of function `sym`, if the callee is known, at the types that its use `ref` gives them. */
   protected def instantiationAt(sym: Option[SymbolId], ref: Tree): Map[SymbolId, Type] =
