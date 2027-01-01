@@ -237,7 +237,7 @@ object Backend:
       FipCheck(j) match
         case Nil =>
           val built = Lending(a, frames, exports.keySet, loans, frameReuse)
-          val total = Aborts.total(built.placed.fns, a.arithmetic.isDefined)
+          val total = Aborts.total(built.placed.fns, a.arithmetic.isDefined, a.pkg.nonEmpty)
           val lanes = if parallel then Lanes(built) else Map.empty
           val forks = if parallel then Forks(Reductions(built, total))
           else Forks.Built(built.placed, built.counted, total)
@@ -304,7 +304,8 @@ object Backend:
     * versions, lends its result, nor one that builds it in its caller's area.
     */
   private[backend] def counted(p: Lending.Prepared, exported: Set[String]): Lending.Prepared =
-    val fns = Aborts(CurrentHandlers.restored(p.placed.fns, p.a.pkg.nonEmpty), p.a.arithmetic.isDefined)
+    val fns =
+      Aborts(CurrentHandlers.restored(p.placed.fns, p.a.pkg.nonEmpty), p.a.arithmetic.isDefined, p.a.pkg.nonEmpty)
     val unseen = Results.unseen(fns) ++ exported
     val owning = (f: String) =>
       unseen(f) || p.placed.takes(f) || Consume.fip(p.a, p.placed.origin(f)) || Consume.fip(p.a, p.version(f))

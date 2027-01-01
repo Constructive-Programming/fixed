@@ -36,6 +36,42 @@ class RelinkSuite extends fixed.SlowTests, LinkedPackages:
       val (dev, before) = ran(at, List("app", "lib"), "--dev")
       assertEquals((dev, before("dups"), before("frame_allocs")), (printed, 200L, 0L))
 
+  /** The library has no operation that aborts: only the function that it is given does. */
+  private def leaves(what: String, out: String, body: String): Unit =
+    dir.test(s"Rules E3.3, CM6.3: an abort of a function that a library is given leaves $what"): at =>
+      val lib = s"pub fn run(f: u64 -> u64 with E) -> u64 with E =\n$body\n"
+      compile(at, "lib", lib)()
+      compile(
+        at,
+        "app",
+        """use lib.{run}
+use std.io.Console
+
+effect Stop:
+    fn stop(at: u64) -> !
+
+fn told(x: u64) -> u64 with Console =
+    Console.printLine(x.show())
+    x
+
+fn seen(x: u64) -> u64 with Console + Stop = if x == 2: Stop.stop(5) else: told(x)
+
+fn main() -> () with Console =
+    let n = handle run((x) -> seen(x)):
+        Stop.stop(at) => at
+        return(x) => x
+    Console.printLine(n.show())
+""",
+        List("lib")
+      )()
+      for flags <- List(Nil, List("--dev")) do assertEquals(ran(at, List("app", "lib"), flags*)._1, out)
+
+  private val three = "List.Cons(1, List.Cons(2, List.Cons(3, List.Nil)))"
+
+  leaves("its code", "5\n", "    let a = f(2)\n    let b = f(3)\n    a.wrappingAdd(b)")
+  leaves("its fold", "1\n5\n", s"    $three.fold(0, (a, x) -> a.wrappingAdd(f(x)))")
+  leaves("a list half built", "1\n5\n", s"    $three.map(f).fold(0, (a, x) -> a.wrappingAdd(x))")
+
   dir.test("Rule CM8.7: a chain of packages is one program"): at =>
     compile(at, "lib", lib)()
     compile(

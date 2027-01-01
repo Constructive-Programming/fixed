@@ -429,7 +429,7 @@ object Reductions:
 
   /** [[judged]] by the name of the loop. */
   private def named(p: Lending.Prepared): Map[String, (Loop, Int, Option[String])] =
-    judged(p, Aborts.total(p.placed.fns, p.a.arithmetic.isDefined)).map(j => j._1.f.name -> j).toMap
+    judged(p, Aborts.total(p.placed.fns, p.a.arithmetic.isDefined, p.a.pkg.nonEmpty)).map(j => j._1.f.name -> j).toMap
 
   /** The loops of `p` that some call may run long enough, each with its fewest rounds, and why lanes may not run it. */
   private def judged(p: Lending.Prepared, total: Set[String]): List[(Loop, Int, Option[String])] =

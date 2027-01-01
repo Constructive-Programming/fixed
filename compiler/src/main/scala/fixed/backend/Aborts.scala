@@ -39,12 +39,13 @@ object Aborts:
 
   /** `arithmetic`: a checked integer operation aborts too, to a `handle` of an arithmetic effect
     * that code `main` reaches installs ([[Arith]], `Backend.handles`); without one, a failed check
-    * ends the program and needs no test.
+    * ends the program and needs no test. `open`: `fns` are a package, so a closure or a table that another gives it may
+    * abort where no code of its own does.
     */
-  def apply(fns: List[Fn], arithmetic: Boolean = false): List[Fn] =
-    if !fns.exists(f => aborts(f.body, arithmetic)) then fns
+  def apply(fns: List[Fn], arithmetic: Boolean = false, open: Boolean = false): List[Fn] =
+    if !fns.exists(f => aborts(f.body, arithmetic, open)) then fns
     else
-      tested(fns, arithmetic, total(fns, arithmetic))
+      tested(fns, arithmetic, total(fns, arithmetic, open))
 
   /** `fns` with the tests, given the functions `total` of the program they belong to. */
   def tested(fns: List[Fn], arithmetic: Boolean, total: Set[String]): List[Fn] =
@@ -68,10 +69,10 @@ object Aborts:
     * abort, no call of a closure or a table entry (its callee unknown), and calls only of proved
     * functions, recursive ones included (the greatest fixed point); all, where nothing aborts.
     */
-  def total(fns: List[Fn], arithmetic: Boolean): Set[String] =
+  def total(fns: List[Fn], arithmetic: Boolean, open: Boolean = false): Set[String] =
     val bodies = fns.map(f => f.name -> Core.lets(f.body)).toMap
     val proved = (s: Set[String]) => s.filter(f => !bodies(f).exists((_, rhs) => leaves(rhs, Known(arithmetic, s))))
-    if fns.exists(f => aborts(f.body, arithmetic)) then Core.fix(bodies.keySet)(proved) else bodies.keySet
+    if fns.exists(f => aborts(f.body, arithmetic, open)) then Core.fix(bodies.keySet)(proved) else bodies.keySet
 
   /** Whether `rhs` itself, not its branches, may abort, given the functions `known` total so far. */
   private def leaves(rhs: Rhs, known: Known): Boolean =
@@ -186,9 +187,10 @@ object Aborts:
       case _: PrimOp.Checked | PrimOp.Saturating(PrimOp.Div, _) => true
       case _                                                    => false
 
-  private def aborts(e: Expr, arithmetic: Boolean): Boolean =
+  private def aborts(e: Expr, arithmetic: Boolean, open: Boolean): Boolean =
     Core.lets(e).exists {
       case (_, Rhs.Call(f, _, true)) if Aborts.records(f) => true
       case (_, Rhs.Prim(op, _))                           => arithmetic && checks(op)
+      case (_, _: (Rhs.CallClosure | Rhs.CallTable))      => open
       case _                                              => false
     }
