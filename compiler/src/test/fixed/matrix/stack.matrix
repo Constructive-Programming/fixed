@@ -141,12 +141,12 @@ fn main() -> () with Console = Console.printLine(chain($depth, (x) -> x).show())
 
 ## row equality of lists
 @code
-fn main() -> () with Console = Console.printLine((FoldingSequence.indices($depth) == FoldingSequence.indices($depth)).show())
+fn main() -> () with Console = Console.printLine(((FoldingSequence.indices($depth) is List of u64) == FoldingSequence.indices($depth)).show())
 => yes | yes | yes | yes | yes | yes | yes
 
 ## row derived compare of a list
 @code
-fn main() -> () with Console = Console.printLine((FoldingSequence.indices($depth) <= FoldingSequence.indices($depth)).show())
+fn main() -> () with Console = Console.printLine(((FoldingSequence.indices($depth) is List of u64) <= FoldingSequence.indices($depth)).show())
 => yes | yes | yes | yes | yes | yes | yes
 
 ## row derived show of a list

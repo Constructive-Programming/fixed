@@ -103,9 +103,9 @@ So the member costs nothing. As built (`spec/stdlib.md` Rule S4.14.e):
 | The library's own `upto`, folded in the application | 159 MB: the list is built |
 | `indices(n)` or `upto(n)`, passed to a `fn` of the library that folds it | 159 MB: the list is built |
 
-So `indices` is the loop to use in every package. Rule 7.4.b.1 promises the fusion of a program's own builders and consumers in one package only. `MultishotLinkRunSuite` tests the first two rows by their allocations, and the result of the others.
+So `indices` is the loop to use in every package. Rule 7.4.b.1 promises the fusion of a program's own builders and consumers in one package only; item 62 of the [implementation plan](implementation-plan.md) is to fuse them across packages. `MultishotLinkRunSuite` tests the first two rows by their allocations, and the result of the others.
 
-**Not done:** `xs.size()` on a sequence whose type is left to the compiler is `B005`, and `xs.clone()` is `T022`. The sequence then needs its type, as in `FoldingSequence.indices(n) is List of u64`.
+**Not done:** `xs.size()` on a sequence whose type is left to the compiler is `B005`, and `xs.clone()`, `xs == ys` and `xs <= ys` are `T022`. The sequence then needs its type, as in `FoldingSequence.indices(n) is List of u64`.
 
 `List` stands on 200 lines of `bench/`, 64 of `examples/` and 394 of the test programs, 266 of them in all with `List.Cons` or `List.Nil`. Some tests are about `List` itself and keep it.
 
