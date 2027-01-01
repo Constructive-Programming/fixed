@@ -2,10 +2,12 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.61
+**Status:** Draft v0.3.62
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
-**Last revised:** 2026-12-31
+**Last revised:** 2027-01-01
 **Why this document exists.** Until v0.3 of `spec/memory_management.md` the compilation model was implicit: lowering monomorphised every function from `main`, and code that could not be monomorphised (higher-order code, separate compilation) was a special case handled by class witnesses. This document reverses the default. Every function has one **baseline** version that is polymorphic and passes witnesses, in the style of Neut. Specialised versions are an optimisation added where the compiler can identify the types, ownership and classes that matter. A package cannot know how the rest of the program uses an abstract type it declares, so a choice of representation that depends on that use is made when the application is linked, from summaries, and bound by the linker: **decide late, compile early** (§8). The decisions behind it are recorded in `docs/decisions/P1`–`P6`.
+
+**Changes from v0.3.61.** Rules CM7.3 and CM8.7, as built: a shipped body tier may say what a release link needs to compile its package again together with its callers, and where every package of a program says so, and the program gains by it, `fixed link` does that. No program changes its result.
 
 **Changes from v0.3.60.** Rule CM8.4: whether candidates give different results is read from what each of them rounds (`spec/type_system.md` Rule 6.5.5.a), for every capability. Before, the rule named `Decimal` and `ExactDecimal`. Rule CM7.1: the interface says of each satisfaction whether it rounds.
 
@@ -899,6 +901,7 @@ Present by default. A package ships the **Core of the baseline version** of ever
 - A switch in the package's manifest turns the body tier off. Importers then use floor entries and exported versions only, and the application link builds no clones of the package's functions.
 - Shipping a body makes it part of the ABI for importers that built clones of it at package compile (Rule CM6.7).
 - A shipped body has a note before each operation that a proof freed from a check, where that proof reads code before it: the names of that code, and which of it may stop. An importer that lets calls run in lanes has no proofs of the package to ask, so it follows the notes (`spec/quantities.md` Rule Q5.13.a). A note is no code: it computes nothing and holds nothing.
+- *As built.* The body tier may have a part `link`, and is then of version 2; without it, it is of version 1, and both are read. The part has what the Core does not say and a link needs to compile the package again (Rule CM8.7): for each clone and copy that a shipped body calls, the function it was made from, and the hash of the `package.ll` that the bodies stand for. A package has no such part if it was compiled with other options than the default ones, or if compiling it again would need more: a `fip` mark, a handler for a failed check, an abort that ends the program and prints what it carries, a function that may not end, a loop that forks, or a clone that owns more than one cell. Nor has a package whose own `main` runs a handler, a closure or a capability table, which no such link takes (Rule CM8.7, item 3). Each body has the hash of its Core, and a reader refuses the tier (`L001`) if one does not match.
 - Default-bodied capability methods do not need the body tier to be usable: a satisfying type's table points at the compiled default (Rule CM4.2). They need it only to be specialised.
 
 Bodies ship by default because the application link can only clone what it can read; a package that withholds them gives up specialisation across its edge, not correctness.
@@ -1015,6 +1018,15 @@ A measured value never enters a decision of the facts lane. A clone, a selection
 In a release build, once choice points are selected, the specialiser builds clones for the chosen types from the shipped polymorphic Core (Rule CM7.3). Requests come from the call sites in that Core whose key the choices make known, and are ranked by the score of Rule CM5.4. They are charged to the budget of Rule CM5.3 of the function cloned, counted over the link unit together with the clones its own package built. Clones are cached by (body hash, clone key), so a link rebuilds only the clones whose body or key changed.
 
 A development build builds no clones at link; it binds symbols only (Rule CM8.2). A function whose package does not ship its body is never cloned at link.
+
+*As built (2027-01-01).* A link builds no clone for a chosen type. What `fixed link` does in a release build is narrower: it may compile the packages again as the one program that they are, from their shipped Core, and use that in place of their joined `package.ll` files. It does so only if all of these hold, and else links as before, with the same result:
+
+1. Every package ships its bodies with the part `link` of Rule CM7.3, and its `package.ll` is the one that the part has the hash of.
+2. No choice point is left to the link, the output is an executable, and there is no `--target` and no option that turns an optimisation off.
+3. There is one `main`, and every function it reaches is among the bodies. None of them makes or calls a closure, installs a handler, or uses a capability table.
+4. The program has a frame cell that borrows a heap reference (`spec/memory_management.md` Rule MM4.2) once every caller is in sight. Without one there is nothing to gain.
+
+The clones of each package are made again for the callers that are now known, by the same rules and within the same budget. The interface, the public symbols and the layouts of a package do not change, as nothing outside the program can call it.
 
 ### 8.8 Link-unique tags and the type table (Rule CM8.8)
 

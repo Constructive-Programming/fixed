@@ -263,7 +263,8 @@ private[backend] object LocalClauses:
   private val resumed = "fx.resumed"
 
   /** Runtime calls that make or read handlers and continuations. */
-  private def machinery(f: String): Boolean = List("fx_ev_", "fx_yield", "fx_prompt", "fx_kframe").exists(f.startsWith)
+  private[backend] def machinery(f: String): Boolean =
+    List("fx_ev_", "fx_yield", "fx_prompt", "fx_kframe").exists(f.startsWith)
 
   /** Those of them that a function may run for handlers of its own, or with those it was called with. */
   private def own(f: String): Boolean =

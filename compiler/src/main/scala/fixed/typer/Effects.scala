@@ -22,7 +22,8 @@ final case class RowCheck(
     unused: Boolean,
     runtime: Boolean,
     constant: Boolean = false,
-    groups: List[EffectGroup] = Nil
+    groups: List[EffectGroup] = Nil,
+    value: Boolean = false
 )
 
 /** An alias of several effects that a `with` clause names (`Arithmetic`): it admits each, and need not perform all
@@ -103,7 +104,7 @@ object Effects:
     else absorb(s, fx, bound).checkRow(allowed(fx, bound, span))
 
   private def allowed(fx: EffectRow, bound: EffectRow, span: Span): RowCheck =
-    RowCheck(fx.effects.map(_ -> span), bound, "the expected function type", span, false, false)
+    RowCheck(fx.effects.map(_ -> span), bound, "the expected function type", span, false, false, value = true)
 
   /** The rows that unification compared before all of their variables were known, each to allow the other's effects. */
   def pairs(s: TyperState, rows: List[(EffectRow, EffectRow)], span: Span): TyperState =
@@ -132,7 +133,7 @@ object Effects:
           case Type.UnitType         => Nil
 
           /** A row variable a capability's `of` list or a call instantiates to one effect (`Resource of Console`). */
-          case t @ Type.TypeRef(sym, _) if s.symbols(sym).kind == SymKind.Effect => List(entry(s, e.sym, t))
+          case t @ Type.TypeRef(sym, _) if named(s, sym) => List(entry(s, e.sym, t))
 
           /** A row variable instantiated to another rigid row variable (`Resource of E` at a function's own `E`) is that variable, in the identity its declaring row gives it (`EffectBound(E, List(E))`). */
           case t @ Type.TypeRef(sym, Nil) if sym != e.sym && s.symbols(sym).kind == SymKind.TypeParam =>
@@ -140,11 +141,15 @@ object Effects:
           case other => List(EffectBound(e.sym, List(other)))
     }
 
+  /** Whether `sym` is an entry by itself: an effect, or an owner that is read. */
+  private def named(s: TyperState, sym: SymbolId): Boolean =
+    s.symbols(sym).kind == SymKind.Effect || s.symbols.isRead(sym)
+
   private def entry(s: TyperState, rowVar: SymbolId, t: Type): EffectBound =
     t match
-      case Type.TypeRef(sym, args) if s.symbols(sym).kind == SymKind.Effect => EffectBound(sym, args)
-      case Type.TypeRef(sym, _)                                             => EffectBound(sym, List(t))
-      case other                                                            => EffectBound(rowVar, List(other))
+      case Type.TypeRef(sym, args) if named(s, sym) => EffectBound(sym, args)
+      case Type.TypeRef(sym, _)                     => EffectBound(sym, List(t))
+      case other                                    => EffectBound(rowVar, List(other))
 
   /** A lane of a `par`: `typed` as without the `par`, its row noted to be checked at the end ([[lanes]]). */
   def lane(s: TyperState)(typed: TyperState => (TyperState, Type)): (TyperState, Type) =
@@ -216,15 +221,17 @@ object Effects:
             * concrete `X` left unexpanded ([[Resources.cleanupRow]] gave up) is checked like any other effect.
             */
           if Resources.isCleanup(si.symbols, e) && abstractCleanup(si, e) then si
+          else if si.symbols.isRead(e.sym) then
+            if c.value then OwnerReads.refused(si, e.sym, span) else si
           else if c.constant && evaluated(si, e.sym) then
             if si.symbols.silent(e.sym) then si else si.copy(effectful = si.effectful + c.owner)
           else
-            si.error(
+            OwnerReads.escaped(si, Type.UnitType :: e.args, span).getOrElse(si.error(
               DiagCode.E080,
               span,
               s"effect ${show(si, e)} is not declared by ${c.owner}",
               Rows.undeclared(si, e)
-            )
+            ))
         }
       }
     }

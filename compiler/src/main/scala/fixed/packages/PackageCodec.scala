@@ -3,6 +3,8 @@ package fixed.packages
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path, StandardCopyOption}
 
+import scala.util.Using
+
 import fixed.ast.ResumptionKind
 import fixed.json.ArtifactJson
 import fixed.json.ArtifactJson.*
@@ -22,6 +24,9 @@ object PackageCodec:
   val InterfaceFormat = "fixed-package-interface"
   val BodyFormat = "fixed-package-body"
   val FormatVersion = 1L
+
+  /** The version of a body tier with a [[RelinkTier]]; one without it has [[FormatVersion]]. */
+  val RelinkVersion = 2L
 
   private val validPkgName = "^[a-zA-Z_][a-zA-Z0-9_]*(\\.[a-zA-Z_][a-zA-Z0-9_]*)*$".r
 
@@ -133,7 +138,7 @@ object PackageCodec:
   def readBody(path: Path, expectedInterface: Option[InterfaceTier] = None): Either[PackageError, BodyTier] =
     val file = resolveFile(path, BodyFile)
     for
-      fs <- readJsonObject(file, BodyFormat, isManifest = false)
+      fs <- readJsonObject(file, BodyFormat, isManifest = false, latest = RelinkVersion)
       body <- decodeBody(fs).toRight(PackageError.InvalidArtifact(file, "missing or invalid body fields"))
       _ <- expectedInterface match
         case None        => Right(())
@@ -150,8 +155,15 @@ object PackageCodec:
             ))
           else if !iface.bodyHash.contains(canonicalBodyHash(body)) then
             Left(PackageError.StaleArtifact(file, "body content digest does not match interface bodyHash"))
+          else if body.bodies.exists(b => b.bodyHash != hashOf(b.fn)) then
+            Left(PackageError.StaleArtifact(file, "a function does not match its bodyHash"))
           else Right(())
     yield body
+
+  /** Whether the body tier in `dir` begins as one without a [[RelinkTier]] does, which spares a link to read the rest. */
+  def plainBody(dir: Path): Boolean =
+    val start = s"""{"format":"$BodyFormat","version":$FormatVersion,""".getBytes(UTF_8)
+    Using.resource(Files.newInputStream(dir.resolve(BodyFile)))(_.readNBytes(start.length)).sameElements(start)
 
   /** Read a complete compiled package from `dir`. */
   def readPackage(dir: Path): Either[PackageError, PackageArtifact] =
@@ -173,6 +185,9 @@ object PackageCodec:
   /** Canonical hash of `iface` excluding `contentHash` itself. */
   def canonicalInterfaceHash(iface: InterfaceTier): String = sha256(render(encodeInterfacePayload(iface)))
 
+  /** The `bodyHash` of `fn` (Rule CM7.3). */
+  def hashOf(fn: fixed.backend.Fn): String = sha256(render(CoreCodec.encodeFn(fn)))
+
   /** Canonical hash of `body` excluding `interfaceHash`. */
   def canonicalBodyHash(body: BodyTier): String = sha256(render(encodeBodyPayload(body)))
 
@@ -182,7 +197,8 @@ object PackageCodec:
   private def readJsonObject(
       file: Path,
       expectedFormat: String,
-      isManifest: Boolean
+      isManifest: Boolean,
+      latest: Long = FormatVersion
   ): Either[PackageError, Map[String, Value]] =
     def bad(msg: String) =
       if isManifest then PackageError.InvalidManifest(file, msg) else PackageError.InvalidArtifact(file, msg)
@@ -193,7 +209,8 @@ object PackageCodec:
       _ <-
         if fmt == expectedFormat then Right(()) else Left(bad(s"unexpected format `$fmt` (expected `$expectedFormat`)"))
       ver <- num(fs, "version").toRight(bad("missing `version`"))
-      _ <- if ver == FormatVersion then Right(()) else Left(PackageError.UnsupportedVersion(file, fmt, ver))
+      _ <- if ver >= FormatVersion && ver <= latest then Right(())
+      else Left(PackageError.UnsupportedVersion(file, fmt, ver))
     yield fs
 
   private def readText(path: Path): Either[PackageError, String] =
@@ -214,11 +231,16 @@ object PackageCodec:
         Files.deleteIfExists(tmp)
         Left(PackageError.OutputError(target, Option(e.getMessage).getOrElse(e.toString)))
 
-  private def wrapHeader(format: String, hashField: (String, String), payload: Value): Value =
+  private def wrapHeader(
+      format: String,
+      hashField: (String, String),
+      payload: Value,
+      version: Long = FormatVersion
+  ): Value =
     val body = payload match
       case Value.Obj(fs) => fs
       case _             => Nil
-    Value.Obj(("format" -> Value.Str(format)) :: ("version" -> Value.Num(FormatVersion)) ::
+    Value.Obj(("format" -> Value.Str(format)) :: ("version" -> Value.Num(version)) ::
       (hashField._1 -> Value.Str(hashField._2)) :: body)
 
   private[fixed] def interfaceJson(i: InterfaceTier): String = render(encodeInterface(i))
@@ -817,10 +839,21 @@ object PackageCodec:
     yield ReferenceCostEntry(s, m, sc, t, c)
 
   private def encodeBody(b: BodyTier): Value =
-    wrapHeader(BodyFormat, "interfaceHash" -> b.interfaceHash, encodeBodyPayload(b))
+    wrapHeader(
+      BodyFormat,
+      "interfaceHash" -> b.interfaceHash,
+      encodeBodyPayload(b),
+      if b.link.isEmpty then FormatVersion else RelinkVersion
+    )
 
   private def encodeBodyPayload(b: BodyTier): Value =
-    obj(
+    val link = b.link.map(l =>
+      "link" -> obj(
+        "llvmHash" -> Value.Str(l.llvmHash),
+        "origins" -> Value.Obj(l.origins.toList.sorted.map((clone, of) => clone -> Value.Str(of)))
+      )
+    )
+    val fields = List(
       "pkg" -> Value.Str(b.pkg),
       "bodies" -> Value.Arr(b.bodies.sortBy(_.name).map(sb =>
         obj(
@@ -832,6 +865,7 @@ object PackageCodec:
         )
       ))
     )
+    obj(fields ++ link*)
 
   private def decodeBody(fs: Map[String, Value]): Option[BodyTier] =
     for
@@ -842,7 +876,12 @@ object PackageCodec:
           bh <- str(bfs, "bodyHash"); fn <- bfs.get("fn").flatMap(CoreCodec.decodeFn)
         yield ShippedBody(n, sym, pub, bh, fn)
       )
-    yield BodyTier(pkg, ih, bs)
+      link <-
+        if num(fs, "version").contains(FormatVersion) then Some(None)
+        else
+          for l <- fs.get("link").flatMap(asObj); hash <- str(l, "llvmHash"); origins <- strMap(l, "origins")
+          yield Some(RelinkTier(origins, hash))
+    yield BodyTier(pkg, ih, bs, link)
 
   private def optStr(o: Option[String]): Value = o.fold[Value](Value.Null)(Value.Str(_))
   private def strMap(fs: Map[String, Value], k: String): Option[Map[String, String]] =

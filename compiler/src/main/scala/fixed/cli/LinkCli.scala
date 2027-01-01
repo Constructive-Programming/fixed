@@ -7,7 +7,7 @@ import scala.annotation.tailrec
 
 import fixed.backend.{Backend, ClosureLink, InstanceIds, Mode}
 import fixed.diagnostics.{DiagCode, Diagnostic, Reporter, Severity}
-import fixed.driver.{CompilationUnit, Compiler}
+import fixed.driver.{CompilationUnit, Compiler, PackageCompiler}
 import fixed.linker.*
 import fixed.linker.LinkModel.PackageArtifact
 import fixed.packages.InterfaceTier
@@ -25,7 +25,8 @@ object LinkCli:
       objectiveSpec: Option[String] = None,
       target: Option[String] = None,
       explainSelection: Boolean = false,
-      jsonFormat: Boolean = false
+      jsonFormat: Boolean = false,
+      dev: Boolean = false
   )
 
   final private case class RunCtx(
@@ -65,6 +66,9 @@ object LinkCli:
         case "--explain-selection" :: tail =>
           if opts.explainSelection then Left("duplicate --explain-selection flag")
           else loop(tail, opts.copy(explainSelection = true), rest)
+        case "--dev" :: tail =>
+          if opts.dev then Left("duplicate --dev flag")
+          else loop(tail, opts.copy(dev = true), rest)
         case "--format" :: "json" :: tail =>
           if opts.jsonFormat then Left("duplicate --format flag")
           else loop(tail, opts.copy(jsonFormat = true), rest)
@@ -130,16 +134,23 @@ object LinkCli:
                 executeSelection(packages, target, lockPath, opts) match
                   case Left(code)       => code
                   case Right(selection) =>
-                    val shipCfg = ctx.ship.copy(target = opts.target)
+                    val shipCfg = ctx.ship.copy(target = opts.target, dev = opts.dev || ctx.ship.dev)
                     val outCode = outOpt match
                       case None      => 0
                       case Some(out) =>
                         sourceUnitOpt match
                           case Some(unit) =>
                             val overrides = SourceExtractor.selectionOverrides(unit, selection)
-                            shipUnit(unit, ctx.mode.copy(selections = overrides), out, shipCfg)
+                            val mode = ctx.mode.copy(selections = overrides, loans = ctx.mode.loans && !shipCfg.dev)
+                            shipUnit(unit, mode, out, shipCfg)
                           case None =>
-                            linkPackageArtifacts(packages, selection, out, shipCfg)
+                            linkPackageArtifacts(
+                              packages,
+                              selection,
+                              out,
+                              shipCfg,
+                              ctx.mode.copy(internal = true) == Mode.Default
+                            )
                     if outCode == 0 && opts.explainSelection then printReport(selection, opts.jsonFormat)
                     outCode
     }
@@ -287,13 +298,15 @@ object LinkCli:
 
   /** Link compiled package `.ll` artifacts (`pkg::fn` public exports, `fx_u_main`, `internal` private symbols).
     * [[ClosureLink]] first writes the calls of closures. An executable is then built as a program's is
-    * ([[Backend.ship]]); a `.ll` output of more than one module needs `llvm-link` (`B004` without it).
+    * ([[Backend.ship]]); a `.ll` output of more than one module needs `llvm-link` (`B004` without it). In the default
+    * mode (`default`), a release build of an executable is the program that [[relinked]] compiles, if it does.
     */
   private def linkPackageArtifacts(
       packages: List[PackageArtifact],
       selection: Selector.LinkSelection,
       out: Path,
-      cfg: ShipConfig
+      cfg: ShipConfig,
+      default: Boolean
   ): Int =
     val llPaths = packages.flatMap(_.llvmIrPath)
     val hasBindings = selection.decisions.exists(_.choicePoint.undefinedSymbols.nonEmpty)
@@ -307,9 +320,20 @@ object LinkCli:
       val bindings = Option.when(hasBindings)(PackageReader.emitBindingIr(selection.decisions, standaloneModule = true))
       ClosureLink(irs).map(_ ++ bindings) match
         case Left(why)                                            => linkError(why)
-        case Right(ir :: others) if !out.toString.endsWith(".ll") => writeOrShipIr(ir, out, cfg, others)
-        case Right(List(ir))                                      => writeOrShipIr(ir, out, cfg)
-        case Right(modules)                                       => linkLlvmModulesToIr(modules, out)
+        case Right(ir :: others) if !out.toString.endsWith(".ll") =>
+          val whole = if default && !cfg.dev && cfg.target.isEmpty then relinked(packages, !cfg.stats) else Right(None)
+          whole.fold(identity, _.fold(writeOrShipIr(ir, out, cfg, others))(writeOrShipIr(_, out, cfg)))
+        case Right(List(ir)) => writeOrShipIr(ir, out, cfg)
+        case Right(modules)  => linkLlvmModulesToIr(modules, out)
+
+  /** The program of `packages` compiled from the Core they ship ([[Backend.relinked]], Rule CM8.7): only where each has
+    * one for that, made with the LLVM IR it has now, and no choice is left to the link. Core that is there and not
+    * valid is an error.
+    */
+  private def relinked(packages: List[PackageArtifact], internal: Boolean): Either[Int, Option[String]] =
+    val dirs = packages.flatMap(p => p.bodyPath.filter(_ => p.shipBodies && p.choicePoints.isEmpty).map(_.getParent))
+    if dirs.size != packages.size then Right(None)
+    else PackageCompiler.relinked(dirs, internal).left.map(e => linkError(e.message))
 
   private def runToolchain(toolName: String, missingMsg: String)(exec: (Seq[String] => Int) => Int): Int =
     val log = new StringBuilder

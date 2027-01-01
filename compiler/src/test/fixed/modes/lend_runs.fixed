@@ -1,0 +1,53 @@
+// A loop that lanes may take in runs, each of whose rounds makes a text and cells that borrow it (spec/memory_management.md
+// Rule MM4.2, spec/quantities.md Rule Q5.13.a). The runs build theirs on the heap. Where the text is the loop's own, which
+// its rounds share, the loop stays in order.
+use std.io.Console
+
+data Two:
+    End
+    More(v: String, k: u64, next: Two)
+
+rec fn sum(t: Two) -> u64 =
+    match t:
+        Two.End => 0
+        Two.More(v, k, n) => k.wrappingAdd(if v == "": 1 else: 2).wrappingAdd(sum(n))
+
+rec fn most(t: Two) -> u64 =
+    match t:
+        Two.End => 0
+        Two.More(v, k, n) =>
+            let m = most(n)
+            if k > m: k else: m
+
+rec fn long(s: String, n: u64) -> u64 = if n == 0: 0 else: (if s == "3": 1 else: 2).wrappingAdd(long(s, n - 1))
+
+fn round(i: u64) -> u64 =
+    let s = (i % 100).show()
+    let t = Two.More(s, i % 7, Two.More(s, i % 5, Two.End))
+    let a = sum(t).wrappingMul(3).wrappingAdd(most(t))
+    a.wrappingAdd(long(s, 3))
+
+rec fn here(i: u64, n: u64, acc: u64) -> u64 =
+    if i >= n: acc
+    else:
+        let s = (i % 100).show()
+        let t = Two.More(s, i % 7, Two.More(s, i % 5, Two.End))
+        let a = sum(t).wrappingMul(3).wrappingAdd(most(t))
+        here(i + 1, n, acc.wrappingAdd(a.wrappingAdd(long(s, 3))))
+
+rec fn called(i: u64, n: u64, acc: u64) -> u64 = if i >= n: acc else: called(i + 1, n, acc.wrappingAdd(round(i)))
+
+rec fn shared(i: u64, n: u64, s: String, acc: u64) -> u64 =
+    if i >= n: acc
+    else:
+        let t = Two.More(s, i % 7, Two.More(s, i % 5, Two.End))
+        shared(i + 1, n, s, acc.wrappingAdd(sum(t).wrappingMul(3).wrappingAdd(most(t))))
+
+fn main() -> () with Console =
+    let n = 50000
+    let s = n.show().concat("!")
+    Console.printLine(here(0, n, 1).show())
+    Console.printLine(called(0, n, 2).show())
+    Console.printLine(here(0, 3, 3).show())
+    Console.printLine(shared(0, n, s, 1).show())
+    Console.printLine(s)

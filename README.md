@@ -60,7 +60,7 @@ A check handles each input independently. `compile` takes one source file or a p
 | `fixed <file>...` | One summary per file, including property counts |
 | `fixed compile <package-dir> -o <out-dir>` | Compile the sources listed in `fixed.json` and write a package directory. |
 | `fixed compile <file> -o <out.ll>` | Property counts. Writes LLVM IR to the output file. |
-| `fixed link <app-dir or file.fixed> [<dependency-dir>...] [-o <out>]` | Link compiled package directories or source files into an executable, or write LLVM IR when `<out>` ends in `.ll`. Updates the application lock and prints the selection report when `--explain-selection` is given. |
+| `fixed link <app-dir or file.fixed> [<dependency-dir>...] [-o <out>] [--dev]` | Link compiled package directories or source files into an executable, or write LLVM IR when `<out>` ends in `.ll`. Updates the application lock and prints the selection report when `--explain-selection` is given. |
 | `fixed compile <file> --explain-selection [--format text\|json]` | Report representation choices and update the application lock. |
 | `fixed ship <file> -o <out>` | Property counts. Builds the executable or target module. |
 | `fixed compile <file> --explain-memory [--format text\|json]` | Memory and specialization report. |
@@ -101,7 +101,7 @@ fixed compile app -o out/app
 fixed link out/app out/lib -o out/program --explain-selection --format json
 ```
 
-List the application first, followed by its compiled dependencies. The default `fixed.lock` lives in the first input directory or beside a source input. Use `--lock <path>` to override it. Native linking uses Clang. Combining multiple modules into a single `.ll` file requires `llvm-link`.
+List the application first, followed by its compiled dependencies. The default `fixed.lock` lives in the first input directory or beside a source input. Use `--lock <path>` to override it. Native linking uses Clang. A link without `--dev` compiles the packages again as one program where the bodies they ship allow it and it saves allocations ([Rule CM8.7](spec/compilation_model.md#87-clones-at-link-rule-cm87)); any other program is linked from the `package.ll` files. Combining multiple modules into a single `.ll` file requires `llvm-link`.
 
 For a single source, try `fixed ship app.fixed -o app --profile profile.json --objective energy --explain-selection`. The built-in objectives are `cycles` (default), `elapsed-time`, `energy` and `average-power`. Use `--cost-fn <file.json>` for a declarative objective. The [linker tests](compiler/src/test/scala/fixed/linker/LinkerSuite.scala) include a complete example that divides total energy by elapsed time. The v1 profile, objective and lock formats are provisional.
 

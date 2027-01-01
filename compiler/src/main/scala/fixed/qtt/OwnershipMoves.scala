@@ -4,7 +4,7 @@ import fixed.ast.{Tree, Trees}
 import fixed.core.{EffectBound, SymbolId, Type}
 import fixed.diagnostics.DiagCode
 import fixed.source.Span
-import fixed.typer.{Members, Resolution}
+import fixed.typer.{Members, OwnerReads, Resolution}
 
 /** Moves of a walk: uses of owners, partial moves through field selection, the ends of scopes and the joins of
   * exclusive arms.
@@ -181,7 +181,8 @@ abstract private[qtt] class WalkMoves(
       o <- reads.keys
       b <- binders.get(o)
       if live.get(o).contains(false) || fields.get(o).exists(_.nonEmpty)
-    do duplicated(b, at, s"a closure that reads `${b.name}` is used after the ownership of `${b.name}` moved")
+      if !concrete(b)
+    do stale(b, at)
 
   /** Evaluate the operands `ts` of one call or built value by `run`. What one of them moves, a closure that another
     * gives may not read: the receiver has both.
@@ -201,7 +202,7 @@ abstract private[qtt] class WalkMoves(
       out.foreach { e =>
         val entered = current.frames.find(f => f.depth >= current.invocation && f.caught.exists(takes(_, e)))
           .fold(Set.empty)(_.entered)
-        reads.foreach((o, c) => if !entered(o) then binders.get(o).foreach(escaped(_, c)))
+        reads.keys.foreach(o => if !entered(o) then binders.get(o).foreach(escaped))
       }
 
   /** Whether clause instance `c` catches `e` with a closure in its payload. */
@@ -218,16 +219,42 @@ abstract private[qtt] class WalkMoves(
             case _                       => false)
       )
 
-  private def escaped(b: Binder, closure: Tree): Unit =
-    if concrete(b) then
-      report(DiagCode.E085, closure.span, s"a closure that captures borrowed `${b.name}` escapes its owner")
-    else { val _ = markDup(b.tree) }
+  /** `E072` for the use at `at` of a closure that reads owner `b`, which moved. */
+  private def stale(b: Binder, at: Tree): Unit =
+    duplicated(b, at, s"a closure that reads `${b.name}` is used after the ownership of `${b.name}` moved")
+
+  private def escaped(b: Binder): Unit =
+    if !concrete(b) then { val _ = markDup(b.tree) }
+
+  /** The owner that symbol `read` binds, while it is in scope: the one introduced where `read` is. */
+  def ownerOf(read: SymbolId): Option[Binder] =
+    val d = symbols(read)
+    live.keysIterator.flatMap(binders.get).find(b => b.name == d.name && b.tree.span == d.span)
+      .orElse(outer.flatMap(_.ownerOf(read)))
+
+  private val reported = collection.mutable.Set.empty[SymbolId]
+
+  /** Rule Q7.6: no type at `at` names an owner that is not in scope there. */
+  protected def scoped(t: Type, at: Tree): Unit =
+    if unit.typing.exists(_.reads) then
+      OwnerReads.in(symbols, t).filter(ownerOf(_).isEmpty).foreach { r =>
+        if reported.add(r) then report(DiagCode.E085, at.span, OwnerReads.message(symbols(r).name))
+      }
+
+  /** Rule Q7.6: to perform `row` uses each owner that it reads. */
+  protected def readBy(row: List[EffectBound], at: Tree): Unit =
+    if unit.typing.exists(_.reads) then
+      val fx = Type.ArrowType(Type.UnitType, Type.UnitType, fixed.core.EffectRow(row))
+      OwnerReads.in(symbols, fx).flatMap(ownerOf).foreach { b =>
+        if !live.getOrElse(b.tree, true) || fields.get(b.tree).exists(_.nonEmpty) then
+          stale(b, at)
+      }
 
   /** No closure in the value of `scope` may read owner `b`, which ends with it. A generic source can still be
     * instantiated with plain data, just as for repeated moves.
     */
   protected def outlived(scope: Tree, b: Binder): Unit =
-    keeping.closure(scope, b.tree, b.name).foreach(escaped(b, _))
+    if keeping.closure(scope, b.tree, b.name).isDefined then escaped(b)
 
   /** The end of scope `scope` at `span` for the binders it introduced: each still live is cleaned there. */
   protected def closeScope(scope: Tree, span: Span, introduced: Iterable[Binder]): Unit =

@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.6.51
+**Status:** Draft v0.6.52
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
 **Last revised:** 2027-01-01
+
+**Changes from v0.6.51.** Rule Q7.6 (owner's decision of 2027-01-01, `docs/decisions/P15-reading-an-owner.md`): the row of a closure names the owners that it reads, so each way out of the scope is one rule on types. New: a closure given to an operation that resumes, whose handler keeps it, is refused (`E085`), and so is one in a field whose function type has no row variable, also where it stays in the function.
 
 **Changes from v0.6.50.** Rule Q7.6: a function that cleans a value of a type that no bound names is `E080`. Before, as built, it was `B002`, and in a nested function or with `--no-specialise` the value was not released. A nested generic function that drops a value of its own type parameter releases it.
 
@@ -641,9 +643,11 @@ A temporary that a member's call, an operator or a `match` only borrows is clean
 
 Moving a field moves just that field. Siblings remain available. Once a field moves, using the whole owner or moving the field again is `error[E072]`. The current compiler also rejects leaving owned parts behind, splitting an owner differently across branches or moving a part needed by the owner's own `release`. A release body may discharge its own fields individually. For a polymorphic owner, an unsafe split makes its originating parameters duplicating, preventing resource instantiations.
 
-A reusable closure cannot leave the scope of a resource that it reads: a borrowed parameter, or an owner that the scope made and cleans where it ends (`error[E085]`). The value of the scope may be the closure, or keep it: a name given to it, a tuple or a data value that holds it, and the result of a call that was given it, where the type of that result holds a function or is codata. So `range(0, 5) |> map((n) -> n.wrappingAdd(h.n))` is no result of a function that made `h`, and `xs.map((n) -> n.wrappingAdd(h.n))` is one. An abort is a way out too: a closure in the payload of an abortive operation, or given to a call whose row can abort with one, has to be caught by a `handle` inside that scope (`error[E085]`).
+A reusable closure cannot leave the scope of a resource that it reads: a borrowed parameter, or an owner that the scope made and cleans where it ends (`error[E085]`). To read an owner is an effect, which the row of the closure names (`spec/effects.md` Rule E8.8), so the entry is in the type of each value that keeps the closure, and no type may name an owner that is not in scope there. So `range(0, 5) |> map((n) -> n.wrappingAdd(h.n))` is no result of a function that made `h`, and `xs.map((n) -> n.wrappingAdd(h.n))` is one. A function type without a row variable in a field (`data Box: Box(f: () -> u64)`) takes no such closure, in the scope either (`error[E085]`); `Box(f: () -> u64 with E)` does. Where the type of the owner is not known at the place that reads it, the closure is refused too, and the type has to be written. An abort is a way out too: a closure in the payload of an abortive operation, or given to a call whose row can abort with one, has to be caught by a `handle` inside that scope (`error[E085]`). So is an operation that resumes: its handler may use a closure that it is given only if it is inside that scope.
 
-Within the scope, a closure is used only while what it reads is there. After the owner, or a part of it, moved or was released, on any path that leads there, a use of the closure, or of a value that keeps it, is `error[E072]`, as a use of the owner is. One call cannot be given both an owner and a closure that reads it. *As built, one way out is not seen: a closure given to an operation that resumes, which the handler keeps.* If the captured parameter is polymorphic, infer a duplicate mode for its source. This permits ordinary instantiations and rejects callers that supply a resource (`error[E072]`).
+Within the scope, a closure is used only while what it reads is there. After the owner, or a part of it, moved or was released, on any path that leads there, a use of the closure, or of a value that keeps it, is `error[E072]`, as a use of the owner is. One call cannot be given both an owner and a closure that reads it.
+
+If the captured parameter is polymorphic, its closure has no such entry. Where a value of the scope, or an abort, takes the closure out, infer a duplicate mode for its source. This permits ordinary instantiations and rejects callers that supply a resource (`error[E072]`). *As built, one way out is not seen here: a closure given to an operation that resumes, which the handler keeps.*
 
 When a named function becomes a value, check its contract at instantiation, including through aliases. Reject a duplicating parameter that may receive an owner, a borrowing parameter whose argument requires cleanup under the function-value calling convention, or an affine-only parameter receiving a mandatory resource. If the instantiation needs inferred cleanup evidence that the function type omits, report `error[E072]`. Plain instantiations remain valid.
 

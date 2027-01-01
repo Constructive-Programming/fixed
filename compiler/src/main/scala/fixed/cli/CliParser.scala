@@ -103,7 +103,8 @@ object CliParser:
         flat = !noFlatValues,
         recursiveInline = !noRecursiveInline,
         steps = steps,
-        internal = !ship.stats
+        internal = !ship.stats,
+        loans = !ship.dev
       )
 
     def common: CommonOptions =
@@ -210,6 +211,7 @@ object CliParser:
           |
           |Application link step (Rule CM8.4, RP5.4).
           |  -o <out>                Output linked artifact
+          |  --dev                   Build sooner, for a program that runs several times slower
           |  --explain-selection     Emit representation selection report
           |  --lock <path>           Application lock file (default: fixed.lock in app root)
           |  --profile <path>        Target profile file

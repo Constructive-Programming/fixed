@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.100
+**Status:** Draft v0.5.101
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2027-01-01
+
+**Changes from v0.5.100.** Rule MM4.2: in a program that is compiled whole, a cell on a frame may borrow a heap reference (case 1). New Rule PR8.2.d: a function borrows a parameter that is in the way of that, where every call gives a value that outlives it. Rules MM13.3 and PR6.1.a follow. No program changes its result. A cell that borrows is never rebuilt in place.
 
 **Changes from v0.5.99.** Rules PR6.3.b and MM11.4: a function that only takes the cells of a parameter apart and rebuilds them in place may be given cells of the caller's frame (F3). Rule PR6.3: the count word of a reused cell is left as it is. No program changes its result.
 
@@ -319,7 +321,18 @@ A bump reset cannot run `drop`. A `Frame` value that holds a reference to a `Hea
 
 A drop list is reported (§19) and disqualifies `fip` (§18).
 
-As built, neither case occurs: a value that holds a heap reference is placed on the heap, so a frame cell refers only to frame and static cells and a reset owes nothing. The runtime relies on it: where a static or a frame cell is taken apart, `fx_drop_moved` counts none of the fields moved out of it, so it has to change once one of the cases is built.
+As built, case 1 occurs and case 2 does not: a value that would own a heap reference is placed on the heap, so a reset owes nothing in any case. A frame cell refers to frame and static cells, and to heap cells only as follows.
+
+**Cells that borrow (`backend/Loans.scala`).** A cell that lives no longer than its function (Rule MM5.3), and is on the heap only because it is given a heap reference, goes to the function's own frame and borrows the reference. The cells of a function that hold one another do so together or not at all. It takes all of this:
+
+- *The owner outlives it.* On every path, the function uses the reference again after each use of the cell and of all that is read from it; or the function borrows the reference itself. So lending keeps nothing alive for longer than before. One path without such a use is enough to refuse, and a path that ends in a panic is one.
+- *Nothing keeps it.* The cell, the references it borrows and their parts are only read, matched, or passed to a parameter that the callee borrows and treats the same way. They are not returned, not rebuilt in place (Rule PR6.3.b), not captured by a closure, not stored in a cell on the heap, and not passed to code that the call does not name.
+- *The whole program is in sight.* A source program that `fixed ship` or `fixed link` compiles is. A package is not: it is compiled for callers it cannot see, so its `package.ll` holds no such cell, and is right without. A release link may compile the packages of a program again from the Core they ship (`spec/compilation_model.md` Rule CM8.7), and the whole program is then in sight. A link that joins their code as it is, and a development build (`--dev`) of a program or of packages, have no such cell.
+- *Not in parallel or `fip` code.* The code of a lane of a `par` neither builds such a cell nor gets one. A function that it calls may build its own, on that lane's frame stack, and the function that starts the lanes may have one before, during and after them. A loop cut into runs (`spec/quantities.md` Rule Q5.13.a) builds the cells of its runs on the heap. A `fip fn` and what it reaches neither build nor get one.
+
+Such a cell looks like any other frame cell: the count word is -1, and no test at run time tells it apart. The compiler makes no count operation on it, on what it borrows or on their parts while they are reached through it. So where a static or a frame cell is taken apart, `fx_drop_moved` still counts none of the fields moved out of it, and a checked build still stops there if one of them has a count: no cell that borrows gets there.
+
+Proved for the model, in `formal/Fixed/Memory/Runtime/Lent.lean`: no legal call of the runtime looks at a loan (`step_shown`), what is lent is live for as long as its owner keeps its reference (`loan_live`), also after lanes that ran in between (`loan_join`), and a lane cannot take it over (`lane_refuses`). That the compiler keeps to this is checked on the counted code of every test program, not proved: the checker in `formal/Fixed/Counting` accepts such a cell only while each owner lives, and refuses an owner that is dropped too early and a cell or a loan that escapes.
 
 ## 5. Class assignment
 
@@ -793,7 +806,7 @@ match list:
 **Rule PR6.1.a (Fields moved out of a cell taken apart).** A field that a `match` reads out of the cell it takes apart, and that is not used before the cell's end (its `drop`, or the reuse token taken from it), is moved, not duplicated, at every level of a nested pattern (the `match` reads every field of a cell that a case still needs before it tests one of them, `spec/pattern_matching.md` §8): the code takes no `dup` of it, and the cell's end names the slots moved. Where a moved field lies after one of unknown size, the code computes its slot from the witnesses of the fields before it. What the end does depends on the cell's count at run time:
 
 - count 1 (uniquely held; for an exclusively owned cell this is proved, Rule PR6.3): the moved references pass to the fields read, the cell's other counted children are released, and the cell is freed, or its memory becomes the reuse token. The free of a cell taken apart is not a count operation.
-- any other count (a shared `Heap` cell, a `Static` or a `Frame` cell): each moved reference is duplicated, as without the move, and the cell is released (its count decremented, or left alone where it has none). As built, `fx_drop_moved` leaves both out for a `Static` or `Frame` cell, whose fields have no count either (Rule MM4.2).
+- any other count (a shared `Heap` cell, a `Static` or a `Frame` cell): each moved reference is duplicated, as without the move, and the cell is released (its count decremented, or left alone where it has none). As built, `fx_drop_moved` leaves both out for a `Static` or `Frame` cell, whose fields have no count either; one that borrows is never taken apart so (Rule MM4.2).
 
 So `match list: List.Cons(h, t) => List.Cons(transform(h), recur(t))` takes no `dup` of `t` and no `drop` of it with the cell where `list` is uniquely held, and the same two operations as before where it is shared. A cell taken apart whose fields are not read (`List.Cons(h, _) => h`) ends the same way with nothing moved. The rule holds in every function, `fip` or not. A field of parameter type, whose `dup` goes through its witness, is not moved.
 
@@ -985,9 +998,11 @@ Proved for the model, in `formal/Fixed/Memory/Runtime/Borrow.lean`: the borrowin
 
 *Checked build.* With `FX_CHECK_FRAME`, a function stops where a parameter that every call surely gives a value on a frame or a static one gets a cell of the heap, or of a frame already reset (`fx_framed`). A slot is tested once its witness is known. The test is in the code of builds whose functions are not internal (`fixed ship --stats` and the tests), and does nothing without `FX_CHECK_FRAME`.
 
+**Rule PR8.2.d (A value that a frame cell borrows).** A parameter that only the cells of Rule MM4.2, case 1, hold, or that gets such a cell, is borrowed where every call, a `handle`'s included, passes a value that outlives the call: one that the caller borrows or uses again on every path, a cell on a frame, or a static one. So the caller frees it no later than before. One call that gives its value away is enough for the function to own the parameter, and the cell then stays on the heap. The exceptions of Rule PR8.2.c hold here too. The compiler asks this last, after it has placed the other cells, and only in a program with a cell that could borrow.
+
 ### 13.3 Borrows and regions (Rule MM13.3)
 
-A borrowed reference may cross region boundaries in any direction for the duration of the call, because the callee cannot store it. This is the mechanism that lets a `Frame` value read a `Heap` value without registering it on a drop list (Rule MM4.2(1)).
+A borrowed reference may cross region boundaries in any direction for the duration of the call, because the callee cannot store it. This is the mechanism that lets a `Frame` value read a `Heap` value without registering it on a drop list (Rule MM4.2(1)). As built, a cell of a frame may also hold a borrowed `Heap` reference after the call that borrowed it, for as long as Rule MM4.2 allows.
 
 ### 13.4 Borrow inference is an optimization
 

@@ -112,7 +112,7 @@ private[fixed] object Unfolding:
     f.function match
       case Type.ArrowType(_, _, fx) =>
         Effects.expand(s, fx.effects).exists(e =>
-          !quiet(e.sym) && !e.args.exists { case Type.TypeVar(_) => true; case _ => false }
+          !quiet(e.sym) && !s.symbols.silent(e.sym) && !e.args.exists { case Type.TypeVar(_) => true; case _ => false }
         )
       case _ => false
 

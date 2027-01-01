@@ -276,6 +276,17 @@ object Core:
     val next = f(a)
     if next == a then a else fix(next)(f)
 
+  /** `roots` and all that `next` leads to from them. */
+  def closure[A](roots: Set[A], next: A => Iterable[A]): Set[A] =
+    @annotation.tailrec
+    def go(todo: List[A], seen: Set[A]): Set[A] =
+      todo match
+        case Nil       => seen
+        case x :: rest =>
+          val more = next(x).toList.distinct.filterNot(seen)
+          go(more ++ rest, seen ++ more)
+    go(roots.toList, roots)
+
   def calls(fns: List[Fn], runtime: String): Boolean =
     fns.exists(f => lets(f.body).exists { case (_, Rhs.Call(`runtime`, _, true)) => true; case _ => false })
 

@@ -82,6 +82,8 @@ class OwnershipSuite extends munit.FunSuite:
 
   test("a closure that reads an owner is not used after the owner moved, nor taken out of its scope by an abort"):
     val types = "data Kept:\n    Kept(run: () -> u64)\n" +
+      "data Open of E:\n    Open(run: () -> u64 with E)\n" +
+      "effect Ask:\n    fn ask(f: () -> u64) -> ()\n" +
       "effect Stop:\n    fn stop(f: () -> u64) -> !\n" +
       "fn eat(consume h: Handle) -> () with Console = h.release()\n" +
       "fn both(f: () -> u64, consume h: Handle) -> u64 with Console =\n    h.release()\n    f()\n" +
@@ -100,7 +102,8 @@ class OwnershipSuite extends munit.FunSuite:
       s"${read}let g = () -> f()\nh.release()\ng()",
       s"${read}both(f, h)",
       "fn f() -> u64 = h.n\nh.release()\nf()",
-      "let k = Kept.Kept(() -> h.n)\nh.release()\n(k.run)()",
+      "let k = Open.Open(() -> h.n)\nh.release()\n(k.run)()",
+      "let l = [() -> h.n]\nh.release()\nl.fold(0, (a, g) -> a.wrappingAdd(g()))",
       s"let f = $caught\nh.release()\nf()"
     )
     moved.foreach(body => assertEquals(run("")(body), List(DiagCode.E072), body))
@@ -108,13 +111,17 @@ class OwnershipSuite extends munit.FunSuite:
       " + Fail of (() -> u64)" -> "Fail.fail(() -> h.n)",
       " + Fail of (() -> u64)" -> s"${read}Fail.fail(f)",
       " + Fail of (() -> u64)" -> "raise(() -> h.n)",
-      " + Stop" -> "Stop.stop(() -> h.n)"
+      " + Stop" -> "Stop.stop(() -> h.n)",
+      " + Ask" -> "Ask.ask(() -> h.n)\n0",
+      "" -> "let k = Kept.Kept(() -> h.n)\n(k.run)()"
     )
     aborted.foreach((row, body) => assertEquals(run(row)(body), List(DiagCode.E085), body))
 
     /** The clause that catches the closure is inside the scope of the owner, or nothing reads a moved one. */
     val valid = List(
       "" -> s"${read}let n = f()\nh.release()\nn",
+      "" -> "let k = Open.Open(() -> h.n)\n(k.run)()",
+      "" -> "let l = [() -> h.n]\nl.fold(0, (a, g) -> a.wrappingAdd(g()))",
       "" -> s"${read}if f() == 3:\n    h.release()\n    0\nelse: f()",
       "" -> "let n = handle Fail.fail(() -> h.n):\n    Fail.fail(g) => g()\nh.release()\nn",
       "" -> s"${read}h.release()\nlet k = Handle.Handle(4)\nlet f = () -> k.n\nf()",

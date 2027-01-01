@@ -723,6 +723,9 @@ fixed compile app -o out/app
 fixed link out/app out/fares -o program
 ```
 
+Some optimizations need the code on both sides of a call. Making one loop of
+the stages of a stream is one: it happens within a package, and not across two.
+
 More: [Compiling packages](https://github.com/Constructive-Programming/fixed/blob/main/README.md#compiling-packages).
 
 ## One program, three kinds of machine

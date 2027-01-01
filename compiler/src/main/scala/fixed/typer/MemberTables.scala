@@ -16,6 +16,9 @@ final case class MemberEntry(cap: SymbolId, written: Option[List[Type]], member:
   * capability and name, or the parent's member it restates ([[identity]], Rule 6.2).
   */
 final class MemberTables private (symbols: SymbolTable):
+  /** The obligations of the types of the unit, whose declarations come before its bodies. */
+  private[fixed] lazy val owed: Obligations = Obligations(symbols)
+
   private val built = scala.collection.mutable.HashMap.empty[Int, Map[SymKind, Map[String, List[MemberEntry]]]]
 
   def lookup(cap: SymbolId, kind: SymKind, name: String): List[MemberEntry] =

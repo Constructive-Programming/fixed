@@ -24,6 +24,59 @@ def problems (n : Nat) (fns : String) : Option (List String) := (parsed n fns).m
 #guard problems 1 "fn f 1 bx 0 L bt g bx 1 L oe r fx_drop_moved 0 0 1 1 bx R bt" =
   some ["f: field 0 of bx moved out, but not read"]
 
+-- A cell of the frame that borrows a counted value (`b`, Rule MM4.2, case 1): no `dup` for it, and the owner drops it after
+-- the last use of the cell.
+#guard problems 1 "fn f 1 bx 0 L bc b 1 2 bx _ L bt g bc 0 L oe r fx_print 0 1 0 1 bt X bx R _" = some []
+#guard problems 1 "fn f 1 bx 1 L bc b 1 1 bx L bt g bc 0 L oe r fx_print 0 1 0 1 bt R _" = some []
+
+-- The owner dropped too early: neither the cell nor what was read out of it is there to use.
+#guard problems 1 "fn f 1 bx 0 L bc b 1 2 bx _ X bx L bt g bc 0 L oe r fx_print 0 1 0 1 bt R _" =
+  some ["f: bc is read after its last reference is gone"]
+#guard problems 1 "fn f 1 bx 0 L bc b 1 2 bx _ L bt g bc 0 X bx L oe r fx_print 0 1 0 1 bt R _" =
+  some ["f: bt is lent to fx_print after its last reference is gone"]
+-- On one path only.
+#guard problems 1 "fn f 2 bx 0 oc 0 L bc b 1 1 bx L oi i oc X bx R _ L oe r fx_print 0 1 0 1 bc X bx R _ L oe r fx_print 0 1 0 1 bc R _" =
+  some ["f: bc is lent to fx_print after its last reference is gone"]
+-- Given to a call that takes it over.
+#guard problems 2 "fn end 1 bx 0 X bx R _ fn f 1 bx 0 L bc b 1 1 bx L oe c end 1 bx L ou r fx_print 0 1 0 1 bc R _" =
+  some ["f: bc is lent to fx_print after its last reference is gone"]
+-- One of two owners.
+#guard problems 1 "fn f 2 bx 0 by 0 L bc b 3 2 bx by X by L oe r fx_print 0 1 0 1 bc X bx R _" =
+  some ["f: bc is lent to fx_print after its last reference is gone"]
+-- A cell that borrows a cell that borrows.
+#guard problems 1 "fn f 1 bx 0 L bc b 1 1 bx L bd b 1 1 bc L oe r fx_print 0 1 0 1 bd X bx R _" = some []
+#guard problems 1 "fn f 1 bx 0 L bc b 1 1 bx L bd b 1 1 bc X bx L oe r fx_print 0 1 0 1 bd R _" =
+  some ["f: bd is lent to fx_print after its last reference is gone"]
+
+-- It does not escape: not as a result, nor in another cell, nor to a call that takes it over or to code that is not known.
+#guard problems 1 "fn f 1 bx 1 L bc b 1 1 bx R bc" = some ["f: returns bc, a cell of the frame that ends"]
+#guard problems 1 "fn f 1 bx 1 L bc b 1 1 bx L bt g bc 0 R bt" = some ["f: returns bt, a cell of the frame that ends"]
+#guard problems 1 "fn f 1 bx 1 L bc b 1 1 bx L bt g bc 0 D bt R _" =
+  some ["f: bt is duplicated, but it is, or is in, a cell that borrows"]
+#guard problems 1 "fn f 1 bx 1 L bc b 1 1 bx L bd k 0 1 bc X bd R _" =
+  some ["f: bc, which borrows, is stored in a cell that does not borrow it"]
+#guard problems 1 "fn f 1 bx 1 L bc b 1 1 bx L bd k 1 1 bc R _" = some ["f: bc, which borrows, is stored in a cell that does not borrow it"]
+#guard problems 2 "fn end 1 bx 0 X bx R _ fn f 1 bx 1 L bc b 1 1 bx L oe c end 1 bc R _" =
+  some ["f: bc is passed to end, but it is not owned"]
+#guard problems 1 "fn f 2 bx 1 bg 0 L bc b 1 1 bx L oe v 2 bg bc R _" = some ["f: bc, which may be on a frame, is passed to unknown code"]
+-- Nor to the next step of a loop, whose frame is another one.
+#guard problems 1 "fn f 1 bx 1 L bc b 1 1 bx L ou c f 1 bc R ou" =
+  some ["f: an argument for bx is a cell of the frame that ends"]
+
+-- A function that borrows its parameter reads the cell, and keeps nothing of it.
+#guard problems 2 "fn g 1 bp 1 L bt g bp 0 L oe r fx_print 0 1 0 1 bt R _ fn f 1 bx 0 L bc b 1 1 bx L oe c g 1 bc X bx R _" = some []
+#guard problems 2 "fn g 1 bp 1 D bp X bp R _ fn f 1 bx 0 L bc b 1 1 bx L oe c g 1 bc X bx R _" =
+  some ["g: bp is duplicated, but it is, or is in, a cell that borrows"]
+
+-- It is not taken apart, as it owns nothing.
+#guard problems 1 "fn f 1 bx 1 L bc b 1 1 bx L bt g bc 0 L oe r fx_drop_moved 0 0 1 1 bc X bt R _" =
+  some ["f: bc is taken apart, but it borrows"]
+
+-- A counted value that is not marked as lent is no field of a frame cell.
+#guard problems 1 "fn f 1 bx 0 L bc k 1 1 bx R _" = some ["f: bx, a counted reference, is stored in a cell that may be on a frame"]
+#guard problems 1 "fn f 2 bx 0 by 0 L bc b 1 2 bx by X bx R _" =
+  some ["f: by, a counted reference, is stored in a cell that may be on a frame"]
+
 -- A reuse token is used on every path, or dropped.
 #guard problems 1 "fn f 2 bx 0 oc 0 L bk r fx_reuse 0 0 0 1 bx L br i oc L by u bk 1 _ R by X bk R _ R br" = some []
 #guard problems 1 "fn f 2 bx 0 oc 0 L bk r fx_reuse 0 0 0 1 bx L br i oc L by u bk 1 _ R by R _ R br" =
@@ -217,6 +270,62 @@ def outer := "L bn r fx_hole 0 0 0 0 L by k 1 1 bn L hy h by 0"
 /-- A call that may abort and make nothing. -/
 def mayFail := s!"fn mk 0 L oa p 1 0 {test} R _ {value 0} R bv R br"
 
+/-- A counted value `ba` that the frame cell `bl` borrows. -/
+def loan := "L ba k 0 1 _ L bl b 1 1 ba "
+/-- `x` is read. -/
+def seen (x : String) := s!"L oe r fx_print 0 1 0 1 {x} "
+
+-- A loan, and what a run does where its owner goes too early, by itself or in a call; a second reference to the cell that
+-- borrows, here or in a function that it is lent to, does not keep what it borrows.
+#guard both 1 s!"fn main 0 {loan} L bt g bl 0 {seen "bt"} X ba R _" = some ([], none)
+#guard both 1 s!"fn main 0 {loan} L bt g bl 0 X ba {seen "bt"} R _" =
+  some (["main: bt is lent to fx_print after its last reference is gone"], some "lends a freed cell")
+#guard both 1 s!"fn main 0 {loan} D bl X ba L bt g bl 0 {seen "bt"} X bl R _" =
+  some (["main: bl is duplicated, but it is, or is in, a cell that borrows"], some "lends a freed cell")
+#guard both 2 s!"fn g 1 bp 1 D bp R bp fn main 0 {loan} L bq c g 1 bl X ba L bt g bq 0 {seen "bt"} X bq R _" =
+  some (["g: bp is duplicated, but it is, or is in, a cell that borrows"], some "lends a freed cell")
+-- The cell escapes as a result; and its loan moves out of it, or into a heap cell, though no reference was made for it.
+#guard both 2 s!"fn g 1 ba 1 L bl b 1 1 ba R bl fn main 0 L ba k 0 1 _ L bq c g 1 ba {seen "bq"} X ba R _" =
+  some (["g: returns bl, a cell of the frame that ends"], some "lends a freed cell")
+#guard both 1 s!"fn main 0 {loan} L bt g bl 0 L oe r fx_drop_moved 0 0 1 1 bl X bt X ba R _" =
+  some (["main: bl is taken apart, but it borrows"], some "moves out what a cell borrows")
+#guard both 1 s!"fn main 0 {loan} L bt g bl 0 L bk k 0 1 bt X ba {seen "bk"} X bk R _" =
+  some (["main: bt, which borrows, is stored in a cell that does not borrow it"], some "drops a reference nobody owns")
+-- Several words lent as one borrow too: through a branch, and through a function that lends its result.
+#guard both 2 ("fn g 1 ba 1 L bl b 1 1 ba L wv i _ L ww r fx_words_lent 0 1 0 1 bl R ww " ++
+  "L wu r fx_words_lent 0 1 0 1 bl R wu L by g wv 0 D by R by fn main 0 L ba k 0 1 _ L bq c g 1 ba L bt g bq 0 X ba R _") =
+  some (["g: by is duplicated, but it is, or is in, a cell that borrows"], some "reads a freed cell")
+#guard both 2 ("fl idw 1 wp 1 R wp fn main 0 L ba k 0 1 _ L bl b 1 1 ba L ww r fx_words_lent 0 1 0 1 bl " ++
+  "L wx c idw 1 ww L by g wx 0 X ba L oe r fx_print 0 1 0 1 by R _") =
+  some (["main: by is lent to fx_print after its last reference is gone"], some "lends a cell whose loan has ended")
+#guard both 2 ("fl idw 1 wp 1 R wp fn main 0 L ba k 0 1 _ L bl b 1 1 ba L ww r fx_words_lent 0 1 0 1 bl " ++
+  "L wx c idw 1 ww L by g wx 0 L oe r fx_print 0 1 0 1 by X ba R _") =
+  some ([], none)
+-- A function that lends is called while its caller builds a list, on the heap or on its frame: the hole stays as it is.
+def lends := "fn g 1 ba 1 L bl b 1 1 ba L oe r fx_print 0 1 0 1 bl R _ "
+#guard both 2 s!"{lends}fn main 0 L ba k 0 1 _ L bn r fx_hole 0 0 0 0 L bx k 0 1 bn L hx h bx 0 L oa c g 1 ba L ou f hx _ X bx X ba R _" =
+  some ([], none)
+#guard both 2 s!"{lends}fn main 0 L ba k 0 1 _ L bn r fx_hole 0 0 0 0 L bx k 1 1 bn L hx h bx 0 L oa c g 1 ba L ou f hx _ X ba R _" =
+  some ([], none)
+-- The callee is given a caller's cell to fill, and fills it while a cell of its own borrows. What lends must be another
+-- value (`Lent.loan_live_spared`): not the cell with the open hole, nor what that cell reaches, in the callee or before.
+def fillsLent (mid : String) := s!"fn g 3 ba 1 bx 1 hx 0 {mid} L ou f hx _ L oe r fx_print 0 1 0 1 bl R _ fn main 0 L ba k 0 1 _ "
+def beside := "L bn r fx_hole 0 0 0 0 L bx k 1 1 bn L hx h bx 0 L oa c g 3 ba bx hx X ba R _"
+def within := "L bn r fx_hole 0 0 0 0 L bx k 0 2 ba bn L hx h bx 1 "
+#guard both 2 s!"{fillsLent "L bl b 1 1 ba"}{beside}" = some ([], none)
+#guard both 2 s!"{fillsLent "L bl b 1 1 bx"}{beside}" = some (["g: bx is lent to a cell with an unfilled hole"], none)
+#guard both 2 s!"{fillsLent "L bt g bx 0 L bl b 1 1 bt"}{within}L oa c g 3 ba bx hx X bx R _" =
+  some (["g: bx is read with an unfilled hole", "main: ba is passed to g with an unfilled hole"], none)
+#guard both 2 (s!"fn g 2 bx 1 hx 0 L ou f hx _ R _ fn main 0 L ba k 0 1 _ {within}L bl b 1 1 ba L oa c g 2 bx hx " ++
+    "L oe r fx_print 0 1 0 1 bl X bx R _") = some (["main: ba is lent to a cell with an unfilled hole"], none)
+-- A loan stored as if the cell owned it; and a cell whose loan has ended, given to code that may read it.
+#guard both 1 "fn main 0 L ba k 0 1 _ L bl b 1 1 ba L bt g bl 0 L bm b 0 1 bt X ba R _" =
+  some (["main: bt, which borrows, is stored in a cell that does not borrow it"], some "drops a reference nobody owns")
+#guard both 1 "fn main 0 L ba k 0 1 _ L bl b 1 1 ba X ba L oe r fx_print 0 1 0 1 bl R _" =
+  some (["main: bl is lent to fx_print after its last reference is gone"], some "lends a cell whose loan has ended")
+#guard both 1 "fn main 0 L bs k 0 0 L bl b 1 1 bs L bn r fx_hole 0 0 0 0 L bx k 0 1 bn L hx h bx 0 L ou f hx _ L oe r fx_drop_moved 0 0 1 1 bl X bx R _" =
+  some (["main: bl is taken apart, but it borrows"], some "moves out what a cell borrows")
+
 -- A frame cell with a hole, filled with a counted one, which nothing gives up; or given one as a field.
 #guard both 1 s!"fn main 0 {holedIn 1} {value 0} L ou f hx bv R _" =
   some (["main: bv, a counted reference, is stored in a cell that may be on a frame"], some "ends with a cell left")
@@ -259,7 +368,7 @@ def fills (rest : String) := s!"fn f 2 bx 1 hx 0 L or i _ {rest} R _ L bc k 0 0 
   some (["f: bv, which may be on a frame, is stored in a cell that may outlive it"], some "reads a freed cell")
 def loop (rest : String) := s!"fn f 1 bx 1 {value 1} L by g bx 0 L or i _ R _ L ox c f 1 {rest} fn main 0 {value 0} L ou c f 1 bv X bv R _"
 #guard both 2 (loop "bv R ox R or") =
-  some (["f: an argument for bx is a cell of the frame that ends"], some "reads a freed cell")
+  some (["f: an argument for bx is a cell of the frame that ends"], some "passes a freed cell")
 -- What a function may do with an argument that is a frame cell at some call.
 #guard both 2 s!"fn f 1 bx 0 L by k 0 1 bx R by fn main 0 {value 1} L bx c f 1 bv R _" =
   some (["f: bx, which may be on a frame, is stored in a cell that may outlive it", "main: ends still owning [bx]"], some "ends owning 1 references")
@@ -359,7 +468,16 @@ def two (place : Nat) := s!"{value place} L bw k {place} 1 bv "
 #guard both 2 s!"{down} fn main 0 {two 1} L br c down 2 bw bc L by g bw 0 R _" =
   some (["main: bw is read after its last reference is gone"], some "reads a cell reused since")
 #guard both 2 s!"{down} fn main 0 {two 1} L br c down 2 bw bc L be c down 2 bw bc R _" =
-  some (["main: bw is passed to down, but it is not owned"], some "matches a cell reused since")
+  some (["main: bw is passed to down, but it is not owned"], some "passes a cell reused since")
+-- A cell that borrows `bo` holds the list `bw` of its frame too: whoever reuses the list ends what reads that cell, and no one
+-- reuses that cell itself.
+def holdsBoth := s!"L bo k 0 1 _ {two 1} L bl b 1 2 bo bw L bm g bl 1 "
+#guard both 2 s!"{down} fn main 0 {holdsBoth} L br c down 2 bw bc X bo R _" = some ([], none)
+#guard both 2 s!"{down} fn main 0 {holdsBoth} L br c down 2 bw bc L by g bl 1 L bz g by 0 X bo R _" =
+  some (["main: bl is read after its last reference is gone"], some "reads a cell reused since")
+#guard both 2 s!"{down} fn main 0 L bo k 0 1 _ L bv k 0 0 L bl b 1 1 bo L br c down 2 bl bv X bo R _" =
+  some (["down: bx is taken for reuse, but it borrows", "main: bl is passed to down, but it is not owned"],
+    some "moves out what a cell borrows")
 -- Nor twice in one call, whichever parameter comes first, nor beside a part of it.
 def reread (first second : String) := s!"fn f 2 {first} 0 {second} 0 L bt r fx_reuse_excl 0 0 0 1 bx L bn k 0 0 L bz u bt 1 bn L by g ba 0 R _ "
 #guard both 2 s!"{reread "ba" "bx"} fn main 0 {value 1} L ou c f 2 bv bv R _" =
@@ -473,6 +591,9 @@ def list := "fd step 2 bx 0 hx 0 L br i _ L bc k 0 0 L ou f hx bc R bx " ++
 
 /-- Right programs: accepted, and no run of one faults. `CountingRuns.lean` puts faults into them. -/
 def right : List (Nat × String) := [
+  (2, s!"fn g 1 bp 1 L bt g bp 0 {seen "bt"} R _ fn main 0 L ba k 0 1 _ L bb k 0 1 _ L bl b 3 2 ba bb L ou c g 1 bl \
+    L bt g bl 1 {seen "bt"} X bb X ba R _"),
+  (1, s!"fn main 0 {loan} L bm b 1 2 bl _ L bt g bm 0 {seen "bt"} L bu g bt 0 {seen "bu"} X ba R _"),
   (1, s!"fn main 0 {holedIn 1} L bc k 0 0 L ou f hx bc L by g bx 0 R _"),
   (1, s!"fn main 0 {holedIn 1} {value 1} L ou f hx bv L by g bx 0 R _"),
   (1, s!"fn main 0 {chain} L bc k 0 0 L ow f hy bc L bz g bx 0 L bd g by 0 R _"),
@@ -523,7 +644,7 @@ def part (rest : String) :=
     "fn main 0 L bv k 0 1 _ L bw k 0 1 bv L oy c f 1 bw R _"
 #guard both 3 (part "L oz c g 1 bt X bx") = some ([], none)
 #guard both 3 (part "X bx L oz c g 1 bt") =
-  some (["f: bt is lent to g after its last reference is gone"], some "reads a freed cell")
+  some (["f: bt is lent to g after its last reference is gone"], some "passes a freed cell")
 #guard both 3 (part "L oz c g 1 bt X bt X bx") =
   some (["f: bt is dropped, but it is not owned"], some "drops a reference nobody owns")
 
@@ -540,7 +661,7 @@ def known (borrowed : Nat) (keep other after : String) :=
 #guard both 5 (known 0 "D bk X bc L oy c keep' 2 bk ov X bk R oy" "X bc R _ L oy v 2 bc ov R oy" "") = some ([], none)
 -- A capture lent after the closure is gone; a closure one arm keeps.
 #guard both 5 (known 0 "X bc L oy c keep' 2 bk ov R oy" "X bc R _ L oy v 2 bc ov R oy" "") =
-  some (["f: bk is lent to keep' after its last reference is gone"], some "reads a freed cell")
+  some (["f: bk is lent to keep' after its last reference is gone"], some "passes a freed cell")
 #guard both 5 (known 0 "D bk X bc L oy c keep' 2 bk ov X bk R oy" "R _ L oy v 2 bc ov R oy" "") =
   some (["f: branches of os leave bc owned differently"], some "ends owning 1 references")
 -- Asked for its code after its end.
@@ -582,7 +703,7 @@ def tally (fns : String) : Option (List String × Option String × Nat) :=
 #guard both 2 (walkLent ++ walked 0 "") =
   some (["main: ends still owning [b5]"], some "ends owning 1 references")
 #guard both 2 (walkLent ++ (walked 0 "").replace "L or" "X b5 L or") =
-  some (["main: b5 is lent to check after its last reference is gone"], some "matches a freed cell")
+  some (["main: b5 is lent to check after its last reference is gone"], some "passes a freed cell")
 #guard both 2 (walk 1 "" "" "X bt" ++ walked 0 "X b5") =
   some (["check: bt is dropped, but it is not owned"], some "drops a reference nobody owns")
 
