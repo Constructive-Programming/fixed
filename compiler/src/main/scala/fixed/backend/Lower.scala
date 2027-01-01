@@ -462,13 +462,13 @@ final class Lower(
     )
     val exiting = exitCleanupParams(body)
     val sc = withPending(body.params.filterNot(p => exiting(p.name)).map(p => p -> p.name), body.body.toList, bound)
+    returned(body.body, sig.ret, sc)
     val rt = ctype(concrete(sig.ret, outer.sigma, outer.bounds), body.span)
     fns(name) = Fn(name, sig.hidden ++ vars, rt, Expr.Ret(Atom.UnitC))
     val owned = sig.params.zip(vars).collect {
       case (p, v) if exiting(p.name) =>
         (body.params.find(_.name == p.name).getOrElse(body), v, concrete(p.tpe, outer.sigma, outer.bounds))
     }
-    returned(body.body, sig.ret, sc)
     val lowered = body.body.fold(Expr.Ret(Atom.UnitC): Expr)(b =>
       withExitCleanup(owned, sc, body.span, rt, concrete(sig.ret, outer.sigma, outer.bounds))((s, ret) =>
         expr(b, s)(ret)
