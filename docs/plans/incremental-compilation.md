@@ -217,6 +217,22 @@ Times of a link in ms, each after a real edit, with warm JVMs on four cores and 
 Over all ten pairs of packages and against one module, a link with nothing new takes 48 % less, one after an edit of the client 23 % less, one after an edit of the library 25 % less, and a first link 4 % more.
 
 - **A first link of a small program is slower**: `rstr` by 40 ms, which is more than the 10 % that a program may lose. The runtime is compiled apart, which takes 140 ms of one core however little of it a program uses. Later links use that object again, unless the program starts or stops to use a function of the runtime.
+- **In a new process** the compiler's own passes are not warmed up. Links in ms, each in a process of its own, with the same packages; `as before` links the packages' own LLVM IR as one module:
+
+  | Form of the compiler | Program | as before | one module | units, first link | units, nothing new |
+  |---|---|---:|---:|---:|---:|
+  | Native image | `rstr` | 234 | 240 | 273 | **121** |
+  | | `points` | 425 | 377 | 375 | **198** |
+  | | `rbset` | 457 | 460 | 433 | **252** |
+  | | `median_filter` | 690 | 679 | 642 | **380** |
+  | | `numbers` and the library | 2,597 | 452 | 482 | **319** |
+  | | `records` and the library | 2,580 | 446 | 473 | **310** |
+  | | `series` and the library | 2,609 | 462 | 477 | **313** |
+  | JVM of `sbt launcher` | `rstr` | 489 | 5,065 | 1,259 | 1,075 |
+  | | `rbset` | 717 | 5,888 | 1,788 | 1,558 |
+  | | `median_filter` | 932 | 6,160 | 2,147 | 1,892 |
+
+  To compile a program as one typed the whole prelude, which no function of it needs: four seconds of a JVM that starts for one link. A link now takes only the names and types that the prelude declares (`TyperPhase.preludeNames`), and gives the same LLVM IR for the 353 programs of the corpus that are lowered. What is left of the difference on a JVM is its warm-up, so **on a JVM that starts for each link, a release link without codata is slower than before packages were compiled as one**, by 0.8 to 1.2 seconds. `--no-fusion` at the compile of a package avoids it, and `--dev` links are as fast as before in every form.
 - **What is left is mostly the compiler's own**: reading the packages and its passes over the whole program run each time, about 150 of the 209 ms of `numbers`. To keep their results needs what step 5 needs.
 - **An edit in a stage of a stream changes the client's code**, since the stages fuse into it. So both parts are made again, and only the runtime's is not.
 - **The programs run as before.** They take at most 5.1 % more instructions than as one module and at most 2.5 % more cycles, but for `series` with the library: 11.2 million instructions in place of 9.5, in the same number of cycles. A call between two packages that `clang` does not inline is the cause. The code of a program grows by 3 % at most, and of `median_filter` by 9 %.

@@ -186,7 +186,7 @@ object PackageCompiler:
 
   /** The program of `ps` with fusion across them, or why there is none. */
   private[fixed] def fused(ps: List[PackageArtifact], internal: Boolean): Either[String, Backend.Linked] =
-    val none = CompilationUnit(SourceFile("link", ""), typing = Some(TyperPhase.prelude))
+    val none = CompilationUnit(SourceFile("link", ""), typing = Some(TyperPhase.preludeNames))
     val parts =
       for p <- ps; b <- p.body; f <- b.fuse; ir <- p.llvmIr if ArtifactJson.sha256(ir) == f.llvmHash yield f.early
     Option.when(parts.sizeIs == ps.size)(parts).toRight("a package ships no such Core")
