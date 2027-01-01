@@ -114,9 +114,9 @@ final case class Products(integral: List[Law], lemmas: List[Law]):
     )
 
   /** The instances of `lemmas` for the products `found`, first those of products of two variables, and for these what
-    * [[ordering]] says by each constant that a premise compares one of the two with, or that bounds its type: the product
-    * is not above, or not below, that constant times the other variable, or times its opposite where it may be negative.
-    * A constant compared with one of `names` is for the variables of its sum.
+    * [[ordering]] says by each constant that a premise compares one of the two with, or that bounds its type of at most 32
+    * bits: the product is not above, or not below, that constant times the other variable, or times its opposite where it
+    * may be negative. A constant compared with one of `names` is for the variables of its sum.
     */
   private def instances(ob: Obligation, found: List[Monomial], names: Map[String, Poly]): List[Formula] =
     val (two, more) = found.partition(_.size == 2)
@@ -128,7 +128,8 @@ final case class Products(integral: List[Law], lemmas: List[Law]):
       .flatMap(f => Laws.settled(replaced(f, t => poly(t, Map.empty).fold(t)(sum)), nonNegative))
       .distinctBy(Laws.alike).take(maxLemmas)
     def written(m: Monomial) = m.map(Term.Var(_)).reduce(Term.Mul(_, _))
-    val typed = ob.vars.collect { case (n, t: VarType) if t.hi - t.lo <= narrow => List(n -> t.lo, n -> t.hi) }.flatten
+    val typed =
+      ob.vars.collect { case (n, t: VarType) if t.hi - t.lo <= VarType.U32.hi => List(n -> t.lo, n -> t.hi) }.flatten
     val limits = (typed ++ ob.hypotheses.flatMap(compared)).flatMap((n, k) =>
       names.get(n).fold(List(n))(_.keys.flatten.toList).map(_ -> k)
     ).distinct.groupMap(_._1)(_._2)
@@ -197,9 +198,6 @@ final case class Products(integral: List[Law], lemmas: List[Law]):
 object Products:
   /** ponytail: products past these have no lemma, which leaves a goal open; raise them where a program needs it. */
   private val (maxProducts, maxLemmas, maxLimits) = (8, 24, 4)
-
-  /** The greatest difference between two values of a type that bounds a product by itself, that of a `u32`. */
-  private val narrow = (BigInt(1) << 32) - 1
 
   /** The most summands of a product read as a sum. */
   private val maxTerms = 64

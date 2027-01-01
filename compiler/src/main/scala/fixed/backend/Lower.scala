@@ -486,7 +486,7 @@ final class Lower(
 
   private def written(t: Tree, sc: Scope)(k: K): Expr =
     t match
-      case MemberBodies.Number(v, l) => numberLit(v, t, l, sc)(k)
+      case MemberBodies.Number(v, l) => numberLit(v, l, sc)(k)
       case Trees.BoolLit(v, _)       => k(Atom.BoolC(v))
       case Trees.CharLit(c, _)       => k(Atom.IntC(BigInt(c.toInt), CType.Int(32, signed = false)))
       case Trees.StringLit(s, _)     => k(Atom.StrC(s))

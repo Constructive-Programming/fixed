@@ -1,37 +1,7 @@
 // A literal with a point or an exponent at a type other than a float (spec/stdlib.md §4.9) is the `fromDecimal` of that type: at
-// `Decimal64`, at a program's own type and at a type parameter, whose table holds it. At a float it is the constant,
+// `Decimal64` and at a type parameter, whose table holds it; at a program's own type in `numeric_data.fixed`. At a float it is the constant,
 // which is what `fromDecimal` gives.
 use std.io.Console
-
-data Money:
-    Money(mills: i64)
-
-Money satisfies FromDecimal:
-    Self.fn fromDecimal(digits: i64, exponent: i64) -> Money with Overflow =
-        Money.Money(digits * (if exponent == -3: 1 else: if exponent == -2: 10 else: if exponent == -1: 100 else: 1000))
-
-Money satisfies Show:
-    fn show = self.mills.show().concat(" mills")
-
-Money satisfies Numeric:
-    Self.fn fromI64(n: i64) -> Money with Overflow = Money.Money(n * 1000)
-    fn add(other: Money) -> Money with Overflow = Money.Money(self.mills + other.mills)
-    fn sub(other: Money) -> Money with Overflow = Money.Money(self.mills - other.mills)
-    fn mul(other: Money) -> Money with Overflow = Money.Money(self.mills * other.mills / 1000)
-    fn div(other: Money) -> Money with Arithmetic = Money.Money(self.mills * 1000 / other.mills)
-    fn rem(other: Money) -> Money with Arithmetic = Money.Money(self.mills % other.mills)
-    fn negate -> Money with Overflow = Money.Money(-self.mills)
-    fn wrappingAdd(other: Money) -> Money = self
-    fn wrappingSub(other: Money) -> Money = self
-    fn wrappingMul(other: Money) -> Money = self
-    fn wrappingNegate -> Money = self
-    fn wrappingDiv(other: Money) -> Money = self
-    fn wrappingRem(other: Money) -> Money = self
-    fn saturatingAdd(other: Money) -> Money = self
-    fn saturatingSub(other: Money) -> Money = self
-    fn saturatingMul(other: Money) -> Money = self
-    fn saturatingNegate -> Money = self
-    fn saturatingDiv(other: Money) -> Money = self
 
 let rate: Decimal64 = 0.0725
 
@@ -51,10 +21,10 @@ fn main() -> () with Console + Arithmetic =
     line([price().show(), (-0.10 is Decimal64).show(), (100.0 is Decimal64).show(), (0.1 + 0.2 is Decimal64).show()])
     line([(price() * 3 + 0.03).show(), (price() * rate).show(), safe(1.5).show(), safe(Decimal64.max).show()])
     line([(1234567890.123456789 is Decimal64).show(), (0.000000000000000000000000000001 is Decimal64).show()])
-    line([half(3 is Decimal64).show(), half(3.0).show(), half(3.0 is f32).show(), half(3 is Money).show()])
-    line([(2.5 is Money).show(), (half(2.5 is Money) + 0.001).show(), [1.5 is Decimal64, 2, 2.25].map((x) -> x * 1.1).show()])
+    line([half(3 is Decimal64).show(), half(3.0).show(), half(3.0 is f32).show()])
+    line([[1.5 is Decimal64, 2, 2.25].map((x) -> x * 1.1).show()])
     line([f64.fromDecimal(-125, -2).show(), f32.fromDecimal(1, -1).show(), f64.fromDecimal(1, -400).show()])
     line([Decimal64.fromDecimal(5, -399).show(), Decimal64.fromDecimal(15, -399).show(), Decimal64.fromDecimal(7, i64.min).show()])
     line([(6.02214076e23 is Decimal64).show(), (-2.5E-3 is Decimal64).show(), (1e384 is Decimal64).show(), (1e-400 is Decimal64).show()])
-    line([(-1.5 is Money).show(), (3e0 is Money).show(), half(-2.5 is Money).show(), half(1e21).show(), (1e-3 is f32).show()])
+    line([half(1e21).show(), (1e-3 is f32).show()])
     line([f64.fromDecimal(1, 309).show(), f32.fromDecimal(-1, i64.max).show(), f64.fromDecimal(17976931348623157, 292).show()])

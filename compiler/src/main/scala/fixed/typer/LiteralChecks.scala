@@ -34,7 +34,7 @@ private[typer] object LiteralChecks:
   def pointLiterals(s: TyperState): TyperState =
     val literals = s.types.trees.collect { case l: Trees.FloatLit => l }.toList.sortBy(l => sourceOrder(l.span))
     literals.foldLeft(s) { (si, l) =>
-      val at = si.typeOf(l).map(si.unifier.zonk).filter(t => Members.takesLiterals(si, t))
+      val at = si.typeOf(l).filter(Members.takesLiterals(si, _))
       at.filterNot(_ => si.diags.exists(_.span == l.span)).fold(si) { t =>
         if Unifier.isFloat(t) then
           val infinite = if t == Type.PrimType("f32") then l.value.toFloat.isInfinite else l.value.toDouble.isInfinite

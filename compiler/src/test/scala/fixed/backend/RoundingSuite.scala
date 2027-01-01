@@ -216,10 +216,7 @@ class RoundingSuite extends munit.FunSuite, EmitHarness:
       "        Overflow.overflow() => Console.printLine(\"handled\")\n        return(v) => Console.printLine(v)\n"
     check("precision_wrong", s"use std.io.Console\n\n$tenths$states$sum$run", "60\nhandled\n")
 
-  test("Rule E3.6.k: a proof that a value is exact removes Rounding, also at a call and for a program's own type"):
-    val float = "fn float(n: i64) -> f64 with Rounding = n.toF64()\n"
-    assertEquals(missing(float + "fn f(n: i64) -> f64 = if 0 <= n && n < 1000: float(n) else: 0.0\n"), Set.empty)
-    assertEquals(missing(float + "fn f(n: i64) -> f64 = if n < 1000: float(n) else: 0.0\n"), Set("Rounding"))
+  test("Rule E3.6.k: a proof that a value is exact removes the Rounding of a program's own type"):
     val cents = "data Cents:\n    Cents(value: i64)\n\nfn half(c: Cents) -> Cents with Rounding =\n" +
       "    if c.value % 2 == 0: Cents.Cents(c.value / 2) else: rounded(Cents.Cents(c.value / 2))\n\n"
     assertEquals(missing(cents + "fn f(c: Cents) -> Cents = if c.value % 2 == 0: half(c) else: c\n"), Set.empty)

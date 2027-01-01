@@ -2,15 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.81
+**Status:** Draft v0.5.79
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.39.
 **Last revised:** 2027-01-01
 
-**Changes from v0.5.80.** §5.7 (user's request of 2027-01-01): the digits of a literal are not limited at a type that satisfies `FromDecimal` (`spec/stdlib.md` §4.9), and `-0` is a value of a type without `Numeric`.
-
-**Changes from v0.5.79.** §5.7 (user's request of 2027-01-01): a literal may have an exponent, which makes it a float literal, `1e3` too. The type of a literal is one that satisfies `FromInteger`, no longer `Numeric`, so `BigDecimal` and a type parameter bounded by `Decimal` have literals; an arithmetic operator still needs `Numeric`. `T023` for a literal beyond the range of `f32` or `f64` and for an exponent of more than nine digits.
-
-**Changes from v0.5.78.** §5.7: a literal with a point at a data type or a type parameter is the `fromDecimal` of `std.prelude.FromDecimal` (user's request of 2027-01-01, `spec/stdlib.md` §4.9), and `T010` at one that does not satisfy it. Before, it was accepted and refused by the backend (`B005`) at every instance but `f32` and `f64`.
+**Changes from v0.5.78.** §5.7 (user's requests of 2027-01-01): a literal with a point or an exponent (`1e3` too) at a data type or a type parameter calls a member of `std.prelude.FromDecimal` (`spec/stdlib.md` §4.9), with any number of digits, and is `T010` at a type that does not satisfy it. Before, it was accepted and refused by the backend (`B005`) at every instance but `f32` and `f64`. The type of a literal is one that satisfies `FromInteger`, no longer `Numeric`, so `BigDecimal` and a type parameter bounded by `Decimal` have literals, `-0` among them; an arithmetic operator still needs `Numeric`. `T023` for a literal beyond the range of `f32` or `f64` and for an exponent of more than nine digits.
 
 **Changes from v0.5.77.** Rule 5.8: a value known by a bound gives another bound the arguments that its own writes, through an alias and through `extends`. Before, as built, only a bound that names the same capability was compared, so `first(cells)` with `first(a: C is DenseIndexed of (A, u64)) -> A` and `cells: is RandomAccess of (Cell, u64)` typed as a `u64` where one was expected. A capability without an `of` clause has the `Part` of the one that extends it there; before, `total(Optional.some(9))` with `total(c: C is Folding of u64)` was `B005`.
 

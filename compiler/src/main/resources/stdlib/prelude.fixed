@@ -1788,8 +1788,7 @@ Decimal64 satisfies Decimal:
     fn isInteger = $d64Coefficient(self.bits) == 0 || $d64Exponent(self.bits) >= 398
 Decimal64 satisfies FromDecimal:
     Self.fn fromDecimal(digits: i64, exponent: i64) =
-        let e = if exponent > 1000: 1000 else: exponent
-        let b = $d64Exactly(if digits < 0: 9223372036854775808 else: 0, $magnitude(digits), e)
+        let b = $d64Near(if digits < 0: 9223372036854775808 else: 0, $magnitude(digits), exponent, false)
         let d = if exponent > 365 && $d64Infinite(b): Overflow.overflow() else: $d64(b)
         if -10000000000000000 <= digits && digits <= 10000000000000000 && -398 <= exponent: d else: $marked(d)
     Self.fn fromText(_text: String, digits: i64, exponent: i64) = Decimal64.fromDecimal(digits, exponent)

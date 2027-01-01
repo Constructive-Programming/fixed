@@ -2,21 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.82
+**Status:** Draft v0.3.77
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2027-01-01
 
-**Changes from v0.3.81.** §4.9 (user's request of 2027-01-01, to lift the limits of v0.3.81): `FromDecimal` has a second member, `fromText`, with a default body, which a literal of more digits than an `i64` has calls, so `T023` is no longer reported for its digits; and `-0` at a type without `negate`, such as `BigDecimal`, is 0, where it was `T002`. Rule S4.9.p: what `Precision` promises covers every member that gives a value, and an operation that is proved exact performs no `Overflow` and no `DivideByZero` either. Rule S4.9.k.1: `ordered` with a constant for a factor.
-
-**Changes from v0.3.80.** New Rule S4.9.p (user's request of 2027-01-01 for proofs that arithmetic on floats and decimals is exact): `cap Precision`, the numbers that a type which rounds has. `f32`, `f64` and `Decimal64` satisfy it.
-
-**Changes from v0.3.79.** §4.9 (user's request of 2027-01-01): a literal may have an exponent, `fromDecimal` takes one (`fromDecimal(digits, exponent)`, `1.25` is `fromDecimal(125, -2)`), and `FromDecimal` extends `FromInteger`. A type has literals where it satisfies `FromInteger`, no longer where it satisfies `Numeric`: `BigDecimal`, which satisfies `FromDecimal`, and a type parameter bounded by `Decimal` have them. New Rule S4.15.g. Rule S4.20.g: the exponents at which a literal performs `Overflow`.
-
-**Changes from v0.3.78.** Rules S4.9.j, S4.20.c and S4.20.f: a conversion from an integer that the prover shows to be exact performs no `Rounding` (user's request of 2027-01-01; `spec/effects.md` Rule E3.6.k).
-
-**Changes from v0.3.77.** New Rule S4.9.o (user's request of 2027-01-01 for `quantize` and `sameQuantum`): `roundTo(places)` of `cap Rounded`, a number rounded to a count of digits after the point. `Decimal64` satisfies `Rounded`, so `f"$price%.2f"` is `1.50` (Rule S4.10.c), and Rule S4.20.h says why it has no `quantize` and no `sameQuantum`.
-
-**Changes from v0.3.76.** A literal with a point at a type other than `f32` and `f64` (user's request of 2027-01-01). §4.9: new `cap FromDecimal`, whose `fromDecimal(digits, places)` such a literal calls: `1.25` is `fromDecimal(125, 2)`. `Decimal64`, `f32` and `f64` satisfy it, and a program's type may. At a type without it the literal is `T010`, also at a type parameter bounded by `Numeric` alone; before, it was accepted there and was `B005` at each instance but `f32` and `f64`. §4.20: `1.5 is Decimal64`. A literal at a data type performs no `Rounding` (`spec/effects.md` Rule E3.6.k).
+**Changes from v0.3.76.** (User's requests of 2027-01-01.) §4.9: new `cap FromDecimal`, which a literal with a point or an exponent calls at a type other than `f32` and `f64`: `1.25` is `fromDecimal(125, -2)`, and a literal of more digits than an `i64` has is `fromText`. `Decimal64`, `BigDecimal`, `f32` and `f64` satisfy it, and a program's type may. At a type without it the literal is `T010`, also at a type parameter bounded by `Numeric` alone; before, it was accepted there and was `B005` at each instance but `f32` and `f64`. A type has literals where it satisfies `FromInteger`, no longer where it satisfies `Numeric`, so `BigDecimal` and a type parameter bounded by `Decimal` have them, and `-0` at a type without `negate` is 0. New Rule S4.9.o: `roundTo(places)` of `cap Rounded`; `Decimal64` satisfies `Rounded`, so `f"$price%.2f"` is `1.50` (Rule S4.10.c), and Rule S4.20.h says why it has no `quantize` and no `sameQuantum`. New Rule S4.9.p: `cap Precision`, the numbers that a type which rounds has; what the prover shows to be exact by them performs nothing (`spec/effects.md` Rule E3.6.k; Rules S4.9.j, S4.20.c, S4.20.f and S4.20.g). Rule S4.9.k.1: `ordered` with a constant for a factor. New Rule S4.15.g.
 
 **Changes from v0.3.75.** The effect `Rounding` (owner's decisions of 2026-12-31, `spec/effects.md` Rule E3.6.k). §4.13: the effect, its place in `Arithmetic`, and the functions `rounded` and `nearest`. The requirements that may round declare it: `fromI64`, `add`, `sub`, `mul`, `div` and four `checked…` members of `Numeric` (§4.9), `sqrt`, `sin`, `cos`, `exp`, `log` (Rules S4.9.h and S4.9.i), `toF64` and `toF32` (Rule S4.9.j), `parse` (Rule S4.9.b), and `fromU64` and `fromF64` of `Decimal` (§4.15); `rem` declares `Overflow` and `DivideByZero`. `f32`, `f64` and `Decimal64` perform it, the integer types and `BigDecimal`'s own values do not. Rule S4.15.f: `Decimal` is no longer named by the rule that asks a program to choose; that one of the candidates rounds is what decides, for every capability.
 
@@ -1112,7 +1102,7 @@ They are `digits * radix^e`, for every integer `digits` from `-whole` to `whole`
 | `f64` | 2 | 2^53 | 1074 |
 | `Decimal64` | 10 | 10^16 | 398 |
 
-The compiler reads the three to show that an operation performs no `Rounding`, `Overflow` or `DivideByZero` (`spec/effects.md` Rule E3.6.k), and it knows these numbers from nowhere else. A program's own type may satisfy it, and its effects are then removed the same way. Nothing checks the promise *(as built)*: no law states it. One that is wrong removes a mark that should stay, or lets an operation abort that no row names; the check in the member still runs, so no behaviour is undefined. Each body is a constant; of one that is not, the compiler reads nothing.
+The compiler reads the three to show that an operation performs no `Rounding`, `Overflow` or `DivideByZero` (`spec/effects.md` Rule E3.6.k), and it knows these numbers from nowhere else. A program's own type may satisfy it, and its effects are then removed the same way. Nothing checks the promise *(as built)*: no law states it, and Rule E3.6.k says what one that is wrong does. Each body is a constant; of one that is not, the compiler reads nothing.
 
 ### 4.10 `cap Show`
 
@@ -1864,8 +1854,8 @@ result whose rounded magnitude exceeds `Decimal64.max` performs `Overflow`; `/` 
 the dividend, exact, and `DivideByZero` by zero (C's `fmod`, not the `remainder` of IEEE 754).
 The four perform `Rounding`, and `%`, which is exact, does not (`spec/effects.md` Rule E3.6.k).
 `negate` performs nothing. `fromI64` rounds to sixteen digits and performs `Rounding` alone, though
-the requirement declares `Overflow` too, and nothing where the prover shows that the integer is from
--10^16 to 10^16, as `Decimal64.fromI64(12)` is (`spec/effects.md` Rule E3.6.k). A call on a `Decimal64` (`x.negate()`, `-x`,
+the requirement declares `Overflow` too. What the prover shows to be exact performs nothing
+(`spec/effects.md` Rule E3.6.k, which holds for every member below too). A call on a `Decimal64` (`x.negate()`, `-x`,
 `Decimal64.fromI64(n)`) performs what the body performs, as a call of a program's member does
 (`spec/effects.md` Rule E3.6.c), and a literal at the type performs nothing. A decimal has no modulus, so
 each `wrapping…` member is its `saturating…` member: a result beyond the range is the greatest value
@@ -1874,12 +1864,9 @@ and `wrappingRem` is `rem`. The `checked…` members are the defaults of §4.9.
 
 **Rule S4.20.g (Literals).** A literal at `Decimal64` is the decimal written, rounded by Rule S4.20.b:
 `19.99`, `-0.10` (which is `-0.1`), `5`, `2.5e-7`. `fromDecimal(digits, exponent)` is `digits` times
-ten to `exponent`, rounded once; it performs `Rounding` unless the prover shows that `digits` is from
--10^16 to 10^16 and `exponent` at least -398, and a literal, which calls it, never does
-(`spec/effects.md` Rule E3.6.k). `Overflow` it performs where `exponent` is above 365, unless the
+ten to `exponent`, rounded once; it performs `Rounding`, and a literal, which calls it, never does. `Overflow` it performs where `exponent` is above 365, unless the
 prover shows that it is not, so `1e365` is a value and `1e366` performs `Overflow`, though a
-coefficient of one digit fits up to 384 *(as built)*. What is proved exact performs no `Overflow` either
-(`spec/effects.md` Rule E3.6.k). A literal of more than sixteen digits is rounded once, without a word
+coefficient of one digit fits up to 384 *(as built)*. A literal of more than sixteen digits is rounded once, without a word
 *(as built)*: `1234567890.123456789` is `1234567890.123457`.
 
 **Rule S4.20.h (No quantum).** IEEE 754 gives a decimal a *quantum*, the place of its last digit, zeros
@@ -1908,8 +1895,7 @@ from the decimal.
 NaN and the infinities, zero for negative zero; every finite `f64` is in range. `toI64` and `toU64`
 are `some` only for an integer in the type's range (`1e19` is `none` as `i64` and
 `10000000000000000000` as `u64`), and `isInteger` holds for an integer, zero among them. `parse`,
-`fromU64`, `fromF64`, `toF64` and `toF32` perform `Rounding`, and the others perform nothing. Nor does
-`fromU64(n)` where the prover shows that `n` is at most 10^16 (`spec/effects.md` Rule E3.6.k).
+`fromU64`, `fromF64`, `toF64` and `toF32` perform `Rounding`, and the others perform nothing.
 
 **As built.** The members are Fixed code in the prelude (`stdlib/prelude.fixed`, the functions
 `$d64…`) over `u64` alone, with no allocation. Coefficients are aligned by powers of ten from a

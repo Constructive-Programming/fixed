@@ -48,11 +48,13 @@ object MemberBodies:
     */
   final case class Literal(cap: String, member: String, args: List[Trees.IntLit | Trees.StringLit])
 
-  def literal(t: Tree): Option[Literal] = Number.unapply(t).map {
-    case (v, Trees.IntLit(_, at)) if v.isValidLong =>
+  def literal(t: Tree): Option[Literal] = Number.unapply(t).map(called(_, _))
+
+  /** [[literal]] of the literal `l` whose value with its sign is `v`. */
+  def called(v: BigDecimal, l: Trees.IntLit | Trees.FloatLit): Literal = l match
+    case Trees.IntLit(_, at) if v.isValidLong =>
       Literal("FromInteger", "fromI64", List(Trees.IntLit(v.toBigInt, at)))
-    case (v, l) => decimal(v, l.span)
-  }
+    case _ => decimal(v, l.span)
 
   /** A numeric literal with its sign, as its value and the literal without the sign. */
   object Number:

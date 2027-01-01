@@ -1,6 +1,6 @@
 package fixed.backend
 
-import fixed.ast.{Tree, Trees}
+import fixed.ast.Trees
 import fixed.core.render
 import fixed.typer.MemberBodies
 
@@ -89,12 +89,12 @@ private[backend] trait Operators:
       ownScalar(typeOf(b.lhs, sc), member).map(f => bind(f(operands), b, sc)(negated(negate, b, sc)(k)))
     )
 
-  /** Number literal `l`, which is `t` with its sign, lowered with value `v`, which includes a leading `-` (but not on `0`,
+  /** Number literal `l` lowered with value `v`, which includes a leading `-` (but not on `0`,
     * whose negation is a float's `-0.0`), so that at a type parameter `-9223372036854775808` reaches `fromI64` as the
     * most negative `i64` instead of wrapping before it is negated: a constant at a type of the machine, and at any other
     * the call of the member that it stands for.
     */
-  private[backend] def numberLit(v: BigDecimal, t: Tree, l: Trees.IntLit | Trees.FloatLit, sc: Scope)(k: K): Expr =
+  private[backend] def numberLit(v: BigDecimal, l: Trees.IntLit | Trees.FloatLit, sc: Scope)(k: K): Expr =
     (ctype(typeOf(l, sc), l.span), l) match
       case (c: CType.Float, _)                    => k(Atom.FloatC(v, c))
       case (c: CType.Int, Trees.IntLit(_, where)) =>
@@ -104,13 +104,12 @@ private[backend] trait Operators:
           val n = Atom.IntC(v.toBigInt, CType.Int(64, signed = true))
           bind(Rhs.Prim(PrimOp.Checked(PrimOp.Convert, position(where), true, false), List(n)), l, sc)(k)
       case _ =>
-        MemberBodies.literal(t).fold(unsupported(l.span, "this literal", k)) { call =>
-          val args = call.args.map {
-            case Trees.IntLit(n, _)    => Atom.IntC(n, CType.Int(64, signed = true))
-            case Trees.StringLit(s, _) => Atom.StrC(s)
-          }
-          tableCall(TableCall(typeOf(l, sc), symbols.prelude(call.cap), call.member, args), l, sc)(k)
+        val call = MemberBodies.called(v, l)
+        val args = call.args.map {
+          case Trees.IntLit(n, _)    => Atom.IntC(n, CType.Int(64, signed = true))
+          case Trees.StringLit(s, _) => Atom.StrC(s)
         }
+        tableCall(TableCall(typeOf(l, sc), symbols.prelude(call.cap), call.member, args), l, sc)(k)
 
   private[backend] def unaryOp(u: Trees.UnaryOp, sc: Scope)(k: K): Expr =
     val op = u.op match

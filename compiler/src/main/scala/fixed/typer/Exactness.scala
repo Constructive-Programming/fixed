@@ -19,9 +19,6 @@ final private case class Numbers(radix: BigInt, whole: BigInt, places: Int, near
   /** The number of digits before the point of `whole`, at most. */
   def length: Int = Iterator.iterate(BigInt(1))(_ * radix).indexWhere(_ >= whole)
 
-  /** Whether each of these numbers is one of `to`. */
-  def among(to: Numbers): Boolean = radix == to.radix && whole <= to.whole && places <= to.places
-
 private object Numbers:
   /** Those of `t`; none for a type without `Precision`. */
   def of(s: TyperState, t: Type): Option[Numbers] =
@@ -70,15 +67,14 @@ final private class Exactness(s: TyperState, g: RangeGoal)(using ctx: Context):
     val (tree, scope) = named(t, in)
     tree match
       case _ if reads.next() > most                     => None
-      case Trees.IntLit(v, _)                           => of.nearest(BigDecimal(v)).flatMap(value(_, of))
-      case Trees.FloatLit(v, _)                         => of.nearest(v).flatMap(value(_, of))
+      case MemberBodies.Number(v, _)                    => of.nearest(v).flatMap(value(_, of))
       case Trees.UnaryOp(Trees.UnaryOperator.Neg, a, _) =>
         read(a, scope, of).map(x => x.copy(digits = times(x.digits, -1)))
       case Trees.BinOp(op, a, b, _) =>
         read(a, scope, of).flatMap(x => read(b, scope, of).flatMap(result(op, x, _, of)))
       case c: Trees.MemberCall => (member(c, scope), c, c.args.toList.flatten) match
           case (Some("toF64" | "toF32"), m: Trees.MethodCall, _) =>
-            Numbers.of(s, typeOf(m.receiver)) match
+            numbers(m.receiver) match
               case Some(from) if from.radix == of.radix => read(m.receiver, scope, from).flatMap(fitting(_, of))
               case _                                    => integer(m.receiver, scope, of)
           case (Some("fromI64" | "fromU64"), _, List(n)) => integer(n, scope, of)
@@ -97,7 +93,7 @@ final private class Exactness(s: TyperState, g: RangeGoal)(using ctx: Context):
           case _ => Ranges.operator(s, c).flatMap(read(_, scope, of))
       case _ => None
 
-  private def typeOf(t: Tree): Type = s.typeOf(t).getOrElse(Type.NeverType)
+  private def numbers(t: Tree): Option[Numbers] = s.typeOf(t).flatMap(Numbers.of(s, _))
 
   /** The integer `n` as one of the numbers `of`. */
   private def integer(n: Tree, scope: Scope, of: Numbers): Option[Exact] =
@@ -182,7 +178,7 @@ final private class Exactness(s: TyperState, g: RangeGoal)(using ctx: Context):
       power(b, of).map(a -> _).orElse(power(a, of).map(b -> _)).exists(shifted(_, _, of))
     case Trees.BinOp(Trees.BinOperator.Div, a, b, _) => power(b, of).exists(k => shifted(a, -k, of))
     case m: Trees.MethodCall if member(m, ctx.local).exists(Set("toF64", "toF32")) =>
-      Numbers.of(s, typeOf(m.receiver)).exists(_.among(of))
+      numbers(m.receiver).exists(n => n.radix == of.radix && n.whole <= of.whole && n.places <= of.places)
     case c: Trees.MemberCall => Ranges.operator(s, c).exists(keeps(_, of))
     case _                   => false
 
@@ -252,7 +248,7 @@ object Exactness:
     }
 
   /** `t`, as its value where it has no variable. */
-  private def folded(t: Term): Term = Obligation.evalTerm(t, Map.empty).fold(t)(Term.Const(_))
+  private def folded(t: Term): Term = Obligation.constant(t).fold(t)(Term.Const(_))
 
   private def times(t: Term, n: BigInt): Term = if n == 1 then t else folded(Term.Mul(t, Term.Const(n)))
 

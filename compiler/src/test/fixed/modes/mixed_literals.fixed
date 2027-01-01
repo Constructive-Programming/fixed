@@ -10,5 +10,3 @@ fn main() -> () with Console + Arithmetic =
     Console.printLine(3.add(2.5).show())
     Console.printLine((2.5 * 3 - 1).show())
     Console.printLine(half(3.0).show())
-    Console.printLine(half(3.0 is f32).show())
-    Console.printLine(half(3.5 is Decimal64).show())

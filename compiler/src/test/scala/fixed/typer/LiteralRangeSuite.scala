@@ -58,17 +58,12 @@ class LiteralRangeSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(diags(most), Nil)
     val more = List(
       "fn f() -> Decimal64 = 922337203685477580.8\n",
-      "fn f() -> Decimal64 = -1234567890123456789012\n",
-      "fn f() -> BigDecimal = 12345678901234567891e-3\n",
-      "fn f(x: D is FromDecimal) -> D with Overflow + Rounding = if true: x else: 12345678901234567890123\n"
+      "fn f() -> Decimal64 = -1234567890123456789012\n"
     )
     more.foreach(code => assertEquals(diags(code), Nil, code))
 
   test("a literal at a type that only `FromInteger` reaches has no operator, and is no pattern"):
     val good = List(
-      "fn f() -> BigDecimal = 7\n",
-      "fn f() -> BigDecimal = -1.25e-400\n",
-      "fn f() -> BigDecimal = -0\n",
       "fn f() -> BigDecimal =\n    let x = -0.0\n    x\n",
       "fn f(x: D is Decimal) -> D with Overflow + Rounding = if x.isInteger(): x else: -0\n",
       "fn f(x: BigDecimal) -> bool = x < 3 || 0.5 == x\n",

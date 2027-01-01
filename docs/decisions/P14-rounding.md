@@ -57,14 +57,8 @@ One consequence is new. A program with its own `Numeric` type, and a function wh
 
 ## 6. Limits
 
-- An operation on two floats or decimals of which nothing is known performs `Rounding`. Until 2027-01-01 every operation
-  did, whatever its values. Since then (plan item 65) the prover shows that one is exact where it reads the operands as
-  integers times a power of the radix, `n.toF64() * 0.5`, or where a power of the radix only moves the digits of a float
-  that conditions bound, `x * 2.0`. With no bound on `x` that one keeps the mark, and it must: `1e308 * 2.0` is an
-  infinity. Since 2027-01-01 (plan item 66) a divisor of any kind, `roundTo` and `parse` have such proofs too, and what is
-  exact performs no `Overflow` either. For an integer that becomes a float or a `Decimal64` the value decides, where the prover can
-  show it (since 2027-01-01, plan item 64): `n.toF64()` performs nothing with `n: u64 is below(1000)`, nor does a call of
-  a function that calls `rounded` under a condition which does not hold there. Before, the type of `n` decided alone.
+- An operation performs `Rounding` unless the prover shows that its result is exact (`spec/effects.md` Rule E3.6.k,
+  "Proved exact"; plan items 64 to 66). Before 2027-01-01 the types alone decided.
 - A row does not depend on a type argument, so generic code over `Integral` declares `Rounding`, though no integer type
   rounds (Rule E3.6.c).
 - A call through a bound of `ExactDecimal` keeps the mark, since `ExactDecimal` cannot declare the members of `Decimal`
