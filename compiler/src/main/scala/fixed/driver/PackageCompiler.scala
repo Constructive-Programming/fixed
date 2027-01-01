@@ -170,7 +170,8 @@ object PackageCompiler:
               case Left(ds)  => Left(PackageError.CompilationFailed(ds, Diagnostic.exitCode(ds)))
 
   /** The program of the packages in `dirs` compiled from the Core they ship ([[Backend.relinked]], Rule CM8.7): only
-    * where each has one for that, made with the LLVM IR it has now. Core that is there and not valid is an error.
+    * where each has one for that, made with the LLVM IR it has now. Core that this reads and that is not valid is an
+    * error; where the body tier of one begins as one without such Core ([[PackageCodec.plainBody]]), it reads none.
     */
   def relinked(dirs: List[Path], internal: Boolean): Either[PackageError, Option[String]] =
     if dirs.exists(PackageCodec.plainBody) then Right(None)

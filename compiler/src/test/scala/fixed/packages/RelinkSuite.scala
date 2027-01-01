@@ -233,6 +233,9 @@ class RelinkSuite extends fixed.SlowTests:
     refused("not JSON", text.dropRight(20))
     refused("a version to come", text.replace("\"version\":2", "\"version\":3"))
     refused("no link tier", text.replace("\"link\"", "\"lint\""))
+    Files.delete(file)
+    val missing = fixed.driver.PackageCompiler.relinked(List("app", "lib").map(at.resolve), internal = true)
+    assertEquals(missing, Left(PackageError.MissingBodyTier(file)))
     val _ = Files.writeString(file, text)
     assertEquals(link(at, List("app", "lib"))._1, 0)
 

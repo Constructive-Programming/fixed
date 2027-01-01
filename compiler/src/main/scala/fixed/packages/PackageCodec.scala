@@ -160,10 +160,14 @@ object PackageCodec:
           else Right(())
     yield body
 
-  /** Whether the body tier in `dir` begins as one without a [[RelinkTier]] does, which spares a link to read the rest. */
+  /** Whether the body tier in `dir` begins as one without a [[RelinkTier]] does, which spares a link to read the rest;
+    * not if it cannot be read, which [[readPackage]] reports.
+    */
   def plainBody(dir: Path): Boolean =
     val start = s"""{"format":"$BodyFormat","version":$FormatVersion,""".getBytes(UTF_8)
-    Using.resource(Files.newInputStream(dir.resolve(BodyFile)))(_.readNBytes(start.length)).sameElements(start)
+    Using(
+      Files.newInputStream(dir.resolve(BodyFile))
+    )(_.readNBytes(start.length)).toOption.exists(_.sameElements(start))
 
   /** Read a complete compiled package from `dir`. */
   def readPackage(dir: Path): Either[PackageError, PackageArtifact] =
