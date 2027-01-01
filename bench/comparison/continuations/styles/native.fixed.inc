@@ -14,5 +14,5 @@ fn boards() -> Words with Arithmetic =
 
 fn main() -> () with Console + Arithmetic + OutOfBounds =
     let counts = boards()
-    let total = indices(counts.size()).fold(0 is u32, (sum, i) -> sum + counts.at(i))
+    let total = FoldingSequence.indices(counts.size()).fold(0 is u32, (sum, i) -> sum + counts.at(i))
     Console.printLine(total.show())

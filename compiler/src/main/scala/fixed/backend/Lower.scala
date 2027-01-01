@@ -6,7 +6,7 @@ import fixed.ast.{Tree, Trees}
 import fixed.backend.Atom.Var
 import fixed.core.*
 import fixed.diagnostics.*
-import fixed.qtt.LinearEffects
+import fixed.qtt.{LinearEffects, Representation}
 import fixed.source.Span
 import fixed.typer.{Members, OperationCall, Stdlib, TyperPhase}
 
@@ -49,7 +49,8 @@ final class Lower(
     private[backend] val roots: List[String] = Nil,
     private[backend] val checking: Boolean = false,
     selections: Map[List[SymbolId], SymbolId] = Map.empty,
-    private[backend] val flat: Boolean = false
+    private[backend] val flat: Boolean = false,
+    shapes: Map[String, Shape] = Map.empty
 ) extends Cases, RowByRow, Nested, Places, Immediates, Accessors, Methods, Handlers, HandlerBorders, Fusion, Arith,
       Operators,
       ScalarReplace, Diagnostics, LowerEvidence, Cleanups, CleanupPlacement, Callees, Arrays, ReadVersions,
@@ -131,7 +132,7 @@ final class Lower(
 
   private[backend] val symbols: SymbolTable = unit.symbols
   private[backend] val fns = mutable.LinkedHashMap.empty[String, Fn]
-  private[backend] val represent = Representation(unit, selections)
+  private[backend] val represent = Representation(unit, unit.props, selections)
 
   /** Concrete typer type of each Core variable lowering could type (by variable name), and the
     * source span of each variable and function. Read by `Demands` (3.4.M2).
@@ -162,6 +163,10 @@ final class Lower(
 
   /** The code of `zero` and `combine` of each type lowered whose `combine` lanes may regroup ([[Reductions]]). */
   val monoids: mutable.Map[(Type, String), String] = mutable.HashMap.empty
+
+  /** The `zero` of each `combine` of [[monoids]]. */
+  def laws: Map[String, String] =
+    (for case ((t, "combine"), f) <- monoids.toList; z <- monoids.get((t, "zero")) yield f -> z).toMap
 
   /** The name in the source of each nested function's code, `fip` or not, for messages. */
   val nestedNames: mutable.Map[String, String] = mutable.HashMap.empty
@@ -274,6 +279,11 @@ final class Lower(
     fns.values.toList
 
   private[backend] def functionNamed(name: String): Fn = fns(name)
+
+  /** What is known of `t`, a type of Core that a link compiles ([[Early]]), which is its name. */
+  private[backend] def shape(t: Type): Option[Shape] = t match
+    case Type.PrimType(k) => shapes.get(k)
+    case _                => None
 
   /** Every function instance reachable from `main` (or from `roots` in a library package), or the problems found. */
   def program: Either[List[Diagnostic], List[Fn]] = fixed.stack.Deep.run {
@@ -452,13 +462,13 @@ final class Lower(
     )
     val exiting = exitCleanupParams(body)
     val sc = withPending(body.params.filterNot(p => exiting(p.name)).map(p => p -> p.name), body.body.toList, bound)
+    returned(body.body, sig.ret, sc)
     val rt = ctype(concrete(sig.ret, outer.sigma, outer.bounds), body.span)
     fns(name) = Fn(name, sig.hidden ++ vars, rt, Expr.Ret(Atom.UnitC))
     val owned = sig.params.zip(vars).collect {
       case (p, v) if exiting(p.name) =>
         (body.params.find(_.name == p.name).getOrElse(body), v, concrete(p.tpe, outer.sigma, outer.bounds))
     }
-    returned(body.body, sig.ret, sc)
     val lowered = body.body.fold(Expr.Ret(Atom.UnitC): Expr)(b =>
       withExitCleanup(owned, sc, body.span, rt, concrete(sig.ret, outer.sigma, outer.bounds))((s, ret) =>
         expr(b, s)(ret)
@@ -873,7 +883,8 @@ final class Lower(
     * when every variant that has the slot agrees on it.
     */
   def slotType(t: Type, slot: Int): Option[Type] =
-    if flat && openData(t).isDefined then
+    if shape(t).isDefined then shape(t).flatMap(_.slots.lift(slot)).flatten.map(Type.PrimType(_))
+    else if flat && openData(t).isDefined then
       val (tag, i) = Layout.inVariant(slot)
       dataOf(t).flatMap((d, args) =>
         symbols.variantsOf(d).toList.lift(tag).flatMap(v => fieldTypes(d, args, v.id).lift(i))
@@ -898,10 +909,12 @@ final class Lower(
     * reuse token is taken only there ([[Rc]]), and nowhere where values are flat.
     */
   def cellSize(t: Type, tag: Int): Option[Int] =
-    dataOf(t).filter(_ => immediate(t).isEmpty && flatOf(t).isEmpty && !(flat && openData(t).isDefined))
-      .flatMap((data, args) =>
-        symbols.variantsOf(data).toList.lift(tag).map(v => cellTypes(fieldTypes(data, args, v.id)).size)
-      )
+    shape(t).fold(
+      dataOf(t).filter(_ => immediate(t).isEmpty && flatOf(t).isEmpty && !(flat && openData(t).isDefined))
+        .flatMap((data, args) =>
+          symbols.variantsOf(data).toList.lift(tag).map(v => cellTypes(fieldTypes(data, args, v.id)).size)
+        )
+    )(_.cells.lift(tag).flatten)
 
   private[backend] def fresh(base: String, t: CType): Var = Var(s"$base.${ids.next()}", t)
 

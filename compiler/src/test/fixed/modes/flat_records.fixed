@@ -12,7 +12,6 @@ data Q:
 data Lists:
     Lists(xs: List of u64, ys: List of u64)
 
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 fn total(xs: List of u64) -> u64 = xs.fold(0, (s, x) -> s.wrappingMul(31).wrappingAdd(x))
 fn shown(p: P) -> String = p.s.concat(" ").concat(p.a.show()).concat(" ").concat(p.b.show())
 
@@ -47,8 +46,8 @@ fn main() -> () with Console =
     let r = f(f(Q.Q(p, 7)))
     Console.printLine(shown(r.l).concat(" ").concat(r.m.show()))
     Console.printLine(some(4).fold("", (t, x) -> t.concat(shown(x)).concat(";")))
-    let l = twice(same(upto(5)))
+    let l = twice(same(FoldingSequence.indices(5)))
     Console.printLine(total(l.xs).show().concat(" ").concat(total(l.ys).show()))
-    let both = par Q.Q(turned(made(9), 501), total(upto(50)))
+    let both = par Q.Q(turned(made(9), 501), total(FoldingSequence.indices(50)))
     Console.printLine(shown(both.l).concat(" ").concat(both.m.show()))
     Console.printLine(tried(made(4)).concat(" ").concat(tried(made(6))))

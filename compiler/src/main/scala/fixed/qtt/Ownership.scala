@@ -8,6 +8,7 @@ import scala.jdk.CollectionConverters.*
 import fixed.ast.{ResumptionKind, Tree, Trees}
 import fixed.core.{EffectBound, SymKind, SymbolId, SymbolTable, Type}
 import fixed.diagnostics.Diagnostic
+import fixed.prover.PropVerdict
 import fixed.source.Span
 import fixed.typer.{MemberTables, Members, Program, Resolution, Satisfaction, Stdlib, TyperPhase}
 
@@ -95,15 +96,56 @@ object Ownership:
     imported.withValue(contracts)(body)
 
   /** Share finite declaration summaries across all cleanup queries in a lowering run. */
-  private[fixed] def cleanupRequired(symbols: SymbolTable): Type => Boolean = Types(symbols).needs
+  private[fixed] def cleanupRequired(symbols: SymbolTable, represent: Type => Type): Type => Boolean =
+    represent.andThen(Types(symbols, represent).needs)
 
   /** Whether a value of a concrete type carries an ownership obligation (affine or mandatory release). */
-  private[fixed] def ownershipTracked(symbols: SymbolTable): Type => Boolean = Types(symbols).concrete
+  private[fixed] def ownershipTracked(symbols: SymbolTable, represent: Type => Type = identity): Type => Boolean =
+    represent.andThen(Types(symbols, represent).concrete)
 
   def typeCleanup(t: Type, symbols: SymbolTable): TypeCleanup = Types(symbols).cleanup(t)
 
   /** The last round of an empty program: what the walks of the prelude's functions find in a program without a release. */
-  private[qtt] lazy val prelude: Round = Analysis(TyperPhase.preludeAlone, Map.empty, alone = true).last
+  private[qtt] lazy val prelude: Round = Analysis(TyperPhase.preludeAlone, Map.empty, None, Nil, alone = true).last
+
+  /** For each of the prelude's functions, the bounds that the types in it name, or those in a function that it calls: a
+    * program may choose another type for one ([[Representation]]), and so change what the walk finds.
+    */
+  private[qtt] lazy val preludeBounds: Map[SymbolId, Set[Type]] =
+    val analysis = prelude.analysis
+    import analysis.{symbols, tops}
+    val fields = mutable.HashMap.empty[SymbolId, Set[Type]]
+
+    /** The bounds in `t`, and in the fields of the data types in it. */
+    def in(t: Type): Set[Type] =
+      val here = t match
+        case _: (Type.IsBound | Type.CapRef | Type.TypeVar | Type.AppliedVar) => Set(t)
+        case Type.TypeRef(p, _) if symbols(p).kind == SymKind.TypeParam       => Set(t)
+        case Type.TypeRef(d, _) if symbols(d).kind == SymKind.Data            =>
+          fields.getOrElse(
+            d, {
+              fields(d) = Set.empty
+              val found =
+                symbols.variantsOf(d).toList.flatMap(v => symbols.fieldsOf(v.id)).flatMap(f => in(f.info)).toSet
+              fields(d) = found
+              found
+            }
+          )
+        case _ => Set.empty
+      here ++ t.children.flatMap(in)
+    val own = tops.map((s, d) =>
+      s ->
+        (Trees.subtrees(d).flatMap(analysis.unit.typeOf).distinct
+          .map(t => analysis.unit.typing.fold(t)(_.unifier.zonk(t))).toSet + symbols(s).info).flatMap(in)
+    )
+    val calls = tops.transform((_, d) =>
+      Trees.subtrees(d).collect { case Trees.Ident(n, _) => symbols.prelude.get(n) }.flatten.filter(tops.contains).toSet
+    )
+    @scala.annotation.tailrec
+    def reached(from: Set[SymbolId]): Set[SymbolId] =
+      val all = from ++ from.flatMap(calls)
+      if all == from then all else reached(all)
+    tops.transform((s, _) => reached(Set(s)).flatMap(own))
 
   /** What `Cleanup of t` stands for: the concrete effects of the releases it runs, and the type parameters whose own
     * `Cleanup of T` it still needs.
@@ -118,10 +160,11 @@ object Ownership:
 
   def run(
       unit: Program,
-      handlers: Option[java.util.IdentityHashMap[Tree, HandlerKind]] = None
+      handlers: Option[java.util.IdentityHashMap[Tree, HandlerKind]] = None,
+      props: List[PropVerdict] = Nil
   ): (OwnershipTable, List[Diagnostic]) =
     if unit.typing.isEmpty then (OwnershipTable.empty, Nil)
-    else Analysis(unit, imported.value, handlers).run()
+    else Analysis(unit, imported.value, handlers, props).run()
 
 /** One analysis of a unit: rounds over every function until the summaries stop changing (recursion), then the
   * diagnostics and tables of the last round. With `alone`, the prelude's functions are walked too, and not taken from
@@ -130,7 +173,8 @@ object Ownership:
 final private[qtt] class Analysis(
     val unit: Program,
     val imports: Map[(String, String), ImportedContract],
-    val handlerKinds: Option[java.util.IdentityHashMap[Tree, HandlerKind]] = None,
+    val handlerKinds: Option[java.util.IdentityHashMap[Tree, HandlerKind]],
+    props: List[PropVerdict],
     alone: Boolean = false
 ):
   val symbols = unit.symbols
@@ -138,7 +182,10 @@ final private[qtt] class Analysis(
   /** Whether `h`'s resuming clauses let a continuation-capturing closure escape (`spec/memory_management.md` Rule MM14.1). */
   def escapingHandler(h: Trees.HandleExpr): Boolean =
     handlerKinds.exists(m => Option(m.get(h)).contains(HandlerKind.CapturingEscaping))
-  val types = Types(symbols)
+
+  /** A value that only a bound names is of the one data type that the compiler takes for it. */
+  val represent = Representation(unit, props)
+  val types = Types(symbols, represent(_))
   val declaredContracts: Map[(SymbolId, String), ResumptionKind] =
     LinearEffects.declaredContracts(unit, symbols)
   val multishotOpEffects: Set[SymbolId] = LinearEffects.multishotEffectsOf(declaredContracts)
@@ -192,6 +239,11 @@ final private[qtt] class Analysis(
   /** The member that each body of [[members]] is of. */
   val memberOf: Map[SymbolId, SymbolId] = members.map((_, body, member) => body -> member).toMap
 
+  /** The capability that each default body is of. */
+  val defaultOf: Map[SymbolId, SymbolId] =
+    val caps = unit.items.collect { case c: Trees.CapDecl => c.body }.flatten
+    members.collect { case (fn, body, member) if caps.exists(_ eq fn) => body -> symbols(member).owner }.toMap
+
   val holding = Holding(symbols)
 
   private val standings = mutable.HashMap.empty[Type, List[Type]]
@@ -221,16 +273,34 @@ final private[qtt] class Analysis(
     case Trees.AdaptedCap(c, _, _) => capName(c)
     case _                         => None
 
-  /** The walks of the prelude's functions, done once. A program changes what they find only by a release: a function
-    * value may then leave a payload that needs one ([[WalkBase.noteUnknown]]).
+  /** The walks of the prelude's functions, done once. A program changes what they find by a release, since a function
+    * value may then leave a payload that needs one ([[WalkBase.noteUnknown]]), and by what a bound stands for
+    * ([[again]]).
     *
     * ponytail: a program with a release walks the whole prelude in each round; keep a second result if that costs.
     */
   val walked: Option[Round] = Option.when(!alone && !types.anyRelease)(Ownership.prelude)
 
+  /** The prelude's functions in which a bound is of another type than in an empty program: they are walked again. */
+  val again: Set[SymbolId] = walked.fold(Set.empty) { p =>
+    def meant(a: Analysis, t: Type) = (a.represent(t), a.standing(a.represent(t)))
+    val changed = Ownership.preludeBounds.values.flatten.toSet
+      .filter(t => meant(this, t) != meant(p.analysis, t))
+    if changed.isEmpty then Set.empty
+    else Ownership.preludeBounds.collect { case (s, bounds) if bounds.exists(changed) => s }.toSet
+  }
+
+  private val againTrees: List[Tree] = again.toList.flatMap(tops.get).flatMap(Trees.subtrees)
+
+  /** What the walks of the prelude's functions put in the table `of`, if they are done, but for those of [[again]]. */
+  def started[A](of: Round => java.util.IdentityHashMap[Tree, A]): java.util.IdentityHashMap[Tree, A] =
+    val table = java.util.IdentityHashMap[Tree, A]()
+    walked.foreach(p => table.putAll(of(p)))
+    againTrees.foreach(table.remove)
+    table
+
   /** The summaries of local functions, by declaration, kept across rounds. */
-  val localSummaries = java.util.IdentityHashMap[Tree, FnSummary]()
-  walked.foreach(p => localSummaries.putAll(p.analysis.localSummaries))
+  val localSummaries: java.util.IdentityHashMap[Tree, FnSummary] = started(_.analysis.localSummaries)
 
   /** At most 12 rounds; each sees the previous round's summaries and the concrete failure instances with an owned
     * payload it found: what a call of an unknown function value may leave suppressed ([[WalkBase.noteUnknown]]).
@@ -296,10 +366,11 @@ final private[qtt] class Round(
     previous: Map[SymbolId, FnSummary],
     val known: List[(EffectBound, Type)]
 ):
-  import analysis.{preludeTrees, tops, types}
+  import analysis.{preludeTrees, started, tops, types}
 
   val diags = mutable.ArrayBuffer.empty[Diagnostic]
-  private val current = AtomicReference(analysis.walked.fold(Map.empty[SymbolId, FnSummary])(_.summaries))
+  private val current =
+    AtomicReference(analysis.walked.fold(Map.empty[SymbolId, FnSummary])(_.summaries -- analysis.again))
 
   /** The summaries of the top-level functions walked this round. */
   def summaries: Map[SymbolId, FnSummary] = current.get
@@ -308,12 +379,6 @@ final private[qtt] class Round(
   val changedLocals = mutable.Set.empty[Tree]
 
   def localChanged: Boolean = changedLocals.nonEmpty
-
-  /** What the walks of the prelude's functions put in the table `of`, if they are done. */
-  private def started[A](of: Round => java.util.IdentityHashMap[Tree, A]): java.util.IdentityHashMap[Tree, A] =
-    val table = java.util.IdentityHashMap[Tree, A]()
-    analysis.walked.foreach(p => table.putAll(of(p)))
-    table
 
   val byTree: java.util.IdentityHashMap[Tree, FnSummary] = started(_.byTree)
   val exits: java.util.IdentityHashMap[Tree, List[CleanupItem]] = started(_.exits)

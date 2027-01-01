@@ -34,8 +34,6 @@ fn dropTo(xs: List of u64, x: u64) -> List of u64 =
 fn first(r: Rose, n: u64) -> u64 with Overflow = r.para((v, kids, sums) ->
     if v == n: 0 else: 1 + sums().fold(0, (a, b) -> a + b))
 
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-
 fn main() -> () with Console + Arithmetic =
     let t = set(0, 1000000)
     Console.printLine(has(t, 777777).show())
@@ -43,7 +41,7 @@ fn main() -> () with Console + Arithmetic =
     Console.printLine(path(set(0, 100), 30).show())
     let small = insert(insert(set(0, 3), 9), 4)
     Console.printLine(small.show())
-    let xs = upto(20000)
+    let xs = FoldingSequence.indices(20000)
     Console.printLine(any(xs, (x) -> x == 3).show())
     Console.printLine(any(xs, (x) -> x > 20000).show())
     Console.printLine(dropTo(xs, 19998).show())

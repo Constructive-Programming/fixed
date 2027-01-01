@@ -260,14 +260,6 @@ rec fn ended(k: u64, j: u64) -> u64 with Fail of u64 =
         let _ = if j < k: 0 else: die(j)
         x.wrappingAdd(ended(j, 0))
 
-fn upto(n: u64) -> List of u64 =
-    List.unfold(0, (i, build) ->
-        if i >= n:
-            List.Nil
-        else:
-            List.Cons(i, build(i + 1))
-    )
-
 fn total(xs: List of u64, i: u64, a: Array of u64, q: u64 is knows(i, a)) -> u64 with OutOfBounds =
     let s = xs.fold(0, (t, e) -> t.wrappingAdd(e))
     slow(9, a.at(i)).wrappingAdd(s).wrappingAdd(q)
@@ -280,7 +272,7 @@ rec fn within(k: u64, i: u64, a: Array of u64, z: u64) -> u64 with Fail of u64 +
     else:
         let x = within(k - 1, i, a, z)
         let c = shows(i, a)
-        let w = total(upto(2), i, a, c)
+        let w = total(FoldingSequence.indices(2), i, a, c)
         let y = within(k - 1, i, a, z)
         x.wrappingAdd(y).wrappingAdd(w)
 
@@ -303,7 +295,7 @@ rec fn parts(k: u64, i: u64, a: Array of u64, z: u64) -> Two with OutOfBounds + 
     if k == 0: Two.Two(slow(1000000, z), 1)
     else:
         let x = parts(k - 1, i, a, z)
-        let p = summed(upto(3), i, a, x.i % 2)
+        let p = summed(FoldingSequence.indices(3), i, a, x.i % 2)
         let h = Held.Held(p, k)
         let y = parts(k - 1, i, a, h.p.a.at(h.p.i) % 4)
         Two.Two(x.i.wrappingAdd(y.i).wrappingAdd(h.p.s), 2)
@@ -318,7 +310,7 @@ rec fn gated(k: u64, i: u64, a: Array of u64, z: u64) -> Two with Fail of u64 + 
     else:
         let e = shows(0, a)
         let x = gated(k - 1, i, a, z)
-        let c = gate(upto(2), i, a, 0, e)
+        let c = gate(FoldingSequence.indices(2), i, a, 0, e)
         let p = Summed.Summed(i, c, 3, a)
         let y = gated(k - 1, i, a, p.a.at(p.i) % 4)
         Two.Two(x.i.wrappingAdd(y.i), 2)
@@ -327,7 +319,7 @@ rec fn gated(k: u64, i: u64, a: Array of u64, z: u64) -> Two with Fail of u64 + 
 rec fn ahead(k: u64, i: u64, a: Array of u64, z: u64) -> u64 with OutOfBounds + Overflow =
     if k == 0: slow(1000000, z)
     else:
-        let p = summed(upto(3), i, a, z % 2)
+        let p = summed(FoldingSequence.indices(3), i, a, z % 2)
         let x = ahead(k - 1, i, a, z)
         let y = ahead(k - 1, i, a, p.a.at(p.i))
         x.wrappingAdd(y).wrappingAdd(p.s)
@@ -338,7 +330,7 @@ rec fn gates(k: u64, i: u64, a: Array of u64, z: u64) -> u64 with Fail of u64 + 
     else:
         let e = shows(0, a)
         let x = gates(k - 1, i, a, z)
-        let c = gate(upto(2), i, a, 0, e)
+        let c = gate(FoldingSequence.indices(2), i, a, 0, e)
         let y = gates(k - 1, i, a, z)
         x.wrappingAdd(y).wrappingAdd(c)
 
@@ -354,9 +346,9 @@ fn pair(ns: List of u64, xs: List of u64, h: u64, a: Array of u64) -> u64 with F
 rec fn copies(k: u64, i: u64, a: Array of u64, z: u64) -> u64 with Fail of u64 + OutOfBounds =
     if k == 0: slow(1000000, z)
     else:
-        let v = pair(upto(2), List.Cons(z, List.Nil), 0, a)
+        let v = pair(FoldingSequence.indices(2), List.Cons(z, List.Nil), 0, a)
         let x = copies(k - 1, i, a, z)
-        let w = pair(upto(2), upto(3), i, a)
+        let w = pair(FoldingSequence.indices(2), FoldingSequence.indices(3), i, a)
         let y = copies(k - 1, i, a, z)
         x.wrappingAdd(y).wrappingAdd(w).wrappingAdd(v)
 

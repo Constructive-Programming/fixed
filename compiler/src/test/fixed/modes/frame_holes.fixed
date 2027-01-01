@@ -36,13 +36,11 @@ fn weights(t: Tree of Box3) -> u64 with Overflow = t.fold(() -> 0, (l, b, r) -> 
 
 fn count(t: Tree of Box3) -> u64 with Overflow = t.fold(() -> 0, (l, _, r) -> l + 1 + r)
 
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-
 fn boxesTo(n: u64) -> List of Box3 with Overflow =
     List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(Box3.Box3(i, i + 1, i + 2), build(i + 1)))
 
 fn numbers(n: u64) -> u64 with Overflow =
-    let xs = upto(n)
+    let xs = FoldingSequence.indices(n)
     xs.fold(0, (s, x) -> s + x) + xs.fold(0, (s, _) -> s + 1)
 
 fn boxes(n: u64) -> u64 with Overflow =
@@ -59,7 +57,7 @@ fn rebuilt(n: u64) -> u64 with Overflow =
     total(ys) + size(ys) + total(xs)
 
 fn shared(n: u64, b: Box3) -> u64 with Overflow =
-    let xs = upto(n)
+    let xs = FoldingSequence.indices(n)
     let ys = xs.map((_) -> b)
     total(ys) + size(ys) + xs.fold(0, (s, x) -> s + x)
 
@@ -70,7 +68,7 @@ fn leaves(n: u64, b: Box3) -> u64 with Overflow =
 fn last(xs: List of Box3, b: Box3) -> Box3 = xs.fold(b, (_, x) -> x)
 
 fn chosen(n: u64, b: Box3) -> Box3 with Overflow =
-    let xs = upto(n)
+    let xs = FoldingSequence.indices(n)
     let ys = xs.map((x) -> Box3.Box3(x, x + 1, x + 2))
     if size(ys) + xs.fold(0, (s, x) -> s + x) > 5:
         last(ys, b)
@@ -78,7 +76,7 @@ fn chosen(n: u64, b: Box3) -> Box3 with Overflow =
         b
 
 fn wrapped(n: u64) -> Kept with Overflow =
-    let xs = upto(n)
+    let xs = FoldingSequence.indices(n)
     let ys = xs.map((x) -> Box3.Box3(x, x + 1, x + 2))
     Kept.Kept(ys, xs.fold(0, (s, _) -> s + 1))
 
@@ -90,7 +88,7 @@ rec fn turns(n: u64, s: u64) -> u64 with Overflow + Diverge =
     if n == 0:
         s
     else:
-        let xs = upto(n)
+        let xs = FoldingSequence.indices(n)
         turns(n - 1, s + xs.fold(0, (s, x) -> s + x) + xs.fold(0, (s, _) -> s + 1))
 
 fn check(i: u64, bad: u64) -> u64 with Fail of String =
@@ -101,28 +99,28 @@ fn check(i: u64, bad: u64) -> u64 with Fail of String =
 
 fn cut(n: u64, bad: u64) -> u64 with Overflow =
     let b = Box3.Box3(n, bad, 1)
-    handle (upto(n).map((x) -> Box3.Box3(check(x, bad), 1, b.a))):
+    handle (FoldingSequence.indices(n).map((x) -> Box3.Box3(check(x, bad), 1, b.a))):
         Fail.fail(_) => weight(b)
         return(ys) => total(ys) + size(ys) + weight(b)
 
 fn mapped(n: u64) -> u64 with Overflow =
-    let xs = upto(n)
+    let xs = FoldingSequence.indices(n)
     let ys = xs.map((x) -> Box3.Box3(x, 1, n))
     total(ys) + size(ys) + xs.fold(0, (s, x) -> s + x)
 
 fn twice(xs: List of u64) -> u64 with Overflow = xs.fold(0, (s, x) -> s + x) + xs.fold(0, (s, _) -> s + 1)
 
 fn inTurn(n: u64) -> u64 with Overflow =
-    let a = upto(n)
+    let a = FoldingSequence.indices(n)
     let x = twice(a)
-    let b = upto(x)
+    let b = FoldingSequence.indices(x)
     let c = b.map((i) -> i + 1)
     let y = if x > 20: twice(c) + twice(b) else: twice(c)
-    let d = upto(y % 50)
+    let d = FoldingSequence.indices(y % 50)
     y + twice(d)
 
 fn chained(n: u64) -> u64 with Overflow =
-    let a = upto(n)
+    let a = FoldingSequence.indices(n)
     let b = a.map((i) -> i + 1)
     let x = twice(b) + twice(a)
     let c = b.map((i) -> i + 1)
@@ -131,31 +129,31 @@ fn chained(n: u64) -> u64 with Overflow =
     x + y + twice(d) + twice(c)
 
 fn atOnce(n: u64) -> u64 with Overflow =
-    let a = upto(n)
-    let b = upto(n + 1)
-    let c = upto(n + 2)
+    let a = FoldingSequence.indices(n)
+    let b = FoldingSequence.indices(n + 1)
+    let c = FoldingSequence.indices(n + 2)
     twice(a) + twice(b) + twice(c)
 
 fn inBranch(n: u64) -> u64 with Overflow =
     let r = if n > 2:
-        let x = twice(upto(n))
-        let y = twice(upto(x))
-        x + y + twice(upto(n + 1))
+        let x = twice(FoldingSequence.indices(n))
+        let y = twice(FoldingSequence.indices(x))
+        x + y + twice(FoldingSequence.indices(n + 1))
     else:
         0
     r + 1
 
 fn around(n: u64) -> u64 with Overflow =
-    let xs = upto(n)
-    let r = if n > 2: twice(upto(4)) else: 0
+    let xs = FoldingSequence.indices(n)
+    let r = if n > 2: twice(FoldingSequence.indices(4)) else: 0
     r + twice(xs)
 
 fn either(n: u64, way: Way) -> u64 with Overflow =
-    let xs = upto(n)
+    let xs = FoldingSequence.indices(n)
     let s = twice(xs)
     match way:
         Way.Short(_) => s
-        Way.Long(k) => k + 100 * twice(upto(4)) + twice(xs)
+        Way.Long(k) => k + 100 * twice(FoldingSequence.indices(4)) + twice(xs)
 
 // A counted `Way`, so that both branches of `either` end one.
 fn wayOf(n: u64, long: Way, short: Way) -> Way = if n > 2: long else: short
@@ -184,12 +182,12 @@ rec fn deeper(n: u64) -> u64 with Overflow + Diverge =
         s + deeper(n - 1)
 
 rec fn newest(n: u64, xs: List of u64) -> List of u64 with Overflow + Diverge =
-    if n == 0: xs else: newest(n - 1, upto(n))
+    if n == 0: xs else: newest(n - 1, FoldingSequence.indices(n))
 
-fn latest(n: u64) -> u64 with Overflow + Diverge = twice(newest(n, upto(n + 1)))
+fn latest(n: u64) -> u64 with Overflow + Diverge = twice(newest(n, FoldingSequence.indices(n + 1)))
 
 fn cutAt(n: u64, bad: u64) -> u64 with Overflow + Fail of String =
-    let xs = upto(n)
+    let xs = FoldingSequence.indices(n)
     let ys = xs.map((x) -> check(x, bad))
     twice(ys) + twice(xs)
 
@@ -227,7 +225,7 @@ fn main() -> () with Console + Overflow + Diverge =
     Console.printLine(row([unwrapped(10), turns(4, 0), cut(10, 20), cut(10, 5), cut(10, 0)]))
     Console.printLine(row([numbers(0), boxes(0), nodes(0), rebuilt(1), shared(1, b), leaves(0, b)]))
     Console.printLine(row([mapped(10), inTurn(3), inTurn(6), counted(10), latest(9), cutInside(10, 12, 0), cutTree(10, 12, 0)]))
-    let xs = upto(5)
+    let xs = FoldingSequence.indices(5)
     Console.printLine(row([mixed(3, xs), twice(xs), deeper(4), inBranch(3), inBranch(1)]))
     Console.printLine(row([either(3, wayOf(3, Way.Long(4), Way.Short(3))), either(2, wayOf(2, Way.Long(3), Way.Short(2))), smalls(2), around(3)]))
     Console.printLine(row([chained(5), atOnce(5)]))

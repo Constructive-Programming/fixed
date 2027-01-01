@@ -1,0 +1,9 @@
+// Two series joined by `zipWith`, a running state by `scan`, the start left out by `dropWhile`.
+use STREAM.{range, zipWith, scan, dropWhile, fold}
+
+PUB fn checksum(n: u64, start: u64) -> u64 with Diverge =
+    range(0, n)
+        |> zipWith(range(start, n.wrappingAdd(start)), (a, b) -> a.wrappingMul(b))
+        |> scan(start, (acc, x) -> acc.wrappingMul(31).wrappingAdd(x) % 1000003)
+        |> dropWhile((x) -> x < 1000)
+        |> fold(0, (acc, x) -> acc.wrappingAdd(x))

@@ -5,7 +5,7 @@ import java.nio.file.{Files, Path}
 
 import scala.annotation.tailrec
 
-import fixed.backend.{Backend, ClosureLink, InstanceIds, Mode}
+import fixed.backend.{Backend, ClosureLink, InstanceIds, Mode, ThinLink}
 import fixed.diagnostics.{DiagCode, Diagnostic, Reporter, Severity}
 import fixed.driver.{CompilationUnit, Compiler, PackageCompiler}
 import fixed.linker.*
@@ -299,7 +299,8 @@ object LinkCli:
   /** Link compiled package `.ll` artifacts (`pkg::fn` public exports, `fx_u_main`, `internal` private symbols).
     * [[ClosureLink]] first writes the calls of closures. An executable is then built as a program's is
     * ([[Backend.ship]]); a `.ll` output of more than one module needs `llvm-link` (`B004` without it). In the default
-    * mode (`default`), a release build of an executable is the program that [[relinked]] compiles, if it does.
+    * mode (`default`), a release build of an executable is the program that [[relinked]] compiles, if it does. A release
+    * build for this machine uses again what earlier ones made in the directory of the first package ([[ThinLink]]).
     */
   private def linkPackageArtifacts(
       packages: List[PackageArtifact],
@@ -319,18 +320,44 @@ object LinkCli:
     else
       val bindings = Option.when(hasBindings)(PackageReader.emitBindingIr(selection.decisions, standaloneModule = true))
       ClosureLink(irs).map(_ ++ bindings) match
-        case Left(why)                                            => linkError(why)
-        case Right(ir :: others) if !out.toString.endsWith(".ll") =>
-          val whole = if default && !cfg.dev && cfg.target.isEmpty then relinked(packages, !cfg.stats) else Right(None)
-          whole.fold(identity, _.fold(writeOrShipIr(ir, out, cfg, others))(writeOrShipIr(_, out, cfg)))
+        case Left(why)                                       => linkError(why)
+        case Right(modules) if !out.toString.endsWith(".ll") =>
+          val native = !cfg.dev && cfg.target.isEmpty
+          def joined =
+            ClosureLink.units(irs).toOption.map((own, calls) =>
+              packages.filter(_.llvmIrPath.isDefined).map(_.name).zip(own) ++ List("fx-calls" -> calls) ++
+                bindings.map("fx-bindings" -> _)
+            )
+          val whole = if default && native then relinked(packages, !cfg.stats) else Right(None)
+          whole.fold(
+            identity,
+            fused =>
+              val units =
+                if native && cfg.sysroot.isEmpty && !cfg.saveTemps then fused.map(_.units).orElse(joined) else None
+              units.flatMap(ThinLink(
+                _,
+                out,
+                llPaths.head.resolveSibling("link"),
+                cfg.stats,
+                cfg.cpu,
+                cfg.compiler
+              )) match
+                case Some(made) => if cfg.stats then Console.err.println(made.map(_.line).mkString("\n")); 0
+                case None       =>
+                  val all = fused.fold(modules)(p => List(p.ir))
+                  writeOrShipIr(all.head, out, cfg, all.tail)
+          )
         case Right(List(ir)) => writeOrShipIr(ir, out, cfg)
         case Right(modules)  => linkLlvmModulesToIr(modules, out)
 
-  /** The program of `packages` compiled from the Core they ship ([[Backend.relinked]], Rule CM8.7): only where each has
+  /** The program of `packages` compiled from the Core they ship ([[Backend.fused]], Rule CM8.7): only where each has
     * one for that, made with the LLVM IR it has now, and no choice is left to the link. Core that is there and not
     * valid is an error.
     */
-  private def relinked(packages: List[PackageArtifact], internal: Boolean): Either[Int, Option[String]] =
+  private def relinked(
+      packages: List[PackageArtifact],
+      internal: Boolean
+  ): Either[Int, Option[Backend.Linked]] =
     val dirs = packages.flatMap(p => p.bodyPath.filter(_ => p.shipBodies && p.choicePoints.isEmpty).map(_.getParent))
     if dirs.size != packages.size then Right(None)
     else PackageCompiler.relinked(dirs, internal).left.map(e => linkError(e.message))

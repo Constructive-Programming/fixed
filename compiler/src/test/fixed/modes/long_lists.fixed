@@ -32,8 +32,6 @@ fn lpara(l: L of u64) -> u64 with Overflow =
 
 fn gcount(xs: List of A) -> u64 with Overflow = xs.para((_, _, acc) -> acc() + 1, () -> 0)
 
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-
 fn gmap(xs: List of A, f: A -> B) -> List of B = xs.map(f)
 
 fn size(xs: is Sized of (A, u64)) -> u64 = xs.size()
@@ -41,7 +39,7 @@ fn size(xs: is Sized of (A, u64)) -> u64 = xs.size()
 fn gupto(x: A, n: u64) -> List of A = List.unfold(n, (i, build) -> if i == 0: List.Nil else: List.Cons(x, build(i - 1)))
 
 fn main() -> () with Console + Overflow =
-    let xs = upto(2000000)
+    let xs = FoldingSequence.indices(2000000)
     Console.printLine(xs.size().show())
     Console.printLine(size(xs).show())
     Console.printLine(xs.map((x) -> x * 2).fold(0, (a, x) -> a + x).show())

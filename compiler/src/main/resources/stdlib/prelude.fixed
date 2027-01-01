@@ -138,6 +138,11 @@ cap Sequencing:
     Self.fn cons(h: Part, t: is Sequencing of Part) -> Self
     Self.fn empty -> Self
 
+// A sequence that can be folded. `indices(n)` holds the numbers below `n`, in order. It is no member of `Sequencing`: one
+// of `u8` alone, as a program's own bytes, has no `Self of u64`.
+cap FoldingSequence extends Sequencing + Folding:
+    Self.fn indices(n: u64) -> Self of u64
+
 cap Filtering:
     fn filter(pred: Part -> bool) -> Self
 
@@ -1581,6 +1586,8 @@ Array satisfies Sequencing of A:
 Array satisfies Folding:
     fn fold(init: R, f: (R, Part) -> R) = $foldFrom(self, 0, init, f)
     fn foldRight(init: R, f: (Part, R) -> R) = $foldBelow(self, self.size(), init, f)
+Array satisfies FoldingSequence of A:
+    Self.fn indices(n: u64) = Updating.tabulate(n, (i) -> i)
 Array satisfies Functor:
     fn map(f: Part -> B) = Updating.tabulate(self.size(), (i) -> f($element(self, i)))
 Array satisfies Parallel:
@@ -1629,6 +1636,8 @@ List satisfies Sized of (A, u64):
 List satisfies Folding:
     fn fold(init: R, f: (R, Part) -> R) = self.fold((h, rest: R -> R) -> (acc) -> rest(f(acc, h)), () -> (acc) -> acc)(init)
     fn foldRight(init: R, f: (Part, R) -> R) = self.fold((h, acc) -> f(h, acc), () -> init)
+List satisfies FoldingSequence:
+    Self.fn indices(n: u64) = List.$unfold(0, (i: u64) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
 List satisfies Functor
 List satisfies Filtering:
     fn filter(pred: Part -> bool) = self.fold((x, kept) -> if pred(x): List.Cons(x, kept) else: kept, () -> List.Nil)

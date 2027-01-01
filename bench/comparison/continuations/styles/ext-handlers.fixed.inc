@@ -23,7 +23,7 @@ fn abortLoop(n: u32, x: u32) -> u32 with Overflow + Stop =
     descent(n, x).fold((v) -> Stop.stop(v.toU64()), (_, a) -> step(a))
 
 fn generate(n: u32, x: u32) -> u32 with Stream =
-    indices(n.toU64()).fold(x, (v, _) ->
+    FoldingSequence.indices(n.toU64()).fold(x, (v, _) ->
         Stream.emit(v)
         step(v)
     )
@@ -35,7 +35,7 @@ fn repeated(x: u32) -> u32 with Overflow + Index =
     step((x + Index.index()) % 65521)
 
 fn nested(n: u32, x: u32) -> u32 with Inner + Outer =
-    indices(n.toU64()).fold(x, (v, _) -> Outer.advance(Inner.advance(v)))
+    FoldingSequence.indices(n.toU64()).fold(x, (v, _) -> Outer.advance(Inner.advance(v)))
 
 fn innerLoop(x: u32) -> u32 with Overflow + Outer =
     handle nested(64, x):

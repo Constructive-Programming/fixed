@@ -166,7 +166,7 @@ private[backend] trait Handlers:
 
   /** The witness of a value of type `t`, held as a `c`, in the slot of a failure. */
   private def slotWitness(c: CType, t: => Type): Rhs =
-    Rhs.Move(if c.boxed then Atom.StaticWitness("ref") else witnessAtom(t))
+    Rhs.Move(if c.boxed then Atom.StaticWitness("ref")() else witnessAtom(t))
 
   /** `use` of value `v` in a slot of witness `w`, and of that witness. */
   private def inSlot(w: Rhs, v: Rhs)(use: (Var, Var) => Expr): Expr =
@@ -479,7 +479,7 @@ private[backend] trait Handlers:
           def resumeWith(witness: Atom): Rhs = Rhs.Catch(Yields.resume, List(kChain, wArg, slotArg, witness))
           val resultExpr =
             if flatSubject then
-              Expr.Let(vBox.get, resumeWith(Atom.StaticWitness("ref")), afterFlatTemplate.get)
+              Expr.Let(vBox.get, resumeWith(Atom.StaticWitness("ref")()), afterFlatTemplate.get)
             else Expr.Let(v, resumeWith(witnessAtom(subjectType)), afterTemplate)
           opRetCT match
             case f: CType.Flat if f.words.sizeIs > 1 =>
@@ -489,7 +489,7 @@ private[backend] trait Handlers:
                 Rhs.Con(0, List(argVar)),
                 Expr.Let(
                   wArg,
-                  Rhs.Move(Atom.StaticWitness("ref")),
+                  Rhs.Move(Atom.StaticWitness("ref")()),
                   Expr.Let(slotArg, Rhs.Move(box), resultExpr)
                 )
               )
@@ -647,7 +647,7 @@ private[backend] trait Handlers:
   private def withRawSlot(a: Atom, base: String)(rest: Var => Expr): Expr =
     val w = fresh(s"$base.w", CType.Witness)
     val s = fresh(s"$base.slot", CType.Slot(w.name))
-    Expr.Let(w, Rhs.Move(Atom.StaticWitness("imm8")), Expr.Let(s, Rhs.Move(a), rest(s)))
+    Expr.Let(w, Rhs.Move(Atom.StaticWitness("imm8")()), Expr.Let(s, Rhs.Move(a), rest(s)))
 
   private def bindFromRaw(raw: Var, t: CType, param: Var, body: Expr): Expr =
     t match

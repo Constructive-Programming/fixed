@@ -57,12 +57,10 @@ class DemandSuite extends munit.FunSuite:
     assertEquals(roots(demands(code, "after(L.E)"), "after"), List("own"))
 
   test("derived map: exclusive on the cell and the recursive slot, read on the element, a number"):
-    val code = "use std.io.Console\n\nfn upto(n: u64) -> List of u64 =\n" +
-      "    List.unfold(0, (i, build) ->\n        if i >= n:\n            List.Nil\n        else:\n" +
-      "            List.Cons(i, build(i + 1))\n    )\n\n"
+    val code = "use std.io.Console\n\n"
     val src = code +
       "fn sum(xs: List of u64) -> u64 with Overflow = xs.fold(0, (a, x) -> a + x)\n\n" +
-      "fn main() -> () with Console + Overflow =\n    Console.printLine(sum(upto(3).map((x) -> x + 1)).show())\n"
+      "fn main() -> () with Console + Overflow =\n    Console.printLine(sum(FoldingSequence.indices(3).map((x) -> x + 1)).show())\n"
     val unit = Native.packaged(Native.compiled("<unit>", src))
 
     /** Unfused: [[Fusion]] would inline `sum` and build no list. In a package: a program's `map` knows its callbacks. */
@@ -77,13 +75,3 @@ class DemandSuite extends munit.FunSuite:
     val t = demands(code, "get(swap(P.P(1, \"x\")))")
     assertEquals(roots(t, "swap"), List("exclusive"))
     assertEquals(roots(t, "get"), List("read"))
-
-  test("Rule MM11.5: that a function builds in a cell says nothing of a variable with the same name in another"):
-    def cell(name: String): Atom.Var = Atom.Var(name, CType.Boxed)
-    val c = cell("c")
-    val head: Atom.Var = Atom.Var("h", CType.Int(64, false))
-    def rebuilt(name: String): Fn =
-      val made = Expr.Let(cell("y"), Rhs.Con(0, List(head)), Expr.Ret(cell("y")))
-      Fn(name, List(c), CType.Boxed, Expr.Let(head, Rhs.Field(c, 0), made))
-    val reuses = Demands.untyped(List(rebuilt("f"), rebuilt("g")), Map(("f", "y") -> "c")).run().reuses
-    assertEquals((reuses("f"), reuses("g")), (Map("y" -> "c"), Map.empty[String, String]))

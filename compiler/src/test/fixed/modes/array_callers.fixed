@@ -17,8 +17,6 @@ Liar satisfies Updating of (u64, u64):
     assume prop built
     assume prop ended
 
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-
 fn ramp(n: u64) -> Image with Overflow = Updating.tabulate(n * n, (i) -> i)
 
 // A square image's cell: in range where the caller knows the size and both coordinates.
@@ -26,7 +24,7 @@ fn cell(a: Image, n: u64, x: u64, y: u64) -> u64 with Overflow + OutOfBounds = a
 
 fn sum(n: u64) -> u64 with Overflow + OutOfBounds =
     let a = ramp(n)
-    upto(n).fold(0, (s, y) -> upto(n).fold(s, (t, x) -> t + cell(a, n, x, y)))
+    FoldingSequence.indices(n).fold(0, (s, y) -> FoldingSequence.indices(n).fold(s, (t, x) -> t + cell(a, n, x, y)))
 
 // Two calls down, and through the size of `ramp`'s and `mirror`'s results.
 fn mirror(a: Image, n: u64) -> Image with Arithmetic + OutOfBounds =
@@ -36,7 +34,7 @@ fn chain(n: u64) -> u64 with Arithmetic + OutOfBounds = mirror(mirror(ramp(n), n
 
 fn last(a: Image, i: u64) -> u64 with OutOfBounds = a.at(i)
 
-fn inner(a: Image) -> u64 with Overflow + OutOfBounds = upto(a.size()).fold(0, (s, i) -> s + last(a, i))
+fn inner(a: Image) -> u64 with Overflow + OutOfBounds = FoldingSequence.indices(a.size()).fold(0, (s, i) -> s + last(a, i))
 
 // The caller's `n` is not the callee's side.
 fn narrow(n: u64) -> u64 with Overflow + OutOfBounds =

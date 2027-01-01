@@ -10,9 +10,6 @@ class RequirementSuite extends munit.FunSuite, EmitHarness:
       |
       |type Line = RandomAccess of (f64, u64)
       |
-      |fn upto(n: u64) -> List of u64 =
-      |    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-      |
       |fn sameSizeAs(a: Line) -> cap of Line =
       |    prop long: Self.size() == a.size()
       |
@@ -20,7 +17,7 @@ class RequirementSuite extends munit.FunSuite, EmitHarness:
       |    prop over: Self > k
       |
       |fn dot(a: Line, b: is Line + sameSizeAs(a) else OutOfBounds) -> f64 with Rounding =
-      |    upto(a.size()).fold(0.0, (s, i) -> s + a.at(i) * b.at(i))
+      |    FoldingSequence.indices(a.size()).fold(0.0, (s, i) -> s + a.at(i) * b.at(i))
       |
       |fn part(n: u64, i: u64 is indexBelow(n) else OutOfBounds, d: u64 is above(0) else DivideByZero) -> u64 = (n - i) / d
       |

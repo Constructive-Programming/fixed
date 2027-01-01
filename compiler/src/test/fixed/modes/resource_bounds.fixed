@@ -1,0 +1,49 @@
+// A value that only a bound names is released once, as its data type is (spec/quantities.md Rule Q7.6.e).
+use std.io.Console
+
+data H:
+    H(n: u64)
+
+H satisfies Resource of Console:
+    fn release = Console.printLine("released ".concat(self.n.show()))
+
+cap Late:
+    fn val -> u64
+
+H satisfies Late:
+    fn val = self.n
+
+data Cup:
+    Cup(x: is Late)
+
+data Box of A:
+    Box(it: is Optional of A)
+
+fn make(n: u64) -> is Late = H.H(n)
+
+fn local() -> () with Console =
+    let a = Optional.some(H.H(1))
+    Console.printLine("local")
+
+fn listed() -> () with Console =
+    let a = [Optional.some(H.H(2))]
+    Console.printLine("list")
+
+fn temporary() -> () with Console =
+    Console.printLine(Optional.some(H.H(3)).isDefined.show())
+
+fn field() -> () with Console =
+    let c = Cup.Cup(H.H(4))
+    let b = Box.Box(Optional.some(H.H(5)))
+    Console.printLine(c.x.val.show())
+
+fn result() -> () with Console =
+    let a = make(6)
+    Console.printLine(a.val.show())
+
+fn main() -> () with Console =
+    local()
+    listed()
+    temporary()
+    field()
+    result()

@@ -55,6 +55,8 @@ final case class Analysed(
     clauses: Set[Span] = Set.empty,
     /** The code of the associative operations that lanes may regroup, each with the code of its identity. */
     laws: Map[String, String] = Map.empty,
+    /** What a package ships for a link to compile with its callers. */
+    early: Option[Early] = None,
     infer: List[Fn] => DemandTable = Demands.untyped(_).run()
 ):
   /** Function `f` as a diagnostic names it: a nested function by its name in the source. */
@@ -317,12 +319,54 @@ object Backend:
       flat: Boolean = true,
       recursiveInline: Boolean = true
   ): Either[List[Diagnostic], Analysed] = Deep.run {
+    Specialise(unit, budget, fusion, scalar, roots, checking, selections, flat).flatMap { s =>
+      val passes = Passes(budget, ownership, steps, owning, recursiveInline)
+      val early = unit.packageName.filter(_ => fusion).flatMap(Early.of(s.fns, s.lower, _))
+      val fused = if fusion then CodataFusion(s.fns, s.lower) else s.fns
+      analysed(unit, s, fused, roots, passes).map(_.copy(early = early))
+    }
+  }
+
+  /** A program that a link compiled as one: its LLVM IR, and its packages, that of `main` first. */
+  final private[fixed] case class Linked(ir: String, packages: List[String]):
+    /** A module for each package. */
+    def units: List[(String, String)] = LinkUnits(ir, packages)
+
+  /** The program of packages `parts` compiled as one from the Core they ship ([[Early]]), or why it is not. `unit` is a
+    * program without code.
+    */
+  def fused(parts: List[Early], unit: Checked, internal: Boolean): Either[String, Linked] = Deep.run {
     for
-      s <- Specialise(unit, budget, fusion, scalar, roots, checking, selections, flat)
-      lower = s.lower
-      fused = if fusion then CodataFusion(s.fns, lower) else s.fns
-      looked = HandlerBorders.looked(fused)
-      words <- if flat then FlatValues(looked, lower) else Right(looked)
+      (fns, lower) <- Early.linked(parts, shapes => Lower(unit, flat = true, shapes = shapes))
+      s = Specialise.Result(lower, fns, Map.empty, Map.empty)
+      said = (ds: List[Diagnostic]) => ds.map(_.message).mkString("; ")
+      a <- analysed(unit, s, CodataFusion(fns, lower), Nil, Passes()).left.map(said)
+      ir <- emit(a, frames = true, internal = internal).left.map(said)
+    yield Linked(ir, Early.ordered(parts).map(_.pkg))
+  }
+
+  /** The settings of the passes after fusion, as [[analyse]] takes them. */
+  final private case class Passes(
+      budget: Int = Versions.budget,
+      ownership: Boolean = true,
+      steps: Option[Int] = Some(Steps.defaultSize),
+      owning: Boolean = true,
+      recursiveInline: Boolean = true
+  )
+
+  /** [[analyse]] after lowering and fusion, which made `fused` of the functions of `s`. */
+  private def analysed(
+      unit: Checked,
+      s: Specialise.Result,
+      fused: List[Fn],
+      roots: List[String],
+      passes: Passes
+  ): Either[List[Diagnostic], Analysed] =
+    import passes.*
+    val lower = s.lower
+    val flat = lower.flat
+    val looked = HandlerBorders.looked(fused)
+    for words <- if flat then FlatValues(looked, lower) else Right(looked)
     yield
       val spans = (v: String) => lower.spans.getOrElse(v, Span.NoSpan)
       val versionRoots =
@@ -339,7 +383,7 @@ object Backend:
       val inFip = Core.reach(spread.map(_.name).filter(fip).toSet, spread.map(f => f.name -> f).toMap)
       val split = FirstStep(spread, inFip)
       val apart = split.flatMap(f => if inFip(f.name) then List(f) else Forks.apart(f))
-      val trackedType = fixed.qtt.Ownership.ownershipTracked(unit.symbols)
+      val trackedType = fixed.qtt.Ownership.ownershipTracked(unit.symbols, lower.represent(_))
       val tracked = (v: String) => lower.types.get(v).exists(trackedType)
       val copyMeta = (from: Atom.Var, to: Atom.Var) =>
         lower.types.get(from.name).foreach(lower.types(to.name) = _)
@@ -455,38 +499,16 @@ object Backend:
         lower.exportedNeeds,
         flat,
         unit.items.collect { case s: SatisfiesDecl => s.capRef.span }.toSet,
-        (for case ((t, "combine"), f) <- lower.monoids.toList; z <- lower.monoids.get((t, "zero")) yield f -> z).toMap,
-        Demands.analyse(lower, _, render)._2
+        lower.laws,
+        infer = Demands.analyse(lower, _, render)._2
       )
-  }
 
-  /** LLVM IR for the program of packages `parts` compiled as one ([[Relink]]), if that can be and lets a cell borrow
-    * ([[Loans]]); without `loans` none does, for comparison. No part forks, so this may not either.
-    */
-  def relinked(parts: List[Relink.Part], internal: Boolean, loans: Boolean = true): Option[String] = Deep.run {
-    for
-      program <- Relink(parts)
-      a = analyseCore(program.fns, kept = true, reused = program.reused).copy(flat = true)
-      if Lending(a, frames = true).placed.borrowing.values.exists(_.nonEmpty)
-      ir <- emitted(a, frames = true, None, parallel = true, loans = loans).toOption.map(_(internal))
-      if !Relink.forks(ir)
-    yield ir
-  }
-
-  /** Core with no source types (tests, [[Relink]]): its versions, demands and memory facts, and, if `kept`, the copies
-    * of [[Kept]]. `reused`: as for [[Demands.untyped]].
-    */
-  def analyseCore(
-      fns: List[Fn],
-      fips: Map[String, fixed.ast.Trees.Fip] = Map.empty,
-      kept: Boolean = false,
-      reused: Map[(String, String), String] = Map.empty
-  ): Analysed = Deep.run {
-    val demands = Demands.untyped(fns, reused)
+  /** Hand-built Core with no source types (tests): its versions, demands and memory facts. */
+  def analyseCore(fns: List[Fn], fips: Map[String, fixed.ast.Trees.Fip] = Map.empty): Analysed = Deep.run {
+    val demands = Demands.untyped(fns)
     val table = demands.run()
     val versions = Versions(demands, table, fns, fips.contains, Versions.budget)
-    val versioned = versions.run()
-    val all = if kept then Kept(versioned, fips.contains, table, lanesOnly = false) else versioned
+    val all = versions.run()
     val closures = Dispatch.closures(all, fips.keys)
     val memory = Memory(all, table, _ => Span.NoSpan, closures.built).run()
     Analysed(all, versions.candidates, table, memory, fips, _ => Span.NoSpan, closures = closures)

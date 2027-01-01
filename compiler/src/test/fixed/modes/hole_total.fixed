@@ -1,5 +1,5 @@
 // The hole marker left out where nothing aborts (`spec/memory_management.md` §7.1), in a program
-// that aborts: the steps of `big` and `odd` and that of `upto`'s `unfold` cannot abort, so their
+// that aborts: the steps of `big` and `odd` and that of `indices`'s `unfold` cannot abort, so their
 // builders write no marker; those of `checked` and `rooted` (`Fail`), `picked` (a closure chosen at
 // run time), `passed` (a `handle` that lets `Fail` pass) and `heap` (checked arithmetic under a
 // handler, over a size no call proves) can, and keep it; an abort part way drops what was built (the
@@ -17,14 +17,12 @@ fn check(i: u64, bad: u64) -> u64 with Fail of String =
     else:
         i
 
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-
 fn heap(n: u64) -> Tree of u64 with Overflow = Tree.unfold(0, (i, build) -> if i >= n: Tree.Tip else: Tree.Bin(build(2 * i + 1), i, build(2 * i + 2)))
 
 fn count(xs: List of bool) -> u64 with Overflow = xs.fold(0, (a, b) -> if b: a + 1 else: a)
 
 fn big(n: u64) -> u64 with Overflow =
-    let ys = upto(n).map((x) -> x > 3)
+    let ys = FoldingSequence.indices(n).map((x) -> x > 3)
     count(ys) + count(ys)
 
 fn odd(n: u64) -> u64 with Overflow =
@@ -32,12 +30,12 @@ fn odd(n: u64) -> u64 with Overflow =
     u.fold(() -> 0, (l, b, r) -> l + r + (if b: 1 else: 0)) + u.fold(() -> 0, (l, _, r) -> l + r + 1)
 
 fn checked(n: u64, bad: u64) -> u64 with Fail of String + Overflow =
-    let ys = upto(n).map((x) -> check(x, bad))
+    let ys = FoldingSequence.indices(n).map((x) -> check(x, bad))
     ys.fold(0, (a, y) -> a + y) + ys.fold(0, (a, _) -> a + 1)
 
 fn picked(n: u64, bad: u64) -> u64 with Fail of String + Overflow =
     let f = if n > 5: (x) -> check(x, bad) else: (x) -> check(x, 3)
-    let ys = upto(n).map(f)
+    let ys = FoldingSequence.indices(n).map(f)
     ys.fold(0, (a, y) -> a + y) + ys.fold(0, (a, _) -> a + 1)
 
 fn partly(x: u64, bad: u64) -> u64 with Fail of String =
@@ -46,7 +44,7 @@ fn partly(x: u64, bad: u64) -> u64 with Fail of String =
         return(v) => v
 
 fn passed(n: u64, bad: u64) -> u64 with Fail of String + Overflow =
-    let ys = upto(n).map((x) -> partly(x, bad))
+    let ys = FoldingSequence.indices(n).map((x) -> partly(x, bad))
     ys.fold(0, (a, y) -> a + y) + ys.fold(0, (a, _) -> a + 1)
 
 fn rooted(n: u64, bad: u64) -> u64 with Fail of String + Overflow =

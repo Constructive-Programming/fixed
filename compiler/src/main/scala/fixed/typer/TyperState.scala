@@ -127,6 +127,7 @@ final case class TyperState(
     unifier.copy(
       paramBounds = p => rigidBounds.getOrElse(p.toInt, Members.boundsOf(symbols, p)),
       ancestors = Members.ancestors(symbols, _),
+      reshape = Members.reshaped(symbols, _, _, _),
       rowVars = symbols(_).kind == SymKind.TypeParam,
       inferredEffects = Resources.cleanupEffect(symbols).contains,
       rowParam = Rows.parameter(symbols, _, _),

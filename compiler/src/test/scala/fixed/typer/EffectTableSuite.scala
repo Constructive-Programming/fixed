@@ -15,9 +15,6 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
 
   private val triple = "fn triple(n: u64) -> u64 with Overflow = n * 3\n"
 
-  private val upto = "fn upto(n: u64) -> List of u64 =\n" +
-    "    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n"
-
   test("a range goal over the parameters, proved at the call, removes the effect from the call's row"):
     val callers = "fn fifteen() -> u64 = triple(5)\nfn small(n: u64) -> u64 = if n < 1000: triple(n) else: 0\n"
     assertEquals(diags(triple + callers), Nil)
@@ -90,13 +87,15 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
     val k = "fn k(n: u64) -> u64 with Overflow =\n    let a = n + 1\n    app(() -> a * 2)\n"
     val big = "fn u() -> u64 = k(9223372036854775808)\n"
     assertEquals(diags(app + k + big), List(undeclared("Overflow", "u")), "a callback's effect at a call has no entry")
-    val passed = upto + "fn p(n: u64) -> u64 with Overflow = upto(n).map((x) -> x * 2).fold(0, (a, x) -> a)\n" +
-      "fn u() -> u64 = p(3)\n"
+    val passed =
+      "fn p(n: u64) -> u64 with Overflow = FoldingSequence.indices(n).map((x) -> x * 2).fold(0, (a, x) -> a)\n" +
+        "fn u() -> u64 = p(3)\n"
     assertEquals(diags(passed), List(undeclared("Overflow", "u")), "an operation in a lambda passed on")
 
   test("a call inside a caller's lambda, a nested fn and an i64.min guard are removed where proved"):
-    val inLambda = "fn w(n: u64) -> u64 = upto(n).map((x) -> if x < 10: triple(x) else: 0).fold(0, (a, x) -> a)\n"
-    assertEquals(diags(triple + upto + inLambda), Nil)
+    val inLambda =
+      "fn w(n: u64) -> u64 = FoldingSequence.indices(n).map((x) -> if x < 10: triple(x) else: 0).fold(0, (a, x) -> a)\n"
+    assertEquals(diags(triple + inLambda), Nil)
     val nested = "fn o() -> u64 =\n    fn t(m: u64) -> u64 with Overflow = m * 3\n    t(5)\n"
     val unused = (DiagCode.W081, "unused declared effect Overflow, removed from its row")
     assertEquals(diags(nested), List(unused), "its only call proves it in the body (Rule E3.6.e.14)")

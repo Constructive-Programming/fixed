@@ -37,14 +37,6 @@ fn total(os: is Folding of Order) -> f64 with Rounding =
 fn round(n: u64) -> f64 with Rounding =
     total(orders(n).map((o) -> discount(o)))
 
-fn upto(n: u64) -> List of u64 =
-    List.unfold(0, (i, build) ->
-        if i >= n:
-            List.Nil
-        else:
-            List.Cons(i, build(i + 1))
-    )
-
 fn main() -> () with Console + Decode + Rounding =
     let n = readSize()
-    Console.printLine(upto(readSize()).fold(0.0, (acc, _) -> acc + round(n)).show())
+    Console.printLine(FoldingSequence.indices(readSize()).fold(0.0, (acc, _) -> acc + round(n)).show())

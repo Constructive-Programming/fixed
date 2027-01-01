@@ -9,8 +9,9 @@
      standard error, and exits with the status, as the host runtime does;
    - no libc: string scans are written out here;
    - one work item, so counts are not atomic and the abort state is one set of globals;
-   - no counters and no checked build: `Gpu.ship` refuses `--stats` and checks for this target.
-   Every function the host runtime exports is defined here; `GpuSuite` fails when one is missing.
+   - no counters and no checked build: `Gpu.ship` refuses `--stats` and checks for this target;
+   - no file system: a program that reads or writes a file is refused (`B004`).
+   Every other function the host runtime exports is defined here; `GpuSuite` fails when one is missing.
 
    Compiled as HIP C++ with `clang++ -x hip --cuda-device-only -fgpu-rdc`; the pragma makes the
    runtime's functions device functions, which the device pass keeps as hidden definitions that

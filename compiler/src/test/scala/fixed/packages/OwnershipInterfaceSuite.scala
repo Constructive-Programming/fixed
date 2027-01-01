@@ -567,6 +567,37 @@ class OwnershipInterfaceSuite extends munit.FunSuite:
       assert(codes(out).contains(DiagCode.E107), codes(out))
     }
 
+  test("the interface names the members called on a type parameter, and a resource that one hands on is E072"):
+    withTempDir("fixed-own-uses") { root =>
+      def build(name: String, src: String, deps: Map[String, String] = Map.empty) =
+        PackageCompiler.compile(pkg(root, name, src, deps), root.resolve(s"out-$name"), emitLlvm = false)
+      val lib = build(
+        "late.lib",
+        "pub cap Me:\n  fn me -> Self\n" +
+          "pub fn rest(xs: C is Sequencing of E) -> C = xs.tail()\n" +
+          "pub fn count(xs: C is Sized of (E, u64)) -> u64 = xs.size\n" +
+          "pub fn mine(x: T is Me) -> T = x.me\n"
+      ).fold(e => fail(e.message), _.artifact.interface)
+      assertEquals(fnContract(lib, "rest").memberUses, List(("C", "tail", List("C"))))
+      assertEquals(fnContract(lib, "count").memberUses, List(("C", "size", Nil)))
+      val tampered = lib.exports.fns.find(_.name == "rest").map(f =>
+        f.copy(ownership = f.ownership.map(_.copy(memberUses = List(("X", "tail", Nil)))))
+      )
+      assert(tampered.exists(PackageOwnership.validate(Path.of("dep"), "late.lib", _).isLeft))
+      def app(name: String, body: String) = build(
+        name,
+        "use std.io.Console\nuse late.lib.{Me, count, mine, rest}\ndata H:\n  H(n: u64)\n" +
+          "H satisfies Resource of Console:\n  fn release = Console.printLine(self.n.show())\n" +
+          s"data Box of A:\n  Box(v: A)\nBox satisfies Me:\n  fn me = self\npub fn run() -> u64 with Console =\n$body\n",
+        Map("late.lib" -> "../out-late.lib")
+      )
+      val bad =
+        List("let xs = [H.H(1)]\n  let _ = rest(xs)\n  1", "let b = Box.Box(H.H(1))\n  let _ = mine(b)\n  1")
+      bad.zipWithIndex.foreach((b, i) => assertEquals(codes(app(s"bad$i", "  " + b)), List(DiagCode.E072), b))
+      val ok = app("ok", "  let xs = [H.H(1)]\n  let _ = rest([1, 2])\n  let _ = mine(Box.Box(1))\n  count(xs)")
+      assert(ok.isRight, ok.toString)
+    }
+
   test("the producer reports suppressed payloads its interface cannot carry"):
     withTempDir("fixed-own-unportable") { root =>
       def build(name: String, src: String) =

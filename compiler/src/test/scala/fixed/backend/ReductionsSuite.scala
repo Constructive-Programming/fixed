@@ -5,8 +5,7 @@ package fixed.backend
   */
 class ReductionsSuite extends munit.FunSuite, EmitHarness:
 
-  private val prelude = "use std.io.Console\n\nfn upto(n: u64) -> List of u64 =\n" +
-    "    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n\n" +
+  private val prelude = "use std.io.Console\n\n" +
     "rec fn spin(k: u64, x: u64) -> u64 = if k == 0: x else: spin(k - 1, x.wrappingMul(31).wrappingAdd(k))\n\n" +
     "fn slow(i: u64) -> u64 = spin(9, i) % 1000\n\n"
 
@@ -24,27 +23,27 @@ class ReductionsSuite extends munit.FunSuite, EmitHarness:
 
   test("Rule Q5.13.a: a step that only combines, by an operation known to be associative, is cut"):
     List(
-      "upto(n).fold(0, (a, i) -> a + slow(i))",
-      "upto(n).fold(7, (a, i) -> slow(i) + a)",
-      "upto(n).fold(1, (a, i) -> a.wrappingMul(slow(i)))",
-      "upto(n).fold(0, (a, i) -> if slow(i) > 500: a + 1 else: a)",
-      "upto(n).fold(0, (a, i) -> a + slow(i) + n)",
+      "FoldingSequence.indices(n).fold(0, (a, i) -> a + slow(i))",
+      "FoldingSequence.indices(n).fold(7, (a, i) -> slow(i) + a)",
+      "FoldingSequence.indices(n).fold(1, (a, i) -> a.wrappingMul(slow(i)))",
+      "FoldingSequence.indices(n).fold(0, (a, i) -> if slow(i) > 500: a + 1 else: a)",
+      "FoldingSequence.indices(n).fold(0, (a, i) -> a + slow(i) + n)",
       "(Updating.tabulate(n, (i) -> i) is Array of u64).fold(0, (a, x) -> a + slow(x))"
     ).foreach(body => assert(cut(body), body))
 
   test("Rule Q5.13.a: a step that looks at the value so far, or whose operation is not known to regroup, is not cut"):
     List(
-      "upto(n).fold(0, (a, i) -> if a > 500: a else: a + slow(i))",
-      "upto(n).fold(0, (a, i) -> a + a + slow(i))",
-      "upto(n).fold(0, (a, i) -> (a + slow(i)) + a)",
-      "upto(n).fold(0, (a, i) -> (if slow(i) > 500: a + 1 else: a) + a)",
-      "upto(n).fold(0, (a, i) -> a + slow(i) + (if a > 9: 1 else: 0))",
+      "FoldingSequence.indices(n).fold(0, (a, i) -> if a > 500: a else: a + slow(i))",
+      "FoldingSequence.indices(n).fold(0, (a, i) -> a + a + slow(i))",
+      "FoldingSequence.indices(n).fold(0, (a, i) -> (a + slow(i)) + a)",
+      "FoldingSequence.indices(n).fold(0, (a, i) -> (if slow(i) > 500: a + 1 else: a) + a)",
+      "FoldingSequence.indices(n).fold(0, (a, i) -> a + slow(i) + (if a > 9: 1 else: 0))",
       "(Updating.tabulate(n, (i) -> i) is Array of u64).fold(1, (a, x) -> a.wrappingAdd(slow(x)).wrappingAdd(a))",
-      "upto(n).fold(9, (a, i) -> a.wrappingSub(slow(i)))",
-      "upto(n).fold(1, (a, i) -> a * (slow(i) % 2 + 1))",
-      "upto(n).fold(0, (a, i) -> a.wrappingAdd(slow(i)).wrappingMul(3))",
-      "upto(n).fold(0.0, (a, i) -> a + slow(i).toF64()).truncateToU64()",
-      "(if upto(n).fold(0, (a, i) -> a + (if slow(i) > 500: 1 else: 0 - 1)) > 0: 1 else: 0)"
+      "FoldingSequence.indices(n).fold(9, (a, i) -> a.wrappingSub(slow(i)))",
+      "FoldingSequence.indices(n).fold(1, (a, i) -> a * (slow(i) % 2 + 1))",
+      "FoldingSequence.indices(n).fold(0, (a, i) -> a.wrappingAdd(slow(i)).wrappingMul(3))",
+      "FoldingSequence.indices(n).fold(0.0, (a, i) -> a + slow(i).toF64()).truncateToU64()",
+      "(if FoldingSequence.indices(n).fold(0, (a, i) -> a + (if slow(i) > 500: 1 else: 0 - 1)) > 0: 1 else: 0)"
     ).foreach(body => assert(!cut(body), body))
 
   private val people = "data Person(name: String, age: u64)\n\n" +
@@ -55,10 +54,10 @@ class ReductionsSuite extends munit.FunSuite, EmitHarness:
 
   test("Rule Q5.13.a: a step that takes the first of the highest by a key is cut, with no identity"):
     List(
-      "upto(n).fold(0, (a, i) -> if slow(i) > a: slow(i) else: a)",
-      "upto(n).fold(5000, (a, i) -> if a <= slow(i): a else: slow(i))",
-      "upto(n).fold(0, (a, i) -> if slow(i) > 7 && slow(i) > a: slow(i) else: a)",
-      "upto(n).fold(0, (a, i) -> if slow(i) > 7: (if slow(i) > a: slow(i) else: a) else: a)",
+      "FoldingSequence.indices(n).fold(0, (a, i) -> if slow(i) > a: slow(i) else: a)",
+      "FoldingSequence.indices(n).fold(5000, (a, i) -> if a <= slow(i): a else: slow(i))",
+      "FoldingSequence.indices(n).fold(0, (a, i) -> if slow(i) > 7 && slow(i) > a: slow(i) else: a)",
+      "FoldingSequence.indices(n).fold(0, (a, i) -> if slow(i) > 7: (if slow(i) > a: slow(i) else: a) else: a)",
       oldest("if p.age > best.age: p else: best"),
       oldest("if best.name <= p.name: best else: p"),
       oldest("if slow(p.age) < slow(best.age): p else: best"),
@@ -68,12 +67,12 @@ class ReductionsSuite extends munit.FunSuite, EmitHarness:
 
   test("Rule Q5.13.a: a step that chooses in another way is not cut"):
     List(
-      "upto(n).fold(0, (a, i) -> if slow(i) >= a: slow(i) else: a)",
-      "upto(n).fold(0, (a, i) -> if slow(i) > a: slow(i) else: a.wrappingAdd(1))",
-      "upto(n).fold(0, (a, i) -> if slow(i) > a.wrappingAdd(i): slow(i) else: a)",
-      "upto(n).fold(0, (a, i) -> if slow(i) > a: i else: a)",
-      "upto(n).fold(0, (a, i) -> if slow(i) > a: slow(i) else: (if worst(a) > 0: a else: 0))",
-      "upto(n).fold(0, (a, i) -> if slow(i) > a && worst(i) > 9: slow(i) else: a)",
+      "FoldingSequence.indices(n).fold(0, (a, i) -> if slow(i) >= a: slow(i) else: a)",
+      "FoldingSequence.indices(n).fold(0, (a, i) -> if slow(i) > a: slow(i) else: a.wrappingAdd(1))",
+      "FoldingSequence.indices(n).fold(0, (a, i) -> if slow(i) > a.wrappingAdd(i): slow(i) else: a)",
+      "FoldingSequence.indices(n).fold(0, (a, i) -> if slow(i) > a: i else: a)",
+      "FoldingSequence.indices(n).fold(0, (a, i) -> if slow(i) > a: slow(i) else: (if worst(a) > 0: a else: 0))",
+      "FoldingSequence.indices(n).fold(0, (a, i) -> if slow(i) > a && worst(i) > 9: slow(i) else: a)",
       oldest("if p.age >= best.age: p else: best"),
       oldest("if slow(p.age) > best.age: p else: best"),
       oldest("if p.age > best.age: Person.Person(p.name, 0) else: best"),
@@ -113,7 +112,7 @@ class ReductionsSuite extends munit.FunSuite, EmitHarness:
     assert(!cut(body, mode = Mode.NoSpecialise))
 
   test("Rule Q5.13.a: a `foldMap` is cut for a `Monoid` whose equal values are one value"):
-    assert(cut("upto(n).foldMap((i) -> Sum.Sum(slow(i))).n", sum))
+    assert(cut("FoldingSequence.indices(n).foldMap((i) -> Sum.Sum(slow(i))).n", sum))
     val loose = sum.replace(
       "data Sum: Sum(n: u64)\n",
       "data Sum: Sum(n: u64)\nSum satisfies Eq:\n" +
@@ -122,15 +121,17 @@ class ReductionsSuite extends munit.FunSuite, EmitHarness:
       "wrappingAdd(other.n))\n",
       "wrappingAdd(other.n))\n    assume prop associates\n    assume prop zeroLeft\n    assume prop zeroRight\n"
     )
-    assert(!cut("upto(n).foldMap((i) -> Sum.Sum(slow(i))).n", loose))
+    assert(!cut("FoldingSequence.indices(n).foldMap((i) -> Sum.Sum(slow(i))).n", loose))
 
   test("Rule Q5.13.d: `--explain-memory` says which loops are cut, and why another is not"):
     val said = (body: String) =>
       val unit = Native.compiled("<unit>", program(body, ""))
       MemoryReport.json(unit, Backend.analyse(unit).fold(ds => fail(s"lowering failed: $ds"), identity))
-    assert(said("upto(n).fold(0, (a, i) -> a + slow(i))").contains("adds up what its steps give"))
+    assert(said("FoldingSequence.indices(n).fold(0, (a, i) -> a + slow(i))").contains("adds up what its steps give"))
     assert(
-      said("upto(n).fold(0, (a, i) -> if a > 500: a else: a + slow(i))").contains("does more with the value so far")
+      said(
+        "FoldingSequence.indices(n).fold(0, (a, i) -> if a > 500: a else: a + slow(i))"
+      ).contains("does more with the value so far")
     )
 
   test("Rule Q5.13.c: a run that fails where the loop does not come to leaves the loop's own failure"):
@@ -140,7 +141,7 @@ class ReductionsSuite extends munit.FunSuite, EmitHarness:
       (300, 40, "division by zero")
     ).foreach { (big, zero, said) =>
       val src = program(
-        s"upto(n).fold(1, (a, i) -> a + (if i >= $big: 9223372036854775807 else: slow(i) / (if i == $zero: 0 else: 1)))",
+        s"FoldingSequence.indices(n).fold(1, (a, i) -> a + (if i >= $big: 9223372036854775807 else: slow(i) / (if i == $zero: 0 else: 1)))",
         ""
       ).replace("Overflow", "Overflow + DivideByZero")
       runs(s"reductions_$big-$zero", src, "300\n", List(Mode.Default -> false, Mode.Default -> true)).foreach {

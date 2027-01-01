@@ -55,7 +55,7 @@ What it gains depends on the program, so measure it. The
   and a call branches on the tag, between the closures that can reach it
   (`spec/memory_management.md` Rule PR5.6.a). In a package the tag
   is a symbol, `fx.tag.<closure>`, and a call goes to `fx.fn.<kinds>`; `fixed link` gives the tags
-  numbers and writes these functions (`spec/compilation_model.md` Rule CM8.8.a). A capability table is an array of `ptr` pairs. A value witness is the record
+  numbers and writes these functions once, in a module of their own (`spec/compilation_model.md` Rule CM8.8.a). A capability table is an array of `ptr` pairs. A value witness is the record
   `{i64, ptr, ptr, ptr, i64, ptr, [6 x i64]}` (`kind`, `dup`, `drop`, `copy`, `width`, the printer
   and the numbers of the size), which the runtime's C struct matches on every target.
 - Emitted code reaches a table entry or a witness field by its index, never by a byte offset, so
@@ -154,7 +154,9 @@ fixed ship hello.fixed -o hello.gpu --target=amdgcn --gpu-arch=gfx1151
   after the kernel; `Console.readLine` reads standard input, which the host copied to the device.
   Writes keep their order.
 - The device runtime (`runtime/fixed_rt_gpu.cpp`) defines every function the host runtime
-  exports, so every program that builds natively builds here and prints the same. Numbers are read
+  exports but those of `std.io.FileSystem`: the device has no file system, and a program that reads or
+  writes a file is refused with `error[B004]`. Every other program that builds natively builds here and
+  prints the same. Numbers are read
   and shown by the prelude, in Fixed, on every target. A panic prints the output so far, then
   `fixed: panic: arithmetic overflow at <file>:<line>:<column>`, and exits with status 101, as
   natively. `--stats` and checked builds are refused with `error[B004]`.

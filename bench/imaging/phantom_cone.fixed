@@ -82,14 +82,6 @@ fn voxel(v: Volume, x: u64 is column(v), y: u64 is row(v), z: u64 is plane(v)) -
 // The size: the first line of standard input (0 if it is not a number).
 fn readSize() -> u64 with Console + Decode = u64.parse(Console.readLine()).fold((n) -> n, (_) -> 0)
 
-fn upto(n: u64) -> List of u64 =
-    List.unfold(0, (i, build) ->
-        if i >= n:
-            List.Nil
-        else:
-            List.Cons(i, build(i + 1))
-    )
-
 // An ellipsoid of the phantom: its value, half axes, centre, and the cosine and sine of its turn about the z axis.
 data Ellipsoid:
     Ellipsoid(v: f64, a: f64, b: f64, h: f64, x: f64, y: f64, z: f64, c: f64, s: f64)
@@ -178,7 +170,7 @@ fn projected(img: Volume is cube(), o: Orbit is around(img))
     volume(n, n, n, (i, j, k) ->
         let (a, b) = (centre(i, n), centre(j, n))
         let (c, s) = (o.cos.at(k), o.sin.at(k))
-        let sum = upto(n).fold(0.0, (acc, m) ->
+        let sum = FoldingSequence.indices(n).fold(0.0, (acc, m) ->
             let depth = depths.at(m)
             let shrink = 1.0 - depth / radius()
             let t = a * shrink
@@ -211,7 +203,7 @@ fn filtered(p: Volume is cube()) -> Volume is like(p) with Arithmetic =
     let n = p.width
     let h = ramLak(n)
     volume(n, n, n, (i, j, k) ->
-        upto(n).fold(0.0, (acc, m) -> acc + voxel(p, m, j, k) * h.at(if m < i: i - m else: m - i))
+        FoldingSequence.indices(n).fold(0.0, (acc, m) -> acc + voxel(p, m, j, k) * h.at(if m < i: i - m else: m - i))
     )
 
 // The rays from each place through a column of voxels differ only in height, so how much each grows from the voxel to
@@ -229,7 +221,7 @@ fn backProjected(q: Volume is cube(), o: Orbit is around(q))
     )
     volume(n, n, n, (x, y, z) ->
         let pz = centre(z, n)
-        let sum = upto(n).fold(0.0, (acc, k) ->
+        let sum = FoldingSequence.indices(n).fold(0.0, (acc, k) ->
             let grow = voxel(grows, k, x, y)
             let u = voxel(columns, k, x, y)
             let v = (pz * grow + 1.0) * half - 0.5
@@ -244,9 +236,9 @@ fn backProjected(q: Volume is cube(), o: Orbit is around(q))
 
 // The root of the mean square difference of two volumes with the same sides.
 fn rmse(a: Volume, b: Volume is like(a)) -> f64 with Rounding =
-    let sum = upto(a.depth).fold(0.0, (planes, z) ->
-        upto(a.height).fold(planes, (rows, y) ->
-            upto(a.width).fold(rows, (acc, x) ->
+    let sum = FoldingSequence.indices(a.depth).fold(0.0, (planes, z) ->
+        FoldingSequence.indices(a.height).fold(planes, (rows, y) ->
+            FoldingSequence.indices(a.width).fold(rows, (acc, x) ->
                 let d = voxel(a, x, y, z) - voxel(b, x, y, z)
                 acc + d * d
             )
@@ -265,7 +257,7 @@ fn writePgm(img: Volume is cube()) -> () with Console + Arithmetic =
     Console.printLine("P5")
     Console.printLine(img.width.show().concat(" ").concat(img.height.show()))
     Console.printLine("255")
-    upto(img.width * img.height).fold((), (_, i) ->
+    FoldingSequence.indices(img.width * img.height).fold((), (_, i) ->
         Console.writeByte(grey(voxel(img, i % img.width, i / img.width, img.depth / 2)))
     )
 

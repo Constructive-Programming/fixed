@@ -1,0 +1,12 @@
+// A log of records that hold text, made by `iterate`, cut by `take`, and folded by key length and weight.
+use STREAM.{iterate, map, filter, take, fold}
+
+data Entry:
+    Entry(key: String, weight: u64)
+
+PUB fn checksum(n: u64, start: u64) -> u64 with Diverge =
+    iterate(start, (x) -> x.wrappingMul(25173).wrappingAdd(13849) % 65536)
+        |> map((x) -> Entry.Entry(x.show(), x))
+        |> filter((e) -> e.weight % 3 != 0)
+        |> take(n)
+        |> fold(0, (acc, e) -> acc.wrappingMul(31).wrappingAdd(e.weight).wrappingAdd(if e.key == "4096": 1 else: 2) % 1000003)

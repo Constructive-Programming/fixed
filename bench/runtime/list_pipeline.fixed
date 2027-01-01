@@ -16,23 +16,15 @@ Parsed satisfies Result:
 fn parse(s: String) -> is Result of (ParseError, u64) = u64.parse(s)
 fn readSize() -> u64 with Console + Decode = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
 
-fn upto(n: u64) -> List of u64 =
-    List.unfold(0, (i, build) ->
-        if i >= n:
-            List.Nil
-        else:
-            List.Cons(i, build(i + 1))
-    )
-
 // The `map` functions are proved in range, so they have no effect and the pipeline fuses: each
-// element is below `n` (`upto`'s step), and the guard bounds `n`. Without it, `x * 3` could
+// element is below `n` (`indices`), and the guard bounds `n`. Without it, `x * 3` could
 // overflow; with it, the program performs `Overflow` where it would, only before the first element.
 fn pipeline(n: u64, start: u64) -> u64 with Overflow =
     if n > u64.max / 3:
         Overflow.overflow()
     else:
-        upto(n).map((x) -> x * 3).map((x) -> x + 1).fold(start, (acc, x) -> (acc * 31 + x) % 1000003)
+        FoldingSequence.indices(n).map((x) -> x * 3).map((x) -> x + 1).fold(start, (acc, x) -> (acc * 31 + x) % 1000003)
 
 fn main() -> () with Console + Decode + Overflow =
     let n = readSize()
-    Console.printLine(upto(readSize()).fold(0, (acc, i) -> acc + pipeline(n, i)).show())
+    Console.printLine(FoldingSequence.indices(readSize()).fold(0, (acc, i) -> acc + pipeline(n, i)).show())

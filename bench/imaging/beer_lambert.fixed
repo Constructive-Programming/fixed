@@ -4,14 +4,6 @@
 // Size: the number of counts, half the input's bytes; input: 4,194,304 counts
 use std.io.Console
 
-fn upto(n: u64) -> List of u64 =
-    List.unfold(0, (i, build) ->
-        if i >= n:
-            List.Nil
-        else:
-            List.Cons(i, build(i + 1))
-    )
-
 type Line = RandomAccess of (f64, u64) + Updating of (f64, u64)
 
 fn lineIntegrals(counts: is RandomAccess of (u16, u64)) -> Line with Rounding =
@@ -19,4 +11,4 @@ fn lineIntegrals(counts: is RandomAccess of (u16, u64)) -> Line with Rounding =
 
 fn main() -> () with Console + Rounding =
     let lines = lineIntegrals(U16s.U16s(Console.readAll()))
-    Console.printLine(upto(lines.size()).fold(0.0, (acc, i) -> acc + lines.at(i)).show())
+    Console.printLine(FoldingSequence.indices(lines.size()).fold(0.0, (acc, i) -> acc + lines.at(i)).show())

@@ -123,7 +123,10 @@ class GpuSuite extends munit.FunSuite, MatrixTests:
     ) ++
       List("param_imm_reuse", "hole_aborts", "hole_total", "poly_recursion", "growing_tables")
 
-  test("every function and global the host runtime exports, the device runtime defines"):
+  /** What the device has no counterpart of: it has no file system (Rule MM16.4). */
+  private val hostOnly = Set("fx_read_file", "fx_write_file")
+
+  test("every function and global the host runtime exports, the device runtime defines, but for the file system"):
     val host = Gpu.exports(Backend.runtimeText("fixed_rt.c"))
     val emitted =
       for
@@ -137,7 +140,7 @@ class GpuSuite extends munit.FunSuite, MatrixTests:
       yield n.group(1)
     assertEquals(emitted.toSet -- host, Set.empty[String], "a runtime name the IR uses that the host does not export")
     assert(emitted.toSet.size > 25, emitted.toSet)
-    assertEquals(host -- Gpu.runtime, Set.empty[String])
+    assertEquals(host -- Gpu.runtime, hostOnly)
 
   test("a program that names a runtime function the device runtime lacks is refused with B004, before any tool"):
     val ir = "declare void @fx_nope()\ndefine i8 @\"fx_u_main\"() {\n  call void @fx_nope()\n  ret i8 0\n}\n"
@@ -145,6 +148,12 @@ class GpuSuite extends munit.FunSuite, MatrixTests:
     Gpu.ship(ir, dir.resolve("nope.gpu"), tools) match
       case Left(d)  => assertEquals(d.message, "the amdgcn device runtime does not define `fx_nope`")
       case Right(_) => fail("expected a refusal")
+
+  test("a program that reads a file is refused for amdgcn with B004, before any tool"):
+    val src = "use std.io.{Console, FileSystem}\n\n" +
+      "fn main() -> () with Console + FileSystem = Console.printLine(FileSystem.readFile(\"a\"))\n"
+    val built = ir(SourceFile.fromString("t.fixed", src), Mode.Default.on(target))
+    assertEquals(Gpu.unsupported(built), Some("the amdgcn device runtime does not define `fx_read_file`"))
 
   test("a build for amdgcn has no lanes, and one for the host has"):
     val src =
@@ -257,10 +266,8 @@ class GpuSuite extends munit.FunSuite, MatrixTests:
       "gpu_oom.fixed",
       """use std.io.Console
         |
-        |fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-        |
         |fn main() -> () with Console + Overflow =
-        |    let xs = upto(4000000)
+        |    let xs = FoldingSequence.indices(4000000)
         |    Console.printLine(xs.fold(0, (a, x) -> a + x).show())
         |    Console.printLine(xs.fold(0, (a, x) -> a + 1).show())
         |""".stripMargin
@@ -299,19 +306,20 @@ class GpuSuite extends munit.FunSuite, MatrixTests:
       "gpu_deep_sum.fixed",
       """use std.io.Console
         |
-        |fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
-        |
         |rec fn sum(xs: List of u64) -> u64 with Overflow =
         |    match xs:
         |        List.Cons(x, r) => x + sum(r)
         |        List.Nil => 0
         |
         |fn main() -> () with Console + Overflow =
-        |    Console.printLine(sum(upto(2000)).show())
+        |    Console.printLine(sum(FoldingSequence.indices(2000)).show())
         |""".stripMargin
     )
     assertEquals(sameAsNative(src, Mode.Default)._2, "1999000\n")
-    val deep = ir(SourceFile.fromString("gpu_too_deep.fixed", src.content.replace("upto(2000)", "upto(50000)")))
+    val deep = ir(SourceFile.fromString(
+      "gpu_too_deep.fixed",
+      src.content.replace("FoldingSequence.indices(2000)", "FoldingSequence.indices(50000)")
+    ))
     assertEquals(run(ship(deep, dir.resolve("gpu_too_deep"), gpu = false), "")._1, 0, "the host build first ends")
     assertEquals(run(ship(deep, dir.resolve("gpu_too_deep.gpu"), gpu = true), ""), (102, "", "fixed: stack overflow\n"))
 

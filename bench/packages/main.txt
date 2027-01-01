@@ -1,0 +1,10 @@
+
+// The size: a line of standard input (0 if it is not a number).
+fn readSize() -> u64 with Console + Decode = u64.parse(Console.readLine()).fold((n) -> n, (_) -> 0)
+
+fn down(n: u64) -> List of u64 =
+    List.unfold(n, (i, build) -> if i == 0: List.Nil else: List.Cons(i, build(i.wrappingSub(1))))
+
+fn main() -> () with Console + Decode + Diverge =
+    let n = readSize()
+    Console.printLine(down(readSize()).fold(0, (acc, r) -> acc.wrappingAdd(checksum(n, r))).show())

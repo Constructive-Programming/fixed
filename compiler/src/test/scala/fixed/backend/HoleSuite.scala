@@ -36,7 +36,7 @@ class HoleSuite extends munit.FunSuite, EmitHarness:
     * and a tree's `map`, writes no hole marker (`fx_hole`) and fills without `fx_fill` exactly
     * where its step cannot abort ([[Aborts.total]]); a step that calls `check`, which performs
     * `Fail`, or `partly`, whose `handle` lets it pass, keeps both, and so does a builder that calls
-    * a closure it is passed (its callee unknown). The same for `unfold`: `upto`'s loop, whose
+    * a closure it is passed (its callee unknown). The same for `unfold`: `indices`'s loop, whose
     * step cannot abort, has no marker, and `heap`'s builder, whose step's checked arithmetic
     * aborts to a handler, keeps it. A copy's step is the first `:lambda.N` of its name.
     */
@@ -59,7 +59,7 @@ class HoleSuite extends munit.FunSuite, EmitHarness:
       val unknown = fns.filter((n, _) => n.contains("List of") && n.contains(".map") && code(n).isEmpty)
       assert(unknown.nonEmpty && unknown.values.forall(marked), s"$m: ${fns.keys}")
       val unfolds = fns.filter((n, _) => n.contains("unfoldLoop") && code(n).nonEmpty)
-      assert(unfolds.nonEmpty && !unfolds.values.exists(marked), s"$m: upto's step cannot abort")
+      assert(unfolds.nonEmpty && !unfolds.values.exists(marked), s"$m: indices's step cannot abort")
       val fused = fns.filter((n, _) => n.startsWith("@\"fx_u_fused.") && !n.contains("#side"))
       assert(fused.nonEmpty && fused.values.forall(marked), s"$m: heap's step overflows under a handler")
     }
