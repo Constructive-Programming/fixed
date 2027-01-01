@@ -100,7 +100,7 @@ final private[typer] class TotalityReport(
             DiagCode.T027,
             at,
             naming(cycle, ""),
-            Some(constant(cycle).getOrElse(Shape(s, c, calls, types(c), ranking.tried(inside(cycle))).hint))
+            Some(constant(cycle).getOrElse(Shape(s, c, calls, types(c)).hint))
           ))
     }
     val recursive = ordered.filter(c => reaches(c.node)(c.node)).map(_.fn.span).toSet
@@ -149,7 +149,7 @@ final private[typer] class TotalityReport(
         DiagCode.W117,
         c.fn.span,
         naming(cycle, ": recursion is discouraged in Fixed, and a future version may not allow recursive calls at all"),
-        Some(Shape(s, c, calls, types(c), None).instead)
+        Some(Shape(s, c, calls, types(c)).instead)
       )
     }
 
@@ -198,8 +198,7 @@ object TotalityReport:
       s: TyperState,
       c: Code,
       calls: Vector[Edge],
-      types: Map[SymbolId, Type],
-      tried: Option[Ranking.Tried]
+      types: Map[SymbolId, Type]
   ):
     private val symbols = s.symbols
     private val body = c.fn.body.toList.flatMap(Trees.subtrees)
@@ -290,18 +289,11 @@ object TotalityReport:
                   "in the row of a function that does the recursion (a capability member's row is the capability's)"
               val counts =
                 if calls.exists(_.args.exists(Ranking.integer(s, _, types))) then
-                  val distance = tried.fold("")(d =>
-                    s", nor that the distance between `${d.a}` and `${d.b}` is at least 0 and falls at every call"
-                  )
-                  val test =
-                    if tried.exists(_.equality) then
-                      "test it with `<` or `>=`, since `==` does not show which of the two is the larger,"
-                    else "test it with an `if` whose condition the prover reads,"
                   val at = types.map((q, t) => s"`${symbols(q).name}` is `${symbols.render(t)}`").toList.sorted
                   s"${
                       if at.isEmpty then "" else at.mkString(" where ", " and ", "")
-                    }, and the prover does not show that an integer it passes is at least 0 and below the parameter in " +
-                    s"that position$distance: $test or"
+                    }, and the prover does not show that an integer it passes is less than the parameter in that position " +
+                    "at every call, or greater at every call: test it with an `if` whose condition the prover reads, or"
                 else ":"
               (
                 diverge,

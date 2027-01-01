@@ -145,6 +145,22 @@ class ParserRecoverySuite extends FunSuite with ParserTestSupport:
       case List(a: Trees.FnDecl, _: Trees.Error, b: Trees.FnDecl) => assertEquals((a.name, b.name), ("a", "b"))
       case other                                                  => fail(s"expected a, one Error, b; got $other")
 
+  test("an error in a signature leaves the names of its body no declarations"):
+    val pr = parseResult(
+      """fn a(
+        |    x: u64,
+        |) -> u64 is Ord +\ Empty with Overflow =
+        |    List.unfold(x, (k, build) ->
+        |        if k == 0: List.Nil
+        |        else: List.Cons(k, build(k - 1))
+        |    ).size
+        |
+        |fn b() -> u64 = 2
+        |""".stripMargin
+    )
+    assertEquals(topItems(pr).collect { case fn: Trees.FnDecl => fn.name }, List("a", "b"))
+    assert(topItems(pr).sizeIs <= 5, topItems(pr))
+
   test("M3.1: unknown token before a real decl recovers without consuming the decl head"):
     /** A leading `@` must be skipped; the following `fn foo` must parse. */
     val pr = parseResult("@\nfn foo() -> u64 = 0\n")

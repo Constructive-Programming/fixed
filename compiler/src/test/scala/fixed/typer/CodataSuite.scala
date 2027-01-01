@@ -80,6 +80,13 @@ class CodataSuite extends FunSuite:
       "a branch of the step does not give the 2 observation(s) of `Signal`"
     )
 
+  test("a counter ends the walk over a stream, and the rest of the stream does not"):
+    def walk(n: String) =
+      "rec fn count(s: Stream of ((), u64), n: u8) -> u8 with Overflow =\n    match s.step:\n" +
+        s"        Step.Done => n\n        Step.Emit(_, r) => count(r, $n)\n"
+    accepted(stream + walk("n + 1"))
+    refused(walk("n"), "T027", "`count` calls itself")
+
   test("an observation performs its row, is no part of its value, and shows a function given itself"):
     refused(
       "fn f(s: Stream of (Diverge, u64)) -> bool =\n    match s.step:\n        Step.Done => true\n        Step.Emit(_, _) => false\n",

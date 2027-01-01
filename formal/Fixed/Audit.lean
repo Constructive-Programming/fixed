@@ -547,6 +547,18 @@ import Fixed.Packages
 #guard_msgs in
 #print axioms Fixed.Measure.remove
 
+/-- info: 'Fixed.Measure.finite' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Measure.finite
+
+/-- info: 'Fixed.Measure.spin_ends' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Measure.spin_ends
+
+/-- info: 'Fixed.Measure.wrap_spins' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Measure.wrap_spins
+
 /-- info: 'Fixed.Measure.resets' does not depend on any axioms -/
 #guard_msgs in
 #print axioms Fixed.Measure.resets

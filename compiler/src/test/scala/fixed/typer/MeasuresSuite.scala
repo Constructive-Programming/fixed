@@ -208,17 +208,6 @@ class MeasuresSuite extends munit.FunSuite:
       """
       |rec fn fill(a: Array of u64, i: u64) -> Array of u64 = if i < a.size(): fill(a.set(i, i), i) else: a
       |""".stripMargin,
-    "the array grows" ->
-      """
-      |rec fn fill(a: Array of u64, i: u64) -> Array of u64 with Overflow = if i < a.size(): fill(Updating.tabulate(a.size() + 1, (_i) -> 0), i + 1) else: a
-      |""".stripMargin,
-    "away from 0" ->
-      """
-      |data St:
-      |    St(k: u64, v: u64)
-      |
-      |rec fn go(s: St) -> u64 with Overflow = if s.k == 0: s.v else: go(St.St(s.k + 1, s.v))
-      |""".stripMargin,
     "the record as it was" ->
       """
       |data St:
@@ -243,13 +232,6 @@ class MeasuresSuite extends munit.FunSuite:
       |
       |rec fn fill(a: Array of u64, i: u64) -> Array of u64 = if i < a.size(): fill(cut(a), 0) else: a
       |""".stripMargin,
-    "below 0" ->
-      """
-      |data S:
-      |    S(k: i64)
-      |
-      |rec fn go(s: S) -> i64 with Overflow = if s.k == 0: 0 else: go(S.S(s.k - 1))
-      |""".stripMargin,
     "a field that only the other variant has" ->
       """
       |rec fn f(xs: List of u64) -> u64 =
@@ -264,11 +246,33 @@ class MeasuresSuite extends munit.FunSuite:
       |
       |rec fn up(i: Z, n: u64) -> u64 = if i.v < n: up(Z.Z(i.v), n) else: 0
       |""".stripMargin,
-    "the result of a function of what grows" ->
+    "the other element goes down" ->
       """
-      |fn count(xs: List of u64) -> u64 = xs.size()
+      |rec fn go(s: (u64, u64)) -> u64 =
+      |    match s:
+      |        (k, v) => if k == 0 || v == 0: v else: go((v - 1, k))
+      |""".stripMargin
+  )
+
+  /** What ends by its abort, or at the largest value of the type. */
+  private val aborting = List(
+    "the array grows" ->
+      """
+      |rec fn fill(a: Array of u64, i: u64) -> Array of u64 with Overflow = if i < a.size(): fill(Updating.tabulate(a.size() + 1, (_i) -> 0), i + 1) else: a
+      |""".stripMargin,
+    "away from 0" ->
+      """
+      |data St:
+      |    St(k: u64, v: u64)
       |
-      |rec fn go(xs: List of u64, i: u64) -> u64 with Overflow = if i < count(xs): go(List.Cons(1, xs), i + 1) else: i
+      |rec fn go(s: St) -> u64 with Overflow = if s.k == 0: s.v else: go(St.St(s.k + 1, s.v))
+      |""".stripMargin,
+    "below 0" ->
+      """
+      |data S:
+      |    S(k: i64)
+      |
+      |rec fn go(s: S) -> i64 with Overflow = if s.k == 0: 0 else: go(S.S(s.k - 1))
       |""".stripMargin,
     "a bound that an effect gives" ->
       """
@@ -279,43 +283,7 @@ class MeasuresSuite extends munit.FunSuite:
       |
       |rec fn go(i: u64) -> u64 with Src + Overflow = if i < lim(): go(i + 1) else: i
       |""".stripMargin,
-    "a bound of a function with any effect" ->
-      """
-      |rec fn go(f: u64 -> u64 with E, i: u64) -> u64 with E + Overflow = if i < f(3): go(f, i + 1) else: i
-      |""".stripMargin,
-    "a bound that a callback with an effect gives" ->
-      """
-      |effect Src:
-      |    fn next() -> u64
-      |
-      |fn src(a: u64, b: u64) -> u64 with Src = Src.next()
-      |
-      |rec fn go(xs: List of u64, i: u64) -> u64 with Overflow + Src = if i < xs.fold(0, src): go(xs, i + 1) else: i
-      |""".stripMargin,
-    "a bound that a member with an effect gives" ->
-      """
-      |effect Src:
-      |    fn next() -> u64
-      |
-      |cap Lim:
-      |    fn lim(k: u64) -> u64 with Src
-      |
-      |rec fn go(l: T is Lim, i: u64) -> u64 with Overflow + Src = if i < l.lim(2): go(l, i + 1) else: i
-      |""".stripMargin,
-    "a member of the counter as its bound" ->
-      """
-      |cap Lim:
-      |    fn lim(k: u64) -> u64
-      |
-      |rec fn go(l: T is Lim, i: u64) -> u64 with Overflow = if i < l.lim(i): go(l, i + 1) else: i
-      |""".stripMargin,
-    "the other element goes down" ->
-      """
-      |rec fn go(s: (u64, u64)) -> u64 =
-      |    match s:
-      |        (k, v) => if k == 0 || v == 0: v else: go((v - 1, k))
-      |""".stripMargin,
-    "a field that a struct pattern binds stays" ->
+    "a field that a struct pattern binds stays, and another rises" ->
       """
       |data St:
       |    St(k: u64, v: u64)
@@ -323,6 +291,12 @@ class MeasuresSuite extends munit.FunSuite:
       |rec fn go(s: St) -> u64 with Overflow =
       |    let St{v: a, k: b} = s
       |    if b == 0: a else: go(St.St(b, a + 1))
+      |""".stripMargin,
+    "below 0 at `i64`" ->
+      """
+      |rec fn down(n: N is Integral + Ord) -> N with Overflow = if n == 0: n else: down(n - 1)
+      |
+      |fn f(n: i64) -> i64 with Overflow = down(n)
       |""".stripMargin
   )
 
@@ -775,12 +749,6 @@ class MeasuresSuite extends munit.FunSuite:
       |rec fn up(i: N is Integral + Ord, n: N) -> N with Overflow = if i < n: up(i.wrappingAdd(2), n) else: i
       |
       |fn f(n: u8) -> u8 with Overflow = up(0, n)
-      |""".stripMargin,
-    "below 0 at `i64`" ->
-      """
-      |rec fn down(n: N is Integral + Ord) -> N with Overflow = if n == 0: n else: down(n - 1)
-      |
-      |fn f(n: i64) -> i64 with Overflow = down(n)
       |""".stripMargin
   )
 
@@ -862,14 +830,24 @@ class MeasuresSuite extends munit.FunSuite:
       |rec fn walk(i: i64, n: i64, next: i64 -> i64) -> i64 =
       |    let p = next(i)
       |    if p < n: walk(p, n, next) else: i
-      |""".stripMargin,
-    "no test, up to the end of the type" ->
-      """
-      |rec fn walk(i: i64) -> i64 with Overflow = walk(i + 1)
       |""".stripMargin
   )
 
   private val unfolds = List(
+    "the bound moves away" ->
+      """
+      |fn f(n: u64) -> List of u64 with Overflow =
+      |    List.unfold((0, n), (p, build) ->
+      |        match p:
+      |            (i, m) => if i < m: List.Cons(i, build((i + 1, m + 2))) else: List.Nil)
+      |""".stripMargin,
+    "a bound that an effect gives" ->
+      """
+      |effect Src:
+      |    fn next() -> u64
+      |
+      |fn f() -> List of u64 with Src + Overflow = List.unfold(0, (i, build) -> if i < Src.next(): List.Cons(i, build(i + 1)) else: List.Nil)
+      |""".stripMargin,
     "an array filled" ->
       """
       |data At:
@@ -917,13 +895,6 @@ class MeasuresSuite extends munit.FunSuite:
   )
 
   private val unfoldsOpen = List(
-    "the bound moves away" ->
-      """
-      |fn f(n: u64) -> List of u64 with Overflow =
-      |    List.unfold((0, n), (p, build) ->
-      |        match p:
-      |            (i, m) => if i < m: List.Cons(i, build((i + 1, m + 2))) else: List.Nil)
-      |""".stripMargin,
     "`build` under another name" ->
       """
       |fn f(n: u64) -> List of u64 = List.unfold(n, (k, build) ->
@@ -933,23 +904,16 @@ class MeasuresSuite extends munit.FunSuite:
     "a layer in a constructor's argument" ->
       """
       |fn f(n: u64) -> u64 = Nat.unfold(n, (k, build) -> if k == 0: Nat.Zero else: Nat.Succ(build(k))).fold(() -> 0, (r) -> r)
-      |""".stripMargin,
-    "a bound that an effect gives" ->
-      """
-      |effect Src:
-      |    fn next() -> u64
-      |
-      |fn f() -> List of u64 with Src + Overflow = List.unfold(0, (i, build) -> if i < Src.next(): List.Cons(i, build(i + 1)) else: List.Nil)
       |""".stripMargin
   )
 
   private def all(sources: List[(String, String)], codes: DiagCode*): Unit =
-    sources.foreach((why, src) =>
-      assertEquals(compileCode(src).diagnostics.filter(_.isError).map(_.code).distinct, codes.toList, why)
-    )
+    def found(src: String) = compileCode(src).diagnostics.filter(_.isError).map(_.code).distinct
+    assertEquals(sources.map((why, src) => why -> found(src)).filter(_._2 != codes.toList), Nil)
 
   test("sizes of results and fields of records are measures"):
     all(sizes)
+    all(aborting)
     all(sizesOpen, DiagCode.T027)
 
   test("the weight of a value is a measure"):

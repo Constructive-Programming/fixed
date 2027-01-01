@@ -23,10 +23,10 @@ fn greet(name: String) -> () with Console =
 // --- Fibonacci ---
 
 // Functions in Fixed are total unless they declare `Diverge`: a function calls
-// itself only on a matched part of a parameter or a smaller integer. Iteration
-// is expressed by unfolding a Nat (a Peano numeral data type from the
-// prelude) of the desired depth and then folding it with the step
-// function. The depth-N fold runs the step N times.
+// itself only on a matched part of a parameter, or with an integer that always
+// falls or always rises. Iteration is expressed by unfolding a Nat (a Peano
+// numeral data type from the prelude) of the desired depth and then folding
+// it with the step function. The depth-N fold runs the step N times.
 
 // `N is Numeric` introduces a named capability alias `N`.
 // All parameters typed `N` must share the same concrete type.
