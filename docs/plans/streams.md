@@ -11,7 +11,7 @@ three additions need, what the compiler does with them today, and what to decide
 |---|---|---|
 | 1 | Chunks, as stages over `Stream of (E, Array of A)` | the decisions below |
 | 2 | Work on a chunk in lanes | step 1 |
-| 3 | A resource held around a whole stream | the gap in `E085` below |
+| 3 | A resource held around a whole stream | nothing: it works today |
 | 4 | A resource opened and released by a stage | step 3, owning closures ([item 52](resource-ownership.md)) |
 | 5 | `merge`, `race`, queues, time | async I/O, `Concurrent`, cancelled lanes ([lanes](parallel-lanes.md)) |
 
@@ -46,11 +46,10 @@ To measure: that `chunks` then `unchunk` fuses, and the size of a chunk at which
 | `H` is an element, `map((i) -> H.H(i))`, and `foreach` reads it | each one is released after its use |
 | `H` is a local of the function that consumes the stream, and a stage reads it | released once, after the stream, also where `take` ends it early |
 | `H` is in the seed of an `unfold` | refused: `E072`, as a step may run more than once, and `E080` |
-| A function makes `H`, and returns a stream with a stage that reads it | **accepted, and wrong**: `H` is released when the function returns, and the stream reads it afterwards |
+| A function makes `H`, and returns a stream with a stage that reads it | refused: `E085`, as the stream would read `H` after its release |
 
-**The gap comes first.** The last row is not about streams: a function that returns `(n) -> n.wrappingAdd(h.n)` with its own
-`h` does the same. `E085` looks only at captured parameters (`OwnershipWalk.lambda`), not at owners made in the function.
-Rule Q7.6 forbids both.
+**What is left of that gap.** The last row was accepted until 2027-01-01. Two ways out still are, and no stream is needed
+for them: a closure given to an abort, and one called after an explicit release ([item 52](resource-ownership.md)).
 
 **Why a stage that owns a resource is hard.** A stream is a value: it can be read twice, or left half-read by `take` and
 `head`. So neither "at the end of the stream" nor "when the value is dropped" is a moment that always comes once.

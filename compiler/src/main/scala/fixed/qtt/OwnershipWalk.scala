@@ -34,6 +34,7 @@ final private[qtt] class Walk(
     pbs.flatten.foreach(b => bind(b, Map.empty))
     val env = captured ++ env0
     decl.body.foreach(body => expr(body, Pos.Escape, env))
+    pbs.flatten.foreach(outlived(decl, _))
     pbs.flatten.foreach(settle(_, decl.span))
     val params = parameterSummaries(ps, pbs)
     val checked = checkMultishot(ps, params)
@@ -182,6 +183,7 @@ final private[qtt] class Walk(
     }
     lent ++= ps.collect { case (_, t, false) => t }
     decl.body.foreach(body => expr(body, Pos.Escape, env))
+    bs.flatten.foreach(outlived(decl, _))
     bs.flatten.foreach(settle(_, decl.span))
     ps.zip(bs).collect { case ((_, _, true), Some(b)) if live(b.tree) => exitItem(decl, b, decl.span) }
     val modes = ps.zip(bs).zipWithIndex.map { case (((name, _, owned), b), i) =>
@@ -477,14 +479,10 @@ final private[qtt] class Walk(
 
   /** A closure value may be kept past the clause (a `let` keeps it as a plain value): no capture of a borrow.
     * ponytail: rejects every capture, also of a closure only called in place; a non-escape proof would admit those.
-    *
-    * A reusable closure can read a captured parameter after its caller returns. A generic source can still be
-    * instantiated with plain data, just as for repeated moves.
     */
   private def lambda(l: Trees.LambdaExpr, pos: Pos, env: Env): Unit =
     val pts = paramTypes(l.params.size, typeOf(l))
     val row = rowEffects(typeOf(l)).map(_.sym).toSet
-    val capturedBorrows = mutable.ArrayBuffer.empty[Binder]
     within(s => s.copy(lambdaRow = s.lambdaRow ++ row, depth = s.depth + 1, invocation = s.depth + 1)) {
       val (inner, ps) = bindParams(l.params.zip(pts).map((p, t) => (p, t.filter(types.tracked))), env)
       Trees.subtrees(l.body).foreach {
@@ -496,19 +494,8 @@ final private[qtt] class Walk(
           )
         case _ => ()
       }
-      if pos == Pos.Escape then
-        Trees.subtrees(l.body).foreach {
-          case Trees.Ident(n, _) =>
-            inner.get(n).collect { case Bound.Var(b) if b.depth < depth && outer.isEmpty => b }
-              .foreach(capturedBorrows += _)
-          case _ => ()
-        }
       expr(l.body, Pos.Escape, inner)
       closeScope(l, l.span, ps)
-    }
-    capturedBorrows.distinct.filter(b => live.getOrElse(b.tree, false) && parameter(b.tree)).foreach { b =>
-      if concrete(b) || !markDup(b.tree) then
-        report(DiagCode.E085, l.span, s"a closure that captures borrowed `${b.name}` escapes its owner")
     }
     temp(l, pos)
 
