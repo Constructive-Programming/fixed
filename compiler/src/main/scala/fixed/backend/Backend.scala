@@ -78,7 +78,8 @@ final case class Analysed(
   * ([[Lanes]]), with the same results; with `flat` off (`--no-flat-values`, for measurement), a
   * record or a variant is a cell and not the words of its fields ([[FlatValues]]); with `recursiveInline` off
   * (`--no-recursive-inline`, for differential testing and measurement), bounded self-inlining and dominating
-  * pure-call sharing are skipped ([[RecursiveInline]]), and continuation frames are not merged ([[YieldRests]]). With `internal` off (the
+  * pure-call sharing are skipped ([[RecursiveInline]]), and continuation frames are not merged ([[YieldRests]]); with
+  * `loans` off (`--dev`) no frame cell borrows ([[Loans]]). With `internal` off (the
   * `--stats` build) every function keeps external linkage ([[EmitLLVM.linkage]]), so that `perf`
   * and `objdump` see each one.
   */
@@ -93,7 +94,8 @@ final case class Mode(
     parallel: Boolean = true,
     selections: Map[List[SymbolId], SymbolId] = Map.empty,
     flat: Boolean = true,
-    recursiveInline: Boolean = true
+    recursiveInline: Boolean = true,
+    loans: Boolean = true
 ):
 
   /** This mode for a build for `target`: a GPU runs one lane (`spec/memory_management.md` Rule MM16.4). */
@@ -151,7 +153,7 @@ object Backend:
       of(mode, Nil).flatMap { a =>
         val roots = declared.collect { case FipCheck.Declared(f, _, false, None) if !a.fips.contains(f) => f }
         val other =
-          mode.copy(frames = true, internal = true, parallel = true, selections = Map.empty) != verdict
+          mode.copy(frames = true, internal = true, parallel = true, selections = Map.empty, loans = true) != verdict
         val asks = a.fips.nonEmpty || a.fns.exists(f => Forks.lane(f.name))
         val judged =
           if roots.nonEmpty || (asks && other) then
@@ -164,7 +166,8 @@ object Backend:
             * a `fip fn`: the code of each then tests counts, as any other function's.
             */
           val safe = if !mode.scalar && a.unowned.nonEmpty then of(mode, Nil, owning = false) else Right(a)
-          safe.flatMap(emitted(_, mode.frames, j, mode.parallel)).map(warnings -> _).left.map(_ ++ warnings)
+          safe.flatMap(emitted(_, mode.frames, j, mode.parallel, loans = mode.loans)).map(warnings -> _).left.map(_ ++
+            warnings)
         }
       }
     }
@@ -202,13 +205,14 @@ object Backend:
       frames: Boolean,
       judged: Option[Analysed],
       parallel: Boolean,
-      exports: Map[String, String] = Map.empty
+      exports: Map[String, String] = Map.empty,
+      loans: Boolean = true
   ): Either[List[Diagnostic], Boolean => String] =
     Deep.run {
       val j = judged.getOrElse(a)
       FipCheck(j) match
         case Nil =>
-          val built = Lending(a, frames, exports.keySet)
+          val built = Lending(a, frames, exports.keySet, loans)
           val total = Aborts.total(built.placed.fns, a.arithmetic.isDefined)
           val lanes = if parallel then Lanes(built) else Map.empty
           val forks = if parallel then Forks(Reductions(built, total))
@@ -282,7 +286,10 @@ object Backend:
       unseen(f) || p.placed.takes(f) || Consume.fip(p.a, p.placed.origin(f)) || Consume.fip(p.a, p.version(f))
     val lends = Results(fns, p.lent, owning).withDefaultValue(Set.empty)
     p.copy(
-      counted = Digits(fns.map(f => Rc(f, p.lent, p.placed.frame.getOrElse(f.name, Set.empty), lends = lends))),
+      counted = Digits(fns.map { f =>
+        def of(m: Map[String, Set[String]]) = m.getOrElse(f.name, Set.empty)
+        Rc(f, p.lent, of(p.placed.frame), lends = lends, borrowing = of(p.placed.borrowing))
+      }),
       lends = lends
     )
 
@@ -453,12 +460,33 @@ object Backend:
       )
   }
 
-  /** Hand-built Core with no source types (tests): its versions, demands and memory facts. */
-  def analyseCore(fns: List[Fn], fips: Map[String, fixed.ast.Trees.Fip] = Map.empty): Analysed = Deep.run {
-    val demands = Demands.untyped(fns)
+  /** LLVM IR for the program of packages `parts` compiled as one ([[Relink]]), if that can be and lets a cell borrow
+    * ([[Loans]]); without `loans` none does, for comparison. No part forks, so this may not either.
+    */
+  def relinked(parts: List[Relink.Part], internal: Boolean, loans: Boolean = true): Option[String] = Deep.run {
+    for
+      program <- Relink(parts)
+      a = analyseCore(program.fns, kept = true, reused = program.reused).copy(flat = true)
+      if Lending(a, frames = true).placed.borrowing.values.exists(_.nonEmpty)
+      ir <- emitted(a, frames = true, None, parallel = true, loans = loans).toOption.map(_(internal))
+      if !Relink.forks(ir)
+    yield ir
+  }
+
+  /** Core with no source types (tests, [[Relink]]): its versions, demands and memory facts, and, if `kept`, the copies
+    * of [[Kept]]. `reused`: as for [[Demands.untyped]].
+    */
+  def analyseCore(
+      fns: List[Fn],
+      fips: Map[String, fixed.ast.Trees.Fip] = Map.empty,
+      kept: Boolean = false,
+      reused: Map[(String, String), String] = Map.empty
+  ): Analysed = Deep.run {
+    val demands = Demands.untyped(fns, reused)
     val table = demands.run()
     val versions = Versions(demands, table, fns, fips.contains, Versions.budget)
-    val all = versions.run()
+    val versioned = versions.run()
+    val all = if kept then Kept(versioned, fips.contains, table, lanesOnly = false) else versioned
     val closures = Dispatch.closures(all, fips.keys)
     val memory = Memory(all, table, _ => Span.NoSpan, closures.built).run()
     Analysed(all, versions.candidates, table, memory, fips, _ => Span.NoSpan, closures = closures)

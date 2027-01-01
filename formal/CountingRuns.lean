@@ -46,6 +46,8 @@ inductive Home where
   | dest
   /-- The destination or the heap. -/
   | mixed
+  /-- A cell that borrows or a part of one, perhaps: only read, while what it borrows lives. -/
+  | lending
   deriving DecidableEq, Inhabited
 
 /-- What the callers of a function and its body agree on, besides its parameters. -/
@@ -59,9 +61,10 @@ structure Deal where
 
 /-- An unfilled hole is not read or passed on; nor is what an abort left; a token is no value; a field
     becomes a hole only where the cell has one reference; nothing is read after its last reference is gone;
-    a cell holds, and a function returns, only what lives long enough and leaves no count behind. -/
+    a cell holds, and a function returns, only what lives long enough and leaves no count behind; a second
+    reference to a cell that borrows keeps nothing alive. -/
 inductive Rule where
-  | hole | abort | token | blank | gone | place
+  | hole | abort | token | blank | gone | place | second
   deriving DecidableEq, Inhabited
 
 /-- What generated code may use here. -/
@@ -100,7 +103,7 @@ structure Ctx where
 namespace Ctx
 def plain (c : Ctx) (x : Var) : Bool := (c.careless = some .token || !c.tokens.any (·.1 = x)) && (c.careless = some .hole || !c.holes.any (·.1 = x))
 partial def usable (c : Ctx) (x : Var) : Bool :=
-  c.own.contains x || c.free.contains x || (c.lent.lookup x).any c.usable
+  c.own.contains x || c.free.contains x || (let ys := c.lent.filter (·.1 = x); !ys.isEmpty && ys.all (c.usable ·.2))
 def home (c : Ctx) (x : Var) : Home := (c.homes.lookup x).getD .heap
 def static (c : Ctx) (x : Var) : Bool := c.free.contains x && c.home x = .heap
 /-- Whether `x` may be a field of a cell in `h`, or an argument or a result that is to be of `h`. -/
@@ -108,7 +111,8 @@ def fits (c : Ctx) (h : Home) (x : Var) : Bool :=
   c.careless = some .place || match h with
     | .heap => c.home x = .heap
     | .own => c.free.contains x
-    | .any => true
+    | .any => c.home x ≠ .lending
+    | .lending => true
     | .dest => c.home x = .dest || c.static x
     | .mixed => [.heap, .dest, .mixed].contains (c.home x)
 def readable (c : Ctx) : List Var := c.known.filter fun x => c.usable x && c.plain x
@@ -259,8 +263,8 @@ partial def body (fuel : Nat) (c : Ctx) : G (Expr × Bool) := do
   match fuel with
   | 0 => finish c
   | fuel + 1 =>
-    let focus := match c.careless with | some .hole => 17 | some .abort => 16 | some .token => 12 | some .blank => 17 | some .gone => 9 | _ => 0
-    let roll ← below 20
+    let focus := match c.careless with | some .hole => 17 | some .abort => 16 | some .token => 12 | some .blank => 17 | some .gone => 9 | some .second => 20 | _ => 0
+    let roll ← below 22
     match if focus > 0 && (← chance 4) then focus else roll with
     | 0 | 1 | 2 => do
       let home := (← pick ([.heap, .heap, .own] ++ if c.dest then [.dest, .dest] else [])).getD .heap
@@ -268,6 +272,28 @@ partial def body (fuel : Nat) (c : Ctx) : G (Expr × Bool) := do
       let x ← fresh
       let (e, p) ← body fuel (if as.isEmpty then { c with free := x :: c.free, known := x :: c.known } else c.gain x home)
       return (k (.bind x .counted (.con home.place as) e), p)
+    | 20 | 21 => do
+      if c.careless = some .second then if let some x ← pick (c.readable.filter (c.home · = .lending)) then if ← chance 2 then
+        -- A second reference to what the caller lent is the result, or its owners go, and it is read.
+        if (c.lent.lookup x) = some outer then if ← chance 2 then
+          return (.dup x ((← dropAll (excess c)) (.ret (counted x))), false)
+        let gone := (c.lent.filter (·.1 = x)).map (·.2) |>.filter c.spare.contains
+        let c := gone.foldl Ctx.take { c with own := x :: c.own }
+        let (k, c) ← read c x ((c.arity.lookup x).getD 1)
+        let seen := (c.reads.find? (·.1.1 = x)).map (·.2)
+        let (e, p) ← body fuel c
+        let u ← fresh
+        return (.dup x (gone.foldr .drop (k (.bind u .other (runtime "fx_size" [counted (seen.getD x)] (lent := 1)) e))), p)
+      -- A cell that borrows one value or two, if there are any, and holds others.
+      let (as, k, c) ← operands c (← below 2) .own
+      let ys := (← shuffle c.lendable).take (1 + (← below 2))
+      let (x, i) := (← fresh, ← below (as.length + 1))
+      if ys.isEmpty && as.isEmpty then body fuel c else
+      let (e, p) ← body fuel (if ys.isEmpty then c else { c with
+        known := x :: c.known, lent := ys.map ((x, ·)) ++ c.lent, homes := (x, .lending) :: c.homes
+        arity := (x, as.length + ys.length) :: c.arity })
+      let lent := (List.range ys.length).foldl (fun m j => m + 2 ^ (i + j)) 0
+      return (k (.bind x .counted (.lend lent (as.take i ++ ys.map counted ++ as.drop i)) e), p)
     | 3 => do
       let some x ← pick c.spare | body fuel c
       if c.here.contains x && c.careless ≠ some .hole then body fuel c else
@@ -309,7 +335,7 @@ partial def body (fuel : Nat) (c : Ctx) : G (Expr × Bool) := do
       let (as, k, c) ← arguments c f to
       let (e, p) ← result fuel c (.call f.name to as) aborts ((c.deal f).ret.got to)
       -- This frame would be gone, were the call a jump to the next step.
-      let short := to = .own || as.any fun | .var x _ => [.own, .any].contains (c.home x) | _ => false
+      let short := to = .own || as.any fun | .var x _ => [.own, .any, .lending].contains (c.home x) | _ => false
       let e ← match e with
         | .bind x t r b@(.ret _) => if short && c.careless ≠ some .place then return (k (.bind x t r (.bind (← fresh) .other (.prim false) b)), p) else pure e
         | e => pure e
@@ -493,6 +519,7 @@ def program' (careless : Option Rule) : G Program := do
     for p in params do
       let home := (← pick ([.heap, .heap, .any] ++ if dest then [.dest, .dest] else [])).getD .heap
       -- A hole goes with the cell before it.
+      let home := if p.borrowed && !params.any (fun q => q.cls = .hole && q.var = p.var + 1) && (← chance 4) then .lending else home
       let home := if p.cls = .hole then ((deal.homes.head?).map (·.2)).getD .heap else home
       deal := { deal with homes := (p.var, home) :: deal.homes }
     deals := (s!"f{i}", deal) :: deals
@@ -559,7 +586,7 @@ partial def at' [Monad m] (f : List (Var × Cls) → Expr → m Expr) (n : Nat) 
 
 def atoms : Rhs → List Atom
   | .move a | .field a _ | .switch a _ | .hole a _ | .holds a _ | .cond a _ _ => [a]
-  | .call _ _ as | .catch _ as | .runtime _ _ _ _ as | .con _ as | .closure _ _ as | .indirect as => as
+  | .call _ _ as | .catch _ as | .runtime _ _ _ _ as | .con _ as | .lend _ as | .closure _ _ as | .indirect as => as
   | .reuse t as => t :: as
   | .fill h v => [h, v]
   | .prim _ | .panic => []
@@ -570,7 +597,7 @@ def withAtoms (r : Rhs) (as : List Atom) : Rhs :=
   | .move _ => .move a | .field _ i => .field a i | .switch _ cs => .switch a cs | .hole _ i => .hole a i | .holds _ f => .holds a f
   | .cond _ t e => .cond a t e
   | .call f to _ => .call f to as | .catch f _ => .catch f as | .runtime f x y m _ => .runtime f x y m as
-  | .con b _ => .con b as | .closure cs b _ => .closure cs b as | .indirect _ => .indirect as
+  | .con b _ => .con b as | .lend l _ => .lend l as | .closure cs b _ => .closure cs b as | .indirect _ => .indirect as
   | .reuse _ _ => .reuse a (as.drop 1)
   | .fill _ _ => .fill a (as.getD 1 .none)
   | .prim _ | .panic => r
@@ -609,7 +636,10 @@ def fault (scope : List (Var × Cls)) (e : Expr) : G Expr := do
   | 5, .bind x c (.call f to as) b =>
     if ← chance 2 then return .bind x c (.catch f as) b
     return .bind x c (.call f ((← pick ([.heap, .own, .dest].filter (· ≠ to))).getD .heap) as) b
-  | 5, .bind x c (.con place as) b => return .bind x c (.con ((← pick ([.heap, .own, .dest].filter (· ≠ place))).getD .heap) as) b
+  | 5, .bind x c (.lend l as) b =>
+    let i ← below (max 1 as.length)
+    return .bind x c (if ← chance 2 then .con .own as else .lend (l ^^^ 2 ^ i) as) b
+  | 5, .bind x c (.con place as) b => if ← chance 4 then return .bind x c (.lend (1 + (← below 3)) as) b else return .bind x c (.con ((← pick ([.heap, .own, .dest].filter (· ≠ place))).getD .heap) as) b
   | 5, .bind x c (.hole a i) b => return .bind x c (.hole a (1 - i)) b
   | 5, .bind x c (.fill h v) b => branched x c (.fill h v) b
   | 5, .bind x c (.field a i) b => return .bind x c (.field a (1 - i)) b
@@ -672,6 +702,7 @@ partial def showExpr (pad : String) : Expr → String
       | .call f to _ => s!"{showPlace to}{f} {as}\n" | .catch f _ => s!"catch {f} {as}\n"
       | .runtime f a b m _ => s!"{f} {as}{if m ≠ 0 then s!" mask {m}" else ""}{if a then " aborts" else ""}{if b ≠ 0 then s!" lent {b}" else ""}\n"
       | .con f _ => s!"{showPlace f}cell {as}\n"
+      | .lend l _ => s!"frame cell {as} lent {l}\n"
       | .closure cs _ _ => s!"closure {cs} {as}\n" | .indirect _ => s!"indirect {as}\n"
       | .field _ i => s!"{as}.{i}\n" | .hole _ i => s!"hole {as}.{i}\n" | .holds _ f => s!"holds {f} {as}\n"
       | .reuse _ _ => s!"reuse {as}\n" | .fill _ _ => s!"fill {as}\n" | .panic => "panic\n") ++ showExpr pad b
@@ -736,7 +767,7 @@ def main (args : List String) : IO UInt32 := do
           modify ({ · with fresh := (h.fns.map (·.names.size)).foldl max 0 })
           broken h
         else do
-        modify ({ · with fresh := 0 }); program' (← pick [.hole, .abort, .token, .blank, .gone, .place, .place])).run g
+        modify ({ · with fresh := 0 }); program' (← pick [.hole, .abort, .token, .blank, .gone, .place, .place, .second])).run g
       g := g'
       let accepted := (program q).isEmpty
       let run := paths q limit
@@ -754,7 +785,7 @@ def main (args : List String) : IO UInt32 := do
     for (k, n) in counts.mergeSort (·.1 ≤ ·.1) do println! "  {n} {k}"
   -- The programs are there to do each of these.
   let all := ["a call given an area", "a call given its caller's destination", "a call given null", "a frame cell with a hole", "a hole of an outer frame filled",
-    "a closure asked for its code", "a frame cell taken without a test"]
+    "a closure asked for its code", "a frame cell taken without a test", "a loan read"]
   if count ≥ 1000 then for what in all do
     if (did.lookup what).isNone then println! "no program does this: {what}"; return 1
   return if faults = 0 then 0 else 1

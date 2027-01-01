@@ -1,7 +1,7 @@
 package fixed.packages
 
 import fixed.ast.{ResumptionKind, Tree, Trees}
-import fixed.backend.{Analysed, Need, ParamEscape, Representation}
+import fixed.backend.{Analysed, Need, ParamEscape, Relink, Representation}
 import fixed.core.{Cardinality, SymKind, SymbolId, SymbolTable, SymbolicTerm, Type, render}
 import fixed.json.ArtifactJson
 import fixed.prover.{PropStatus, PropVerdict}
@@ -9,7 +9,8 @@ import fixed.qtt.Quantified
 import fixed.typer.{ConstantUses, Members, Satisfaction}
 
 /** Extracts the interface tier (CM7.1/CM7.2), choice points (CM8.1), usage summaries (CM8.3),
-  * and optional body tier (CM7.3) from a compiled package's typed unit and backend analysis.
+  * and optional body tier (CM7.3) from a compiled package's typed unit and backend analysis. `relink`: whether a link
+  * may compile the package again, which it does in the default mode.
   */
 object PackageAnalysis:
 
@@ -21,7 +22,8 @@ object PackageAnalysis:
       analysed: Option[Analysed],
       llvmIr: Option[String],
       deps: List[InterfaceTier],
-      sourceHashes: Map[String, String]
+      sourceHashes: Map[String, String],
+      relink: Boolean = true
   ): PackageArtifact =
     val symbols = unit.symbols
     val verdictsByName = unit.props.map(v => v.name -> v).toMap
@@ -40,7 +42,7 @@ object PackageAnalysis:
       else
         val publicFnNames = unit.items.collect { case f: Trees.FnDecl if f.isPublic => f.name }.toSet
         val shipped = analysed.toList.flatMap(_.fns).filter(f => f.name == f.instance).sortBy(_.name).map { fn =>
-          val bodyHash = ArtifactJson.sha256(ArtifactJson.render(CoreCodec.encodeFn(fn)))
+          val bodyHash = PackageCodec.hashOf(fn)
           ShippedBody(
             name = fn.name,
             symbol = s"${manifest.name}::${fn.name}",
@@ -49,7 +51,10 @@ object PackageAnalysis:
             fn = fn
           )
         }
-        Some(BodyTier(manifest.name, interfaceHash = "", bodies = shipped))
+        val link =
+          for a <- analysed if relink; ir <- llvmIr; origins <- Relink.origins(a, ir)
+          yield RelinkTier(origins, ArtifactJson.sha256(ir))
+        Some(BodyTier(manifest.name, interfaceHash = "", bodies = shipped, link))
 
     val iface = InterfaceTier(
       name = manifest.name,

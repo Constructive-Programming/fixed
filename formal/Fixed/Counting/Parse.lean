@@ -89,6 +89,7 @@ partial def rhs : P Rhs := do
   | "r" => return .runtime (← word) (← flag) (← number) (← number) (← many atom)
   | "i" => return .cond (← atom) (← expr) (← expr)
   | "k" => return .con (← place) (← many atom)
+  | "b" => return .lend (← number) (← many atom)
   | "l" => return .closure (← many word) (← place) (← many atom)
   | "g" => return .field (← atom) (← number)
   | "s" => return .switch (← atom) (← many expr)

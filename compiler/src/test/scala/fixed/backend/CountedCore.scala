@@ -13,7 +13,8 @@ import fixed.source.SourceFile
   * The format is a list of words, each construct a letter and its parts, a list its length first. A variable is its class
   * (`b` a reference, `s` a slot, `h` a hole's address, `w` several words, `o` none of these) and its name. A place is 0, the heap, 1, the
   * function's own frame, or 2, its destination ([[Frames.Area]]). A function begins with `fn`, with `fd` if it has a
-  * destination, and with `fl` if it lends its result ([[Results]]). A word of several that are lent is written as a field.
+  * destination, and with `fl` if it lends its result ([[Results]]). A cell that borrows has the mask of what it does
+  * ([[Loans]]). A word of several that are lent is written as a field.
   */
 object CountedCore:
   import Atom.Var
@@ -101,40 +102,47 @@ object CountedCore:
       val lent = built.lent(f.name)
       val ps = f.params.zipWithIndex.map((p, i) => s"${v(p)} ${bit(lent(i))}")
       val kind = if built.placed.takes(f.name) then "fd" else if built.lends(f.name).nonEmpty then "fl" else "fn"
-      s"$kind ${word(f.name)} ${list(ps)}\n${expr(f.body, place(f.name, _))}"
+      s"$kind ${word(f.name)} ${list(ps)}\n${expr(f.body, f.name)}"
 
     /** Where `f` builds `x`. */
     private def place(f: String, x: String): String =
       built.placed.area(f, x).fold("0")(a => if a == Frames.Area.Own then "1" else "2")
 
-    private def expr(e: Expr, place: String => String): String =
+    private def borrows(f: String, x: String): Boolean = built.placed.borrowing.get(f).exists(_(x))
+
+    /** The mask of the fields that a cell which borrows holds a reference in: it takes over none ([[Rc]]). */
+    private def loans(as: List[Atom]): BigInt =
+      as.zipWithIndex.collect { case (x: Var, i) if x.ctype.counted => BigInt(1) << i }.sum
+
+    private def expr(e: Expr, in: String): String =
       e match
         case Expr.Ret(a)                  => s"R ${atom(a)}"
-        case Expr.Dup(x, b)               => s"D ${v(x)} ${expr(b, place)}"
-        case Expr.Drop(x, b)              => s"X ${v(x)} ${expr(b, place)}"
-        case Expr.Let(_, _: Rhs.Needs, b) => expr(b, place)
-        case Expr.Let(x, rhs, b)          => s"L ${v(x)} ${right(x, rhs, place)}\n${expr(b, place)}"
+        case Expr.Dup(x, b)               => s"D ${v(x)} ${expr(b, in)}"
+        case Expr.Drop(x, b)              => s"X ${v(x)} ${expr(b, in)}"
+        case Expr.Let(_, _: Rhs.Needs, b) => expr(b, in)
+        case Expr.Let(x, rhs, b)          => s"L ${v(x)} ${right(x, rhs, in)}\n${expr(b, in)}"
 
-    private def right(x: Var, rhs: Rhs, place: String => String): String =
+    private def right(x: Var, rhs: Rhs, in: String): String =
       rhs match
         case Rhs.Move(a)                      => s"m ${atom(a)}"
         case _: Rhs.Static                    => "m \""
         case Rhs.Call(Variants.mark, _, true) => "m \""
         case Rhs.Prim(op, as)                 => s"p ${bit(arithmetic && Aborts.checks(op))} ${atoms(as)}"
         case Rhs.Call(f, as, false)           =>
-          val to = place(x.name)
+          val to = place(in, x.name)
           s"${if to == "0" then "c" else s"d $to"} ${word(f)} ${atoms(as)}"
         case Rhs.Call(FlatValues.wordLent, List(o, Atom.IntC(i, _)), true) => s"g ${atom(o)} $i"
         case Rhs.Catch(f, as)                                              => s"t ${word(f)} ${atoms(as)}"
         case Rhs.Call(f, as, true)                                         =>
           s"r ${word(f)} ${bit(Aborts.records(f))} ${lent(f, as)} ${mask(f, as)} ${atoms(as)}"
-        case Rhs.If(c, t, e)                     => s"i ${atom(c)}\n${expr(t, place)}\n${expr(e, place)}"
-        case Rhs.Con(_, as) if x.ctype.immediate => s"p 0 ${atoms(as)}"
-        case Rhs.Con(_, as)                      => s"k ${place(x.name)} ${atoms(as)}"
-        case Rhs.Field(o, slot, _)               => s"g ${atom(o)} $slot"
-        case Rhs.Switch(s, cases)                => s"s ${atom(s)} ${list(cases.map((_, c) => "\n" + expr(c, place)))}"
-        case Rhs.Closure(c, as, only)            =>
-          s"l ${list(List(c, only).filter(_.nonEmpty).map(word))} ${place(x.name)} ${atoms(as)}"
+        case Rhs.If(c, t, e)                       => s"i ${atom(c)}\n${expr(t, in)}\n${expr(e, in)}"
+        case Rhs.Con(_, as) if x.ctype.immediate   => s"p 0 ${atoms(as)}"
+        case Rhs.Con(_, as) if borrows(in, x.name) => s"b ${loans(as)} ${atoms(as)}"
+        case Rhs.Con(_, as)                        => s"k ${place(in, x.name)} ${atoms(as)}"
+        case Rhs.Field(o, slot, _)                 => s"g ${atom(o)} $slot"
+        case Rhs.Switch(s, cases)                  => s"s ${atom(s)} ${list(cases.map((_, c) => "\n" + expr(c, in)))}"
+        case Rhs.Closure(c, as, only)              =>
+          s"l ${list(List(c, only).filter(_.nonEmpty).map(word))} ${place(in, x.name)} ${atoms(as)}"
         case Rhs.CallClosure(c, as, _)   => s"v ${atoms(c :: as)}"
         case Rhs.CallTable(_, _, as, _)  => s"v ${atoms(as)}"
         case Rhs.Reuse(c, _, as, _)      => s"u ${atom(c)} ${atoms(as)}"

@@ -338,6 +338,20 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   `builds_lend`: the function may make and drop cells of its own meanwhile. `lane_same`, `join_take`: a lane may make such
   a call at any moment, and may give the result to the parent, which makes one reference at the join. `Examples`: the sum of
   the lengths of an array's strings and the longest of them, in halves, and what breaks without each condition.
+- `Lent.lean`: a frame cell that borrows a counted reference (Rule MM4.2, case 1), a *loan*. In the model it is a word, as
+  no count knows of it, and a table says which address the word is; `shown` is the heap as memory has it. `step_shown`: no
+  legal call of the runtime looks at a loan, also where what was lent is gone. `exec_real`: so a program with loans keeps
+  exact counts on the real heap, and the reset of a frame gives no loan up. `loan_live`: from the store to the use, while
+  the owner keeps its reference, what was lent is there with the same fields, and a `dup` makes an owned reference of it.
+  The callers may be building lists on the heap at that time, one that has nothing to do with the loan included: no legal
+  step reaches a hole in a heap cell that a caller holds. `loan_live_spared`: the same where a caller builds a list on a
+  frame, if no step fills a hole that the callers can reach. No count says that, so it is an assumption. It does not hold
+  for a cell passed on with its hole, which the callee may fill: for that call the cell is counted as the callee's, not
+  the callers', and the loan needs another owner. The checker asks for the cell beside each hole that is passed, and lets
+  no cell with an open hole be read or lent. That it so keeps the assumption is argued and tested, not proved.
+  `loan_join`: a loan made before a fork is good after the join. `lane_refuses`: a lane may not count, drop, take apart or
+  return what the parent's loan names. `Examples`: an owner that goes too early leaves a cell that refers to a freed one,
+  and a cell, or what it borrows, that escapes is refused.
 - `Gifts.lean`: references that the parent makes for its lanes (Rule MM17.1.a). `give_ok`: any number of them, before the
   fork. `Fork.Ok.unseen`: no other lane can tell what a cell holds that such a reference was moved into. `Fork.keep_ok`:
   at the join every count is exact, and is the one from before. `Fork.take_back`: the parent can drop what a lane that
@@ -502,6 +516,7 @@ no space in it: `CountedCore.scala` writes `_` for each.
 | `v` | atoms | a call through a closure, the first atom, or a table, which is not written; it gives null |
 | `r` | function, may abort, lent, mask, atoms | a call of the runtime; bit *i* of `lent`: it only borrows argument *i*, and takes the others over; bit *i* of the mask: field *i* of the first atom, read before, is moved out. `Check.lean` knows `fx_hole`, `fx_open_get`, `fx_drop_moved`, `fx_reuse…`, `fx_abort…` and `fx_panic…` by name |
 | `k` | place, atoms | a cell and its fields; an immediate is no cell, but a `p` |
+| `b` | lent, atoms | a cell on the function's own frame; bit *i* of `lent`: it borrows field *i*, and holds the others as a `k 1` does |
 | `l` | list of functions, place, atoms | a closure, its code and that for its last use if there is one, and what it captures |
 | `q` | atom, function | whether a closure holds this code, its shared entry: a condition. In the branch where it does, its captures are read from slot 2 on and the code is called directly |
 | `u` | token, atoms | a cell in the memory of a reuse token, on the heap |
@@ -530,7 +545,13 @@ on a frame, and needs no `drop`. The checker accepts
   function's own frame holds what no count changes: a cell of that frame or an outer one,
   or a cell of its destination where that is an area at every call. A destination cell holds
   cells of the same destination only: a counted value would leak where it is on a frame.
-  Rule MM4.2 also lets a frame cell hold a borrowed heap reference; this is refused;
+  Of a `b`, the fields marked are lent and not owned (Rule MM4.2, case 1); a counted field that is not marked is refused;
+- *a cell that borrows* lives no longer than every value that it borrows, as what is read out of a cell does. So the cell,
+  and each part of it, is used only before the first of those owners gives up its reference, on each path: an owner
+  dropped too early is refused. The cell and its parts are read, lent to calls, and put into other cells that borrow.
+  The same holds of several words lent as one (`fx_words_lent`), through branches and through functions that lend their
+  result. They are not duplicated, since a second reference to a frame cell keeps nothing alive; not returned, stored in another
+  cell, passed on to the next step of a loop, taken apart, or given to what takes over its arguments;
 - *a hole that is a parameter* takes what the cell with the hole may hold at every call: a
   static cell; a cell of the destination, where each caller gives as destination the place
   of the cell with the hole (`d 1` and a cell of its own frame, `d 2` and one of its
@@ -575,15 +596,18 @@ against the C runtime. A run stops where a freed cell is touched, a reference is
 that nobody owns, a hole is read, or a call is made while an abort is pending; at the end no
 counted cell may be left. A run has the frame of each call: its cells are gone when it
 returns or jumps to its start, and what they hold is not given up, so a frame cell used
-after that and a counted reference stored in one both show. A destination is the frame a
+after that and a counted reference stored in one both show. A call, or the runtime, may read all that it is given, so a
+run also stops where that reaches a cell that borrows what is gone. A destination is the frame a
 caller gave, or the heap. `CountingRuns.lean` makes random programs with right counts, which
 the checker must accept, and for each nine that may be wrong: three with one to three faults
-put in, three that disregard one rule, and three of the right programs of
+put in, three that disregard one rule (one of the rules: a second
+reference to a cell that borrows keeps nothing alive), and three of the right programs of
 `Counting/Examples.lean` with faults put in. It runs each on up to 60 paths and fails if the
 checker accepts one that a run stops, which it first makes small. It counts how many
 accepted programs ran well and did each of these: gave a call an area, its caller's
-caller's destination, or null; took the address of a hole of a frame cell; filled one of an outer
-frame; took a frame cell without a test. It fails if no program does one of these.
+destination, or null; took the address of a hole of a frame cell; filled one of an outer
+frame; took a frame cell without a test; read what a frame cell borrows. It fails if no program does one
+of these.
 
 ```sh
 cd formal && lake build counting-runs && .lake/build/bin/counting-runs [programs] [seed]

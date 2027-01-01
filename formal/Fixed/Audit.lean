@@ -18,6 +18,7 @@ import Fixed.Memory.Runtime.Borrow
 import Fixed.Memory.Runtime.Framed
 import Fixed.Memory.Runtime.Spare
 import Fixed.Memory.Runtime.Results
+import Fixed.Memory.Runtime.Lent
 import Fixed.Layout
 import Fixed.LocalClause
 import Fixed.Spines
@@ -1313,3 +1314,27 @@ import Fixed.Packages
 /-- info: 'Fixed.Memory.Runtime.once' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Runtime.once
+
+/-- info: 'Fixed.Memory.Runtime.Lent.step_shown' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Lent.step_shown
+
+/-- info: 'Fixed.Memory.Runtime.Lent.exec_real' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Lent.exec_real
+
+/-- info: 'Fixed.Memory.Runtime.Lent.loan_live' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Lent.loan_live
+
+/-- info: 'Fixed.Memory.Runtime.Lent.loan_live_spared' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Lent.loan_live_spared
+
+/-- info: 'Fixed.Memory.Runtime.Lent.loan_join' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Lent.loan_join
+
+/-- info: 'Fixed.Memory.Runtime.Lent.lane_refuses' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Lent.lane_refuses
