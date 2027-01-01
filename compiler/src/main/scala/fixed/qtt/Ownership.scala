@@ -9,7 +9,7 @@ import fixed.ast.{ResumptionKind, Tree, Trees}
 import fixed.core.{EffectBound, SymKind, SymbolId, SymbolTable, Type}
 import fixed.diagnostics.Diagnostic
 import fixed.source.Span
-import fixed.typer.{MemberTables, Members, Program, Resolution, Satisfaction, Stdlib}
+import fixed.typer.{MemberTables, Members, Program, Resolution, Satisfaction, Stdlib, TyperPhase}
 
 /** The analysis results, keyed by tree identity. */
 final class OwnershipTable private[qtt] (
@@ -102,6 +102,9 @@ object Ownership:
 
   def typeCleanup(t: Type, symbols: SymbolTable): TypeCleanup = Types(symbols).cleanup(t)
 
+  /** The last round of an empty program: what the walks of the prelude's functions find in a program without a release. */
+  private[qtt] lazy val prelude: Round = Analysis(TyperPhase.preludeAlone, Map.empty, alone = true).last
+
   /** What `Cleanup of t` stands for: the concrete effects of the releases it runs, and the type parameters whose own
     * `Cleanup of T` it still needs.
     */
@@ -121,12 +124,14 @@ object Ownership:
     else Analysis(unit, imported.value, handlers).run()
 
 /** One analysis of a unit: rounds over every function until the summaries stop changing (recursion), then the
-  * diagnostics and tables of the last round.
+  * diagnostics and tables of the last round. With `alone`, the prelude's functions are walked too, and not taken from
+  * [[Ownership.prelude]].
   */
 final private[qtt] class Analysis(
     val unit: Program,
     val imports: Map[(String, String), ImportedContract],
-    val handlerKinds: Option[java.util.IdentityHashMap[Tree, HandlerKind]] = None
+    val handlerKinds: Option[java.util.IdentityHashMap[Tree, HandlerKind]] = None,
+    alone: Boolean = false
 ):
   val symbols = unit.symbols
 
@@ -216,13 +221,21 @@ final private[qtt] class Analysis(
     case Trees.AdaptedCap(c, _, _) => capName(c)
     case _                         => None
 
+  /** The walks of the prelude's functions, done once. A program changes what they find only by a release: a function
+    * value may then leave a payload that needs one ([[WalkBase.noteUnknown]]).
+    *
+    * ponytail: a program with a release walks the whole prelude in each round; keep a second result if that costs.
+    */
+  val walked: Option[Round] = Option.when(!alone && !types.anyRelease)(Ownership.prelude)
+
   /** The summaries of local functions, by declaration, kept across rounds. */
   val localSummaries = java.util.IdentityHashMap[Tree, FnSummary]()
+  walked.foreach(p => localSummaries.putAll(p.analysis.localSummaries))
 
   /** At most 12 rounds; each sees the previous round's summaries and the concrete failure instances with an owned
     * payload it found: what a call of an unknown function value may leave suppressed ([[WalkBase.noteUnknown]]).
     */
-  def run(): (OwnershipTable, List[Diagnostic]) =
+  def last: Round =
     @scala.annotation.tailrec
     def rounds(previous: Map[SymbolId, FnSummary], known: List[(EffectBound, Type)], left: Int): Round =
       val round = Round(this, previous, known)
@@ -230,8 +243,11 @@ final private[qtt] class Analysis(
       val found = round.suppressibleNow
       val changed = round.summaries != previous || round.localChanged || found != known
       if changed && left > 1 then rounds(round.summaries, found, left - 1) else round
-    val last = rounds(Map.empty, Nil, 12)
-    (last.table, last.diags.toList.distinct)
+    rounds(Map.empty, Nil, 12)
+
+  def run(): (OwnershipTable, List[Diagnostic]) =
+    val round = last
+    (round.table, round.diags.toList.distinct)
 
   /** The written `with` row of a function: effect symbols, and the type parameters of `Cleanup of T` entries. */
   def written(
@@ -283,7 +299,7 @@ final private[qtt] class Round(
   import analysis.{preludeTrees, tops, types}
 
   val diags = mutable.ArrayBuffer.empty[Diagnostic]
-  private val current = AtomicReference(Map.empty[SymbolId, FnSummary])
+  private val current = AtomicReference(analysis.walked.fold(Map.empty[SymbolId, FnSummary])(_.summaries))
 
   /** The summaries of the top-level functions walked this round. */
   def summaries: Map[SymbolId, FnSummary] = current.get
@@ -293,15 +309,21 @@ final private[qtt] class Round(
 
   def localChanged: Boolean = changedLocals.nonEmpty
 
-  val byTree = java.util.IdentityHashMap[Tree, FnSummary]()
-  val exits = java.util.IdentityHashMap[Tree, List[CleanupItem]]()
-  val discards = java.util.IdentityHashMap[Tree, List[CleanupItem]]()
-  val branches = java.util.IdentityHashMap[Tree, List[CleanupItem]]()
-  val calls = java.util.IdentityHashMap[Tree, List[(SymbolId, Type, TypeCleanup)]]()
-  val moves = java.util.IdentityHashMap[Tree, Tree]()
-  val transfers = java.util.IdentityHashMap[Tree, Tree]()
-  val waits = java.util.IdentityHashMap[Tree, Tree]()
-  val suppressedAt = java.util.IdentityHashMap[Tree, List[(EffectBound, Type)]]()
+  /** What the walks of the prelude's functions put in the table `of`, if they are done. */
+  private def started[A](of: Round => java.util.IdentityHashMap[Tree, A]): java.util.IdentityHashMap[Tree, A] =
+    val table = java.util.IdentityHashMap[Tree, A]()
+    analysis.walked.foreach(p => table.putAll(of(p)))
+    table
+
+  val byTree: java.util.IdentityHashMap[Tree, FnSummary] = started(_.byTree)
+  val exits: java.util.IdentityHashMap[Tree, List[CleanupItem]] = started(_.exits)
+  val discards: java.util.IdentityHashMap[Tree, List[CleanupItem]] = started(_.discards)
+  val branches: java.util.IdentityHashMap[Tree, List[CleanupItem]] = started(_.branches)
+  val calls: java.util.IdentityHashMap[Tree, List[(SymbolId, Type, TypeCleanup)]] = started(_.calls)
+  val moves: java.util.IdentityHashMap[Tree, Tree] = started(_.moves)
+  val transfers: java.util.IdentityHashMap[Tree, Tree] = started(_.transfers)
+  val waits: java.util.IdentityHashMap[Tree, Tree] = started(_.waits)
+  val suppressedAt: java.util.IdentityHashMap[Tree, List[(EffectBound, Type)]] = started(_.suppressedAt)
 
   /** Every failure instance with a mandatory payload this round met in a row or a cleanup ([[WalkBase.noteRow]]). */
   val suppressible = mutable.LinkedHashMap.empty[EffectBound, Type]

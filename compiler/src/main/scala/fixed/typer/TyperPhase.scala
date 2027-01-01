@@ -19,6 +19,9 @@ object TyperPhase:
       diagnostics: List[Diagnostic]
   )
 
+  /** The effects that rounds removed from the row of the function at each span. */
+  private type Removed = Map[Span, List[EffectBound]]
+
   /** The code `written` of `unit`, typed with what the phases after it say of it ([[Later]]). */
   def run(unit: Program, written: Tree, later: Later): Typed =
     val external = unit.externalModules
@@ -58,22 +61,26 @@ object TyperPhase:
       val recursion = if state.errors == 0 then Totality.check(tree, state) else Nil
       val decided = goals.decided
       val known =
-        settled(tree, symbols, state)(rounds(tree, _, goals, Some(prelude), Some(unit -> later), choices))
+        settled(tree, symbols, state)(rounds(tree, _, goals, Some(prelude), Some(unit -> later), choices, _))
       val wrong = if known eq state then Nil else known.diags.filter(_.isError)
       Typed(tree, known, decided, required.told(namerDiags ++ state.diags ++ recursion ++ wrong, tested))
 
   /** `state`, where it has no error, typed again until each anonymous result that a body fixes to a type has it
     * ([[Results]]). An error then is one that the bounds hid: the values that a body returns have two types.
+    * The effects that the time before removed from rows stay removed, unless that gives an error.
     */
   @scala.annotation.tailrec
-  private def settled(tree: Tree, table: SymbolTable, state: TyperState)(typed: SymbolTable => TyperState): TyperState =
+  private def settled(tree: Tree, table: SymbolTable, state: TyperState)(
+      typed: (SymbolTable, Removed) => TyperState
+  ): TyperState =
     val results = if state.errors == 0 then Results.settled(state, itemsOf(tree)) else Map.empty
     if results.isEmpty then state
     else
       val written =
         results.map((id, _) => id -> state.symbols(id).info).collect { case (id, a: Type.ArrowType) => id -> a.rhs }
       val next = Results.in(table, results)
-      val again = typed(next)
+      val kept = typed(next, state.removed)
+      val again = if kept.errors > 0 && state.removed.nonEmpty then typed(next, Map.empty) else kept
       settled(tree, next, again.copy(written = written ++ state.written))(typed)
 
   /** Type every top-level `fn` body and check the declarations, the program's in its scope and the
@@ -104,6 +111,10 @@ object TyperPhase:
     * Rule E3.6.e). Their results come with the compiler ([[Stdlib.goals]]).
     */
   private[fixed] lazy val prelude: TyperState = prelude(Stdlib.goals)
+
+  /** An empty program, typed: what is in every program. */
+  private[fixed] lazy val preludeAlone: Program =
+    PreludeUnit(Some(Trees.CompilationUnit(Nil, Span.NoSpan)), Some(prelude))
 
   private lazy val preludeCode = Trees.CompilationUnit(Stdlib.prelude, Span.NoSpan)
 
@@ -137,7 +148,8 @@ object TyperPhase:
       goals: RangeGoals,
       base: Option[TyperState],
       source: Option[(Program, Later)] = None,
-      choices: Unfolding.Choices = Unfolding.Choices()
+      choices: Unfolding.Choices = Unfolding.Choices(),
+      kept: Removed = Map.empty
   ): TyperState =
     val start = base.fold(BuilderFacts.empty)(_.known.copy(locals = Map.empty))
     val (symbols, bodies) = base match
@@ -159,7 +171,7 @@ object TyperPhase:
     @scala.annotation.tailrec
     def until(
         round: Int,
-        removed: Map[Span, List[EffectBound]],
+        removed: Removed,
         known: BuilderFacts,
         solved: Map[Span, Type]
     ): TyperState =
@@ -223,18 +235,23 @@ object TyperPhase:
         )
       else if clean && more.isEmpty && now == solved && settled && held then finished(typed, removed, goals)
       else
+
+        /** The tables as the next round finds them, if the removals change nothing else: it need not learn that. */
+        val tables = fns.foldLeft(learnt.tables)((ts, d) =>
+          more.get(d.span).fold(ts)(es => ts.updatedWith(d.id)(_.flatMap(_.without(es))))
+        )
         until(
           round + 1,
           more.foldLeft(removed) { case (r, (at, es)) => r.updated(at, r.getOrElse(at, Nil) ++ es) },
-          learnt.copy(summaries = learnt.summaries ++ start.summaries),
+          learnt.copy(summaries = learnt.summaries ++ start.summaries, tables = tables),
           now
         )
-    until(1, Map.empty, start, Map.empty)
+    until(1, kept, start, Map.empty)
 
   /** The last round's state, with a `W081` for each removed effect and the lock's note on an undeclared effect whose
     * range goal ran out of budget.
     */
-  private def finished(typed: TyperState, removed: Map[Span, List[EffectBound]], goals: RangeGoals): TyperState =
+  private def finished(typed: TyperState, removed: Removed, goals: RangeGoals): TyperState =
     def groups(at: Span) = typed.rowChecks.filter(_.span == at).flatMap(_.groups)
     val warnings = removed.toList.sortBy(_._1.start)
       .flatMap((at, es) => Effects.idle(typed, groups(at), es).map(at -> _))
@@ -246,7 +263,7 @@ object TyperPhase:
   /** `table` where the `fn` declared as `d` loses the effects `removed` lists at its span.
     * Public functions keep their declared effect row (`spec/effects.md` Rule E3.6.e.3, Rule CM6.7).
     */
-  def without(removed: Map[Span, List[EffectBound]])(table: SymbolTable, d: Denotation): SymbolTable =
+  def without(removed: Removed)(table: SymbolTable, d: Denotation): SymbolTable =
     (removed.get(d.span), d.info) match
       case (Some(es), Type.ArrowType(l, r, fx)) if d.kind == SymKind.Fn && !table.isPublic(d.id) =>
         table.refine(d.id, Type.ArrowType(l, r, EffectRow(fx.effects.filterNot(es.contains))))

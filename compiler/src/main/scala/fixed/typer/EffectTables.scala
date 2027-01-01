@@ -32,7 +32,13 @@ final case class EffectTable(
     reads: List[ReadEntry] = Nil,
     sizes: List[(String, Returned)] = Nil,
     data: Map[SymbolId, SymbolId] = Map.empty
-)
+):
+  /** Whether it says nothing. */
+  def isEmpty: Boolean = entries.isEmpty && returned.isEmpty && reads.isEmpty && sizes.isEmpty
+
+  /** The table once `removed` are no effects of the `fn`; none that says nothing. */
+  def without(removed: List[EffectBound]): Option[EffectTable] =
+    Some(copy(entries = entries -- removed.map(_.sym))).filterNot(_.isEmpty)
 
 /** The result of a `fn` as the term `value` over its parameters, with the variables and premises true at its return. */
 final case class Returned(vars: List[(String, VarType)], hyps: List[Formula], value: Term):
@@ -131,11 +137,11 @@ object EffectTables:
     val returned = Ranges.result(s, body).filter(short)
     val reads = if ofUnit(s, fn) then ReadTables.found(s, fn, body) else Nil
     val sizes = Ranges.resultSizes(s, fn, body).filter((_, r) => short(r))
-    if entries.isEmpty && returned.isEmpty && reads.isEmpty && sizes.isEmpty then s
+    val table = EffectTable(Map.empty, entries.toMap, returned, reads, sizes)
+    if table.isEmpty then s
     else
       val data = Ranges.valueParams(s, fn).flatMap(p => Ranges.dataType(s, s.symbols(p).info).map(p -> _)).toMap
-      val table = EffectTable(Ranges.paramVars(s, fn), entries.toMap, returned, reads, sizes, data)
-      s.copy(tables = s.tables.updated(fn, table))
+      s.copy(tables = s.tables.updated(fn, table.copy(params = Ranges.paramVars(s, fn), data = data)))
 
   /** Whether `fn` is the unit's own: a span of the prelude or a library names its file. */
   private def ofUnit(s: TyperState, fn: SymbolId): Boolean = s.symbols(fn).span.file.isEmpty

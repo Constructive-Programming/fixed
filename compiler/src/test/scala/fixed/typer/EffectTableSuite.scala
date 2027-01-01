@@ -1,5 +1,6 @@
 package fixed.typer
 
+import fixed.core.render
 import fixed.diagnostics.DiagCode
 
 /** The effect summary table (`spec/effects.md` Rule E3.6.e.4): a call whose callee's entries the caller proves does
@@ -347,6 +348,16 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(asked(chain(8)), asked(chain(1)))
     val public = "pub fn f(n: u64) -> u64 with DivideByZero = n / 2\nfn g(n: u64) -> u64 = f(n)\n"
     assertEquals(diags(public).filter(_._1 == DiagCode.E080), List(undeclared("DivideByZero", "g")), "a pub row stays")
+
+  test("a program typed again for its anonymous results keeps the effects that were removed"):
+    List("Overflow", "DivideByZero").foreach { row =>
+      val unit = fixed.compileCode(
+        s"fn half(n: u64) -> u64 with $row = if n < 9: n + 1 else: 0\nfn shown(n: u64) -> is Show = half(n)\n"
+      )
+      assertEquals(unit.diagnostics.map(_.code), List(DiagCode.W081))
+      assertEquals(unit.symbols(unit.symbols.scope("half")).info.row, Nil)
+      assertEquals(unit.symbols.render(unit.symbols(unit.symbols.scope("shown")).info), "u64 -> u64")
+    }
 
   test("a fold in a fold is typed as often as one alone"):
     def folds(n: Int): String =

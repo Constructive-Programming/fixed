@@ -55,6 +55,33 @@ class OwnershipShapeSuite extends munit.FunSuite:
     val borrow = compileCode(base + "fn ignore(x: H) -> () with Console = ()\n")
     assert(borrow.diagnostics.exists(_.code == DiagCode.W081))
 
+  test("the walks of the prelude's functions, done once, are those that a program would do again"):
+    val code = "data P:\n    P(n: u64)\nP satisfies AffineResource\n" +
+      "fn twice(f: u64 -> A, n: u64) -> (A, A) = (f(n), f(n))\n" +
+      "fn f(xs: Array of u64) -> String = xs.map((x) -> x / 2).fold(0, (a, x) -> if a < x: x else: a).show()\n"
+    val unit = compileCode(code)
+    assertEquals(unit.diagnostics.filter(_.isError), Nil)
+    val quantities = Quantities(unit, LinearEffects.declaredContracts(unit, unit.symbols))
+    val _ = quantities.run()
+    val kinds = Some(quantities.handlersTable)
+    val (once, again) = (Analysis(unit, Map.empty, kinds), Analysis(unit, Map.empty, kinds, alone = true))
+    assert(once.walked.nonEmpty && again.walked.isEmpty)
+    val (a, b) = (once.last, again.last)
+    assertEquals(a.summaries, b.summaries)
+    def same[A](table: Round => java.util.IdentityHashMap[fixed.ast.Tree, A]): Unit =
+      assertEquals(table(a).size, table(b).size)
+      table(a).forEach((t, found) => assert(table(b).get(t) == found, t.span))
+    same(_.byTree)
+    same(_.exits)
+    same(_.discards)
+    same(_.branches)
+    same(_.calls)
+    same(_.moves)
+    same(_.transfers)
+    same(_.waits)
+    same(_.suppressedAt)
+    assert(Analysis(compileCode(base), Map.empty).walked.isEmpty, "a release may change them")
+
   test("reusable captures constrain generic arguments without rejecting plain instantiations"):
     val later = "fn later(x: A) -> () -> A = () -> x\n"
     val plain = compileCode(base + later + "fn ok() -> () -> u64 = later(3)\n")

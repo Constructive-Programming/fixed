@@ -79,6 +79,14 @@ private[fixed] object OwnerReads:
     def isEntry(t: Type) = t match
       case Type.TypeRef(x, Nil) => read(x)
       case _                    => false
+
+    /** Most types have no read, and stay as they are. */
+    def reads(t: Type): Boolean = t match
+      case Type.ArrowType(l, r, fx) =>
+        reads(l) || reads(r) || fx.effects.exists(e => read(e.sym) || e.args.exists(reads))
+      case Type.TypeRef(x, Nil) => read(x)
+      case Type.TypeRef(_, as)  => as.exists(reads)
+      case other                => other.children.exists(reads)
     def go(t: Type): Type = t match
       case Type.ArrowType(l, r, fx) =>
         val row = fx.effects.filterNot(e => read(e.sym)).map(e => EffectBound(e.sym, e.args.map(go)))
@@ -89,7 +97,7 @@ private[fixed] object OwnerReads:
           case Nil  => Type.UnitType
           case rest => Type.TupleType(rest)
       case other => other.mapChildren(go)
-    go(t)
+    if reads(t) then go(t) else t
 
   /** `s` as the backend reads it. */
   def erased(s: TyperState): TyperState =
