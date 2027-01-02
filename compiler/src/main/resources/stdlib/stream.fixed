@@ -62,11 +62,11 @@ rec fn $after(s: Stream of (E, A), n: u64) -> Step of (E, A) with E + Diverge =
             Step.Done => Step.Done
             Step.Emit(_, r) => $after(r, n.wrappingSub(1))
 fn drop(s: Stream of (E, A), n: u64) -> Stream of (E, A) =
-    Stream.unfold((n, s), (p, build) ->
-        let (left, t) = p
-        match $after(t, left):
+    Stream.unfold((Maybe.Just(n), s), (p, build) ->
+        let (first, t) = p
+        match first.fold((left) -> $after(t, left), () -> t.step):
             Step.Done => Step.Done
-            Step.Emit(a, r) => Step.Emit(a, build((0, r))))
+            Step.Emit(a, r) => Step.Emit(a, build((Maybe.Nothing, r))))
 fn dropWhile(s: Stream of (E, A), skip: A -> bool with E) -> Stream of (E, A) =
     Stream.unfold((true, s), (p, build) ->
         let (first, t) = p
@@ -106,21 +106,20 @@ fn append(s: Stream of (E, A), t: Stream of (E, A)) -> Stream of (E, A) =
                         match u.step:
                             Step.Done => Step.Done
                             Step.Emit(a, r) => Step.Emit(a, build((r, Maybe.Nothing))))
-// The next element of `inner`, the stream now read, else of the streams that `f` makes of `outer`, and what is left.
-rec fn $opened(inner: Maybe of (Stream of (E, B)), outer: Stream of (E, A), f: A -> Stream of (E, B) with E) -> Maybe of (Tuple of (B, Tuple of (Stream of (E, B), Stream of (E, A)))) with E + Diverge =
-    match inner:
-        Maybe.Just(s) =>
-            match s.step:
-                Step.Done => $opened(Maybe.Nothing, outer, f)
-                Step.Emit(b, r) => Maybe.Just((b, (r, outer)))
-        Maybe.Nothing =>
-            match outer.step:
-                Step.Done => Maybe.Nothing
-                Step.Emit(a, r) => $opened(Maybe.Just(f(a)), r, f)
+// The next element of the streams that `f` makes of `outer`, and what is left: of the one it is in, and of `outer`.
+rec fn $opened(outer: Stream of (E, A), f: A -> Stream of (E, B) with E) -> Maybe of (Tuple of (B, Tuple of (Stream of (E, B), Stream of (E, A)))) with E + Diverge =
+    match outer.step:
+        Step.Done => Maybe.Nothing
+        Step.Emit(a, r) => $within(f(a), r, f)
+// The same, of `inner` first.
+rec fn $within(inner: Stream of (E, B), outer: Stream of (E, A), f: A -> Stream of (E, B) with E) -> Maybe of (Tuple of (B, Tuple of (Stream of (E, B), Stream of (E, A)))) with E + Diverge =
+    match inner.step:
+        Step.Done => $opened(outer, f)
+        Step.Emit(b, r) => Maybe.Just((b, (r, outer)))
 fn flatMap(s: Stream of (E, A), f: A -> Stream of (E, B) with E) -> Stream of (E, B) =
     Stream.unfold((Maybe.Nothing, s), (p, build) ->
         let (inner, outer) = p
-        match $opened(inner, outer, f):
+        match inner.fold((s) -> $within(s, outer, f), () -> $opened(outer, f)):
             Maybe.Nothing => Step.Done
             Maybe.Just(q) =>
                 let (b, left) = q
@@ -133,6 +132,10 @@ rec fn fold(s: Stream of (E, A), z: B, f: (B, A) -> B with E) -> B with E + Dive
     match s.step:
         Step.Done => z
         Step.Emit(a, r) => fold(r, f(z, a), f)
+// The same result as `fold` from `M.zero` with `combine`, computed in lanes; a call whose lanes cannot run in parallel is
+// an error (spec/quantities.md Rule Q5.13.e.3).
+fn parFoldMap(s: Stream of (E, A), f: A -> (M is Monoid) with E) -> M with E + Diverge =
+    par fold(s, M.zero, (acc, a) -> acc.combine(f(a)))
 rec fn foreach(s: Stream of (E, A), f: A -> () with E) -> () with E + Diverge =
     match s.step:
         Step.Done => ()

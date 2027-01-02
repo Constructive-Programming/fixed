@@ -4,7 +4,7 @@ import fixed.parsing.Parser.*
 
 /** What `par` makes of the call after it (`spec/quantities.md` Rule Q5.13.e.1): the same call, each argument that takes
   * something to compute marked as a lane ([[Trees.Lane]]). An operator gets here only in parentheses: without them it is
-  * read after the `par`. A `tabulate` is one lane as a whole, and its steps are what runs in parallel.
+  * read after the `par`. A `tabulate` or a `fold` is one lane as a whole, and its steps are what runs in parallel.
   */
 private[parsing] object Lanes:
 
@@ -36,15 +36,22 @@ private[parsing] object Lanes:
         )
       call
     marked match
-      case Some(_) if Trees.tabulates(call) => Trees.Ascribed(call, Trees.Lane(par, call.span), call.span)
-      case None                             => refused("and there is no call here")
-      case Some(t)                          =>
+      case _ if Trees.tabulates(call) || Trees.folds(call) =>
+        Trees.Ascribed(call, Trees.Lane(par, call.span, whole = true), call.span)
+      case None    => refused("and there is no call here")
+      case Some(t) =>
         val n = Trees.children(t).count {
-          case Trees.Ascribed(_, Trees.Lane(`par`, _), _) => true
-          case _                                          => false
+          case Trees.Ascribed(_, Trees.Lane(`par`, _, _), _) => true
+          case _                                             => false
         }
         if n >= 2 && n <= 8 then t
         else refused(s"two to eight of them, and here ${if n == 1 then "is one" else s"are $n"} to compute")
+
+  /** `lhs |> rhs`: with a `par` before a `fold` on the right, the pipe as a whole is the lane. */
+  def piped(lhs: Tree, rhs: Tree, at: Span): Tree = rhs match
+    case Trees.Ascribed(call, l: Trees.Lane, _) if l.whole && Trees.folds(call) =>
+      Trees.Ascribed(Trees.Pipe(lhs, call, at), l.copy(span = at), at)
+    case _ => Trees.Pipe(lhs, rhs, at)
 
   private def in(s: Trees.Selection, lane: Tree => Tree) = s.copy(args = s.args.map(_.map(lane)))
 

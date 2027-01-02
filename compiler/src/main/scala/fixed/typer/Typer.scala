@@ -54,7 +54,7 @@ object Typer:
       case Trees.Interpolated(_, args, _) =>
         (typedAll(s, args)._1, Type.TypeRef(s.symbols.prelude("String"), Nil))
       case Trees.Pipe(lhs, rhs, span)           => typedPipe(s, lhs, rhs, span)
-      case Trees.Ascribed(e, _: Trees.Lane, _)  => Effects.lane(s)(typedExpr(_, e, pt))
+      case Trees.Ascribed(e, l: Trees.Lane, _)  => Effects.lane(s, l.whole && Trees.folds(e))(typedExpr(_, e, pt))
       case Trees.Ascribed(e, b: Trees.Built, _) => typedUnfolded(s, e, b, pt)
       case t: Trees.Ascribed                    =>
         val (s1, ty) = Ascriptions.typed(s, t)

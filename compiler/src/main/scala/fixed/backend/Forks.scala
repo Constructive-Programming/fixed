@@ -32,13 +32,17 @@ private[backend] object Forks:
     */
   val retried = "fx_runs"
 
-  /** The name of the `n`th function lowered, for a lane of the `par` at offset `at`, or for the `tabulate` after it, whose
-    * steps are the lanes.
+  /** The name of the `n`th function lowered, for a lane of the `par` at offset `at`, or for the `tabulate` or the `fold`
+    * after it, whose steps are the lanes: then `kind` is [[steps]] or [[folds]], else empty.
     */
-  def laneName(at: Int, n: Int, steps: Boolean): String = s"par.$at.${if steps then "steps" else ""}$n"
+  def laneName(at: Int, n: Int, kind: String): String = s"par.$at.$kind$n"
+  val steps = "steps"
+  val folds = "folds"
 
-  /** Whether the steps of the `tabulate` that lane `f` is are the lanes. */
-  def steps(f: String): Boolean = lane(f) && f.startsWith("steps", par(f).length + 1)
+  /** Whether the steps of what lane `f` is are the lanes: of a `tabulate`, or of a `fold`. */
+  def steps(f: String): Boolean = is(f, steps) || folds(f)
+  def folds(f: String): Boolean = is(f, folds)
+  private def is(f: String, kind: String) = lane(f) && f.startsWith(kind, par(f).length + 1)
 
   /** Whether `f` is a lane of a `par`, or a copy of one: `par` is a keyword, so no name of a program starts so. */
   def lane(f: String): Boolean = f.startsWith("par.")
@@ -126,6 +130,7 @@ private[backend] object Forks:
   /** The lanes of the `par`s in each function, with why one cannot run in parallel. */
   def lanes(p: Lending.Prepared): Map[String, List[Lanes.Site]] =
     val check = Lanes.Check(p)
+    val selves = verdicts(p)
     import check.byName
 
     /** The lanes that the body of `g` calls. */
@@ -141,7 +146,8 @@ private[backend] object Forks:
       val alone = (asked ++ behind(f)).groupBy((_, g) => par(g)).filter(_._2.sizeIs < 2).keySet
       val found = pars(f, check).flatMap(_.map(s => s.x.name -> s)).toMap
       f.name -> asked.filter((_, g) => steps(g) || !alone(par(g))).map((x, g) =>
-        if steps(g) then Lanes.Site(f.name, x, g, filling(g, check))
+        if folds(g) then Lanes.Site(f.name, x, g, Reductions.refused(p, g, selves))
+        else if steps(g) then Lanes.Site(f.name, x, g, filling(g, check))
         else
           found.get(x).fold(
             Lanes.Site(f.name, x, g, Some("something must run between the lanes, such as the release of a resource"))
@@ -172,8 +178,10 @@ private[backend] object Forks:
     def program(at: Span) = at != Span.NoSpan && !at.file.exists(_.library) && !p.a.clauses(at)
     def places(s: Lanes.Site): List[(Span, String)] =
       val at = p.a.spans(Steps.origin(Regions.origin(s.loop)))
+      val call = p.a.spans(s.x)
       if program(at) then List(at -> "a lane of `par`")
-      else outside(List(s.caller), Set(s.caller)).map(_ -> "a lane of this call")
+      else
+        (if program(call) then List(call) else outside(List(s.caller), Set(s.caller))).map(_ -> "a lane of this call")
     lanes(p).filter((f, _) => run(f)).values.flatten.flatMap(s =>
       for
         why <- s.refused.toList

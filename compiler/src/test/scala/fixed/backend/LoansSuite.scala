@@ -190,7 +190,7 @@ object LoansSuite:
     *   - `fields`: no cell may borrow, as no one else keeps the fields: 19 cells for each of 100,000 lines.
     */
   val benchmarks: Map[String, List[Long]] = Map(
-    "stream_names" -> List(1000L * 9 + 1500 * 9 + 3, 3000L * 1000 * 3, 10998L, 32501L),
+    "stream_names" -> List(1000L * 9 + 1500 * 9 + 3, 3000L * 1000 * 3, 0L, 21503L),
     "folders" -> List(32801L + 200 * 3 + 3, 200L * 3279, 0L, 33404L),
     "scopes" -> List(200000L * 6 + 15, 0L, 6400000L, 6800013L),
     "fields" -> List(100000L * 19 + 2, 0L, 0L, 1328577L)
