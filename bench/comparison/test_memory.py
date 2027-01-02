@@ -1,7 +1,6 @@
-import csv
 import unittest
 
-from memory import DIR, ROUNDS, histogram, replace_once, summarize
+from memory import histogram, replace_once
 
 
 class MemoryTests(unittest.TestCase):
@@ -17,15 +16,3 @@ class MemoryTests(unittest.TestCase):
         for _ in range(256):
             h = ((h * 2654435761) % (2 ** 32)) ^ (2 ** 14)
         self.assertEqual(histogram(True), h)
-
-    def test_run(self):
-        with (DIR / "samples.csv").open() as f:
-            rows = [(g, name, *map(int, nums)) for g, name, *nums in list(csv.reader(f))[1:]]
-        self.assertEqual(len(rows), 13 * ROUNDS)
-        self.assertEqual(len({r[:3] for r in rows}), len(rows))
-        for i in range(ROUNDS):
-            self.assertEqual(sum(r[2] == i for r in rows), 13)
-        for row in rows:
-            self.assertGreater(min(row[3:6]), 0)
-        with (DIR / "results.csv").open() as f:
-            self.assertEqual(list(csv.reader(f))[1:], [list(map(str, r)) for r in summarize(rows)])

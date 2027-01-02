@@ -1,5 +1,7 @@
 # Single-core scaling benchmarks
 
+> This study is finished. Commit [`dc6e774e`](https://github.com/Constructive-Programming/fixed/tree/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/scale) is the last with its raw data and all of its scripts. Check it out to run the commands below.
+
 These three workloads measure how native execution time grows with input size. The [small examples](../README.md) measure whole-program launch latency. Both suites use the same toolchains and build options.
 
 ## Results
@@ -32,7 +34,7 @@ Median CPU time fitted across all four input sizes, in nanoseconds per item. Low
 
 Changing only the unsigned formatter in a temporary runtime reduced median CPU time from **536.7 ms to 217.0 ms** for eight million decimal items (59.6% less CPU, 2.47× speedup). Both binaries used the same generated LLVM, Clang -O2 and the same string construction and parsing path. The alternative writes digits backwards into a local buffer using division and remainder. The result supports optimizing integer formatting first. It does not establish how much time is spent in allocation or parsing.
 
-Run `BENCH_CPU=8 python3 -B bench/comparison/format_probe.py` from the repository root. The [probe](../format_probe.py) builds two temporary runtime copies, checks zero, one, 32,760 and eight million iterations, then measures nine shuffled pairs at full size. All [18 samples](format_probe.csv) returned 841592479. These are separate full-batch medians, excluded from the five-language table. The production compiler and runtime are unchanged. Before adopting this implementation, test formatting zero, powers of ten and the full u64 range, then rerun the comparison on multiple architectures.
+Run `BENCH_CPU=8 python3 -B bench/comparison/format_probe.py` from the repository root. The [probe](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/format_probe.py) builds two temporary runtime copies, checks zero, one, 32,760 and eight million iterations, then measures nine shuffled pairs at full size. All [18 samples](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/scale/format_probe.csv) returned 841592479. These are separate full-batch medians, excluded from the five-language table. The production compiler and runtime are unchanged. Before adopting this implementation, test formatting zero, powers of ten and the full u64 range, then rerun the comparison on multiple architectures.
 
 ## What each item does
 
@@ -48,7 +50,7 @@ GCD and decimal include the recurrence. The GCD implementation in Bend, and in t
 
 ## Reproduce
 
-From the repository root run `BENCH_CPU=8 python3 -B bench/comparison/scale.py` on Linux with Python 3.10+ and the [five toolchains](../README.md#reproduction-and-sources). Omit BENCH_CPU to select the first allowed logical CPU. The command overwrites [raw samples](samples.csv) and [summary statistics](results.csv) after all checks pass. Run `cd bench/comparison && python3 -B -m unittest test_scale` to check the reference, slope calculation and recorded data.
+From the repository root run `BENCH_CPU=8 python3 -B bench/comparison/scale.py` on Linux with Python 3.10+ and the [five toolchains](../README.md#reproduction-and-sources). Omit BENCH_CPU to select the first allowed logical CPU. The command overwrites [raw samples](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/scale/samples.csv) and [summary statistics](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/scale/results.csv) after all checks pass. Run `cd bench/comparison && python3 -B -m unittest test_scale` to check the reference and slope calculation.
 
 * Measured at Fixed 47040ea8 on the same Threadripper PRO 3955WX host, pinned to logical CPU 8. This run keeps the Fixed revision identical to the launch study. CPU affinity does not reserve a core or fix its clock frequency.
 * The runner builds [Fixed](main.fixed), [Rust](main.rs), [Bend](main.bend), [Goose](main.goose) and [Blood](../blood/src/scale.blood) once. A single executable per language reads 10 × count + workload ID, where the IDs are 1 for recurrence, 2 for GCD and 3 for decimal. Each process prints one integer. For example, 232 runs 23 GCD pairs and prints 34.

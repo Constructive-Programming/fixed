@@ -1,5 +1,7 @@
 # Fixed continuation benchmarks at 1af4151e
 
+> This study is finished. Commit [`dc6e774e`](https://github.com/Constructive-Programming/fixed/tree/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations) is the last with its raw data and all of its scripts. Check it out to run the commands below.
+
 See the [three-way Fixed comparison and language gaps](styles/README.md) for the recursion-free variants.
 
 The integrated backend ran every serial workload correctly. Linear and nested handlers matched direct Fixed within 1%. **Branching and suspension are the expensive paths.** Binary fork took 12.57× the CPU time of direct Fixed. The native handler-based N-Queens solver showed no measurable scaling across eight CPUs.
@@ -8,7 +10,7 @@ This December 28, 2026 run used a clean build of the pre-review integration comm
 
 ## Serial workloads
 
-Median CPU milliseconds for seven [core trials](combined-samples.csv) at full size and five [extended trials](extended/combined-samples.csv) per configuration. The ratio divides handler time by direct time. The last column compares direct Fixed with the [pre-change compiler](extended/baseline-results.csv) on identical sources. A dash means no earlier measurement.
+Median CPU milliseconds for seven [core trials](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/combined-samples.csv) at full size and five [extended trials](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/extended/combined-samples.csv) per configuration. The ratio divides handler time by direct time. The last column compares direct Fixed with the [pre-change compiler](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/extended/baseline-results.csv) on identical sources. A dash means no earlier measurement.
 
 | Workload | Direct | Handlers | Ratio | Rust | Bend | Goose | Blood | Earlier direct |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -37,7 +39,7 @@ Fibonacci(37) is pure in both binaries. Compare 60.90 ms before and 59.05 ms aft
 
 ## Parallel search
 
-Median elapsed milliseconds for 73,712 solutions to 13-Queens. [Native runs](idiomatic/combined-samples.csv) use one process. The [explicit par runs](extended/native-lanes-direct.csv) split 13 columns into groups of seven and six. The separate process rows use independent worker stripes.
+Median elapsed milliseconds for 73,712 solutions to 13-Queens. [Native runs](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/idiomatic/combined-samples.csv) use one process. The [explicit par runs](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/extended/native-lanes-direct.csv) split 13 columns into groups of seven and six. The separate process rows use independent worker stripes.
 
 | Implementation | 1 CPU | 2 | 4 | 8 | Speedup |
 |---|---:|---:|---:|---:|---:|
@@ -57,7 +59,7 @@ Fixed checks columns arithmetically while peers extract available bits. Add effi
 
 ## Allocation evidence and priorities
 
-Separate instrumented builds checked the same answers at the largest serial inputs. These are runtime allocation counts, not bytes or peak live objects. See [all counters](counters.json).
+Separate instrumented builds checked the same answers at the largest serial inputs. These are runtime allocation counts, not bytes or peak live objects. See [all counters](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/counters.json).
 
 | Workload | Direct | Handlers |
 |---|---:|---:|
@@ -85,10 +87,10 @@ Separate instrumented builds checked the same answers at the largest serial inpu
 
 The original reports remain available. Each linked directory includes raw samples and summaries from this compiler run.
 
-- [Examples](regression-1af4151e/examples/results.csv) covered 24 executables over 101 rounds. Idiomatic Fixed medians ranged from 0.50 to 0.57 ms elapsed, including launch.
-- [Scale](regression-1af4151e/scale/results.csv) measured Fixed CPU slopes of 2.93 ns/item for recurrence, 40.07 for GCD and 66.50 for decimal conversion.
-- [Memory](regression-1af4151e/memory/results.csv) measured 124.1 MiB for the Fixed stack and 32.5 MiB packed. See [runtime counters](regression-1af4151e/memory/counters.json).
-- [Histogram](regression-1af4151e/multicore/results.csv) at 16.78 million keys went from 1,218 to 127 ms in Fixed and 57.8 to 25.1 ms in Bend with 1 to 16 workers. Fixed scaled 9.57× but finished 5.07× slower. At 4.19 million keys Bend used 15.50 ms CPU in 15.88 ms elapsed on one CPU. See the [XOR experiment and algorithm differences](../multicore/README.md).
+- [Examples](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/regression-1af4151e/examples/results.csv) covered 24 executables over 101 rounds. Idiomatic Fixed medians ranged from 0.50 to 0.57 ms elapsed, including launch.
+- [Scale](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/regression-1af4151e/scale/results.csv) measured Fixed CPU slopes of 2.93 ns/item for recurrence, 40.07 for GCD and 66.50 for decimal conversion.
+- [Memory](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/regression-1af4151e/memory/results.csv) measured 124.1 MiB for the Fixed stack and 32.5 MiB packed. See [runtime counters](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/regression-1af4151e/memory/counters.json).
+- [Histogram](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/regression-1af4151e/multicore/results.csv) at 16.78 million keys went from 1,218 to 127 ms in Fixed and 57.8 to 25.1 ms in Bend with 1 to 16 workers. Fixed scaled 9.57× but finished 5.07× slower. At 4.19 million keys Bend used 15.50 ms CPU in 15.88 ms elapsed on one CPU. See the [XOR experiment and algorithm differences](../multicore/README.md).
 
 ## Reproduce
 

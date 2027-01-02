@@ -1,7 +1,0 @@
-case,variant,words,wall_ms,mad_ms,cpu_ms,ns_per_word,peak_mib
-dense,explicit_bounded,2000000,179.833,22.215,127.318,89.916,1.73
-dense,explicit_direct,2000000,141.942,10.003,127.173,70.971,1.797
-dense,foldSetBits,2000000,133.716,7.42,120.426,66.858,1.738
-sparse,explicit_bounded,20000000,98.245,7.792,84.903,4.912,1.797
-sparse,explicit_direct,20000000,105.047,9.757,86.804,5.252,1.801
-sparse,foldSetBits,20000000,111.077,11.478,87.97,5.554,1.734

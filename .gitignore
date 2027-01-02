@@ -39,3 +39,8 @@ Thumbs.db
 
 # Python
 __pycache__/
+
+# What the benchmark runners write: the numbers of a run are kept in its report, not beside the programs.
+bench/comparison/**/*.csv
+bench/comparison/**/*.json
+bench/comparison/**/*.ll

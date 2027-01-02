@@ -21,7 +21,6 @@ import sys
 import tempfile
 from typing import Any, NamedTuple
 
-import continuations
 import memory
 import multicore
 from run import HERE, ROOT, classpath, compile_native
@@ -99,7 +98,7 @@ def rust(source):
 def rayon_queens(exe):
     target = exe.with_suffix(".cargo")
     subprocess.run(["cargo", "build", "--release", "--locked", "--target-dir", target],
-                   cwd=continuations.DIR / "idiomatic", check=True)
+                   cwd=HERE / "continuations/idiomatic", check=True)
     exe.symlink_to(target / "release/queens")
 
 
@@ -230,11 +229,11 @@ def all_cases():
     yield Case("bitops", "queens-13", "fixed", Fixed(bitops / "queens/queens.fixed"),
                b"13\n", b"73712\n", parallel=True)
     yield Case("bitops", "queens-13", "rust-rayon", rayon_queens, b"13\n", b"73712\n", True, True)
-    idiomatic = continuations.DIR / "idiomatic"
+    idiomatic = HERE / "continuations/idiomatic"
     for language, source in (("bend", idiomatic / "queens.bend"), ("goose", idiomatic / "queens.goose"),
                              ("blood", HERE / "blood/src/queens.blood")):
         yield Case("bitops", "queens-13", language, peer(language, source), b"13\n", b"73712\n", True, True)
-    # The answers of bitops/fold_set_bits/samples.csv, on which three implementations agree.
+    # The answers on which the three implementations of the study in bitops/README.md agree.
     for name, mode, words, digest in (("set-bits-sparse", 0, 20_000_000, 318691936213),
                                       ("set-bits-dense", 1, 2_000_000, 5008711193084634028)):
         yield Case("bitops", name, "fixed", Fixed(bitops / "fold_set_bits/foldSetBits.fixed"),
