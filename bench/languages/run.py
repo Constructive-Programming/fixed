@@ -231,9 +231,17 @@ def sections():
         "Binary trees",
         cpu["trees"],
         lambda v: f"{v:.0f} ms",
-        kicker='<a href="benchmarks.html#compared-with-other-languages">Compared with other languages</a>',
+        kicker='<a href="benchmarks.html#compared-with-other-languages">Recursion &amp; effects</a>',
         note=f"{cpu['trees']['c'] / cpu['trees']['fixed']:.1f}&times; faster than C, "
              f"{cpu['trees']['rust'] / cpu['trees']['fixed']:.1f}&times; faster than Rust (CPU time, 1 core).",
+    )
+    hero_decimal = bar_card(
+        "Format and parse",
+        cpu["decimal"],
+        lambda v: f"{v:.0f} ms",
+        kicker='<a href="benchmarks.html#compared-with-other-languages">Scalar &amp; text</a>',
+        note=f"{cpu['decimal']['c'] / cpu['decimal']['fixed']:.1f}&times; faster than C, "
+             f"{cpu['decimal']['rust'] / cpu['decimal']['fixed']:.1f}&times; faster than Rust (CPU time, 1 core).",
     )
     wall_1t = {l: wall[l][0] for l in LANGUAGES}
     hero_threads = bar_card(
@@ -245,7 +253,7 @@ def sections():
              f"({wall['fixed'][0] / min(wall['fixed']):.1f}&times; speedup).",
     )
     return {"bars": bar_grid(WORKLOADS), "short-bars": bar_grid(SHORT),
-            "hero-trees": hero_trees, "hero-threads": hero_threads,
+            "hero-trees": hero_trees, "hero-decimal": hero_decimal, "hero-threads": hero_threads,
             "times": times(WORKLOADS), "short": times(SHORT),
             "memory": list(memory), "parallel": list(parallel)}
 

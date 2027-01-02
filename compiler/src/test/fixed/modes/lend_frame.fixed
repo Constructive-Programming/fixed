@@ -113,6 +113,45 @@ fn leaves(s: String) -> String = last(Two.More(s, 1, Two.More(s.concat("+"), 2, 
 
 rec fn made(s: String, n: u64) -> Two = if n == 0: Two.End else: Two.More(s, n, made(s, n - 1))
 
+// `walk` ends in a call of `each`, which calls it again, but not last: the cells borrow.
+data Kids:
+    None
+    Kid(t: Tree, more: Kids)
+
+data Tree:
+    Tree(name: String, kids: Kids)
+
+rec fn tree(s: String, n: u64) -> Tree =
+    if n == 0: Tree.Tree(s, Kids.None)
+    else:
+        let t = tree(s, n - 1)
+        Tree.Tree(s, Kids.Kid(t, Kids.Kid(t, Kids.None)))
+
+rec fn walk(r: Tree, t: Two) -> u64 =
+    match r:
+        Tree.Tree(name, kids) => each(kids, Two.More(name, 1, t), 0)
+
+rec fn each(ks: Kids, t: Two, acc: u64) -> u64 =
+    match ks:
+        Kids.None => acc.wrappingAdd(sum(t)).wrappingAdd(sizes(t))
+        Kids.Kid(r, more) => each(more, t, acc.wrappingAdd(walk(r, t)))
+
+rec fn again(r: Tree, n: u64, acc: u64) -> u64 =
+    if n == 0: acc else: again(r, n - 1, acc.wrappingAdd(walk(r, Two.End)))
+
+// `bytes` gives back the text itself.
+rec fn sizes(t: Two) -> u64 =
+    match t:
+        Two.End => 0
+        Two.More(v, _, n) => v.bytes().size().wrappingAdd(sizes(n))
+
+// Each calls the other last, so they run in constant stack, and the cells are on the heap.
+rec fn ping(s: String, n: u64, t: Two) -> u64 =
+    if n == 0: sum(t) else: pong(s, n - 1, Two.More(s, n, Two.End))
+
+rec fn pong(s: String, n: u64, t: Two) -> u64 =
+    if n == 0: most(t) else: ping(s, n - 1, Two.More(s, sum(t), Two.End))
+
 multishot effect Choice:
     fn choose() -> bool
 
@@ -141,3 +180,5 @@ fn main() -> () with Console =
     Console.printLine(leaves(s))
     Console.printLine(text(made(s, 3)))
     Console.printLine(resumed(4))
+    Console.printLine(again(tree(s, 3), 2, 0).show())
+    Console.printLine(ping(s, 1000000, Two.End).show())

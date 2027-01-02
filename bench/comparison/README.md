@@ -78,6 +78,43 @@ Fixed falls from 298 to 189 lines, a 36.6% reduction. Example 03 accounts for 66
 
 Physical nonblank lines excluding comment-only lines, including imports, braces, declarations and main. Blood's shared one-line package manifest and the common harness are excluded. Rust uses rustfmt and Goose uses its formatter. Layout and standard library coverage matter. A compact implementation of a single lookup has less scope than a reusable path interpreter.
 
+## The performance gate
+
+The workflow [`performance.yml`](../../.github/workflows/performance.yml) blocks a change that makes the compiler, or the programs it builds, worse by more than a limit. [`gate.py`](gate.py) builds two compilers on one machine, gives both the same programs (the Fixed ones of [Continuous benchmarks](#continuous-benchmarks)), and compares them:
+
+| Job | Measure | Compared with | Limit |
+|---|---|---|---:|
+| `performance counts` | instructions of each program, on one lane, under valgrind | the commit before the change | +1% |
+| | heap cells, heap and frame cells, `dup`s and `drop`s, witness calls | the same | +1% |
+| | memory that the compiler allocates for each build, and for the first one of a JVM | the same | +5% |
+| `performance times` | run time of each program, and on all CPUs where it is parallel | the baseline | +20% |
+| | build time of six programs in a warm JVM, and of one in a new JVM | the baseline | +20% |
+
+The gate runs when a change can affect what it measures: the compiler, its build, or a program of `bench`. [`changed.sh`](../../.github/changed.sh) decides that from the paths, and decides which tests run too.
+
+A loss of fewer than 1,000 instructions, cells or counts is ignored. A time is the median ratio of 11 rounds (7 for the new JVM) in which both compilers take turns. What is too slow is measured again for twice as many rounds, and only the second result counts.
+
+**The baseline** is the commit that the tag `bench-baseline` names. It is built and run again beside the change, since milliseconds from another run may come from another CPU. Every Monday and for every release, both jobs compare `main` with it, with three times the limits for counts and memory. If nothing is lost, the tag moves to that commit. If something is, the run fails and the tag stays.
+
+**To accept a loss**, give the reason in a commit message, in a line of its own for each program. `*` stands for any text, and a name that starts with `build/` means what the compiler spends:
+
+```text
+Bench-accept: runtime/rbset the insertion now checks its bounds
+Bench-accept: build/* the prelude has 40 more functions
+```
+
+A line counts for every comparison that spans its commit, so an accepted loss does not block the changes that follow. The reverse also holds: until the baseline moves past the line, the time of that program is not guarded. Name single programs where you can.
+
+**On your machine.** The gate needs valgrind, clang and sbt. The base is a clone, since sbt does not load in a linked worktree with a detached `HEAD`:
+
+```sh
+git clone . /var/tmp/base && git -C /var/tmp/base checkout --detach bench-baseline
+python3 bench/comparison/gate.py counts /var/tmp/base target/gate
+python3 bench/comparison/gate.py times /var/tmp/base target/gate --filter '^runtime/'
+```
+
+**What it cannot see.** Instructions do not show cache misses or a lost vectorization until the time moves 20%. A program that the older compiler cannot build is named in the summary and not compared. Several changes that each stay under a limit can add up; the weekly run finds them only if they pass its wider limits.
+
 ## Continuous benchmarks
 
 The workflow [`benchmarks.yml`](../../.github/workflows/benchmarks.yml) measures Fixed on a GitHub-hosted runner every Monday and on demand. Anyone who can push to the repository can start it on any branch:
@@ -92,7 +129,7 @@ GitHub offers the manual start, and runs the schedule, only once the workflow is
 
 | Job | Programs | Compared with |
 |---|---|---|
-| `native` | `runtime`: the 19 programs of `bench/runtime` | C, `clang -O2` |
+| `native` | `runtime`: the 25 programs of `bench/runtime` | C, `clang -O2` |
 | | `imaging`: ten kernels of `bench/imaging` | C, `clang -O2` |
 | | `scale`: startup, recurrence, gcd, decimal text | Rust (`-O`, overflow checks), Bend, Goose, Blood |
 | | `effects/subset-sum`: a search that chooses and gives up, by effect handlers and by direct calls | direct calls in Rust, Bend, Goose and Blood |
@@ -119,7 +156,7 @@ GitHub offers the manual start, and runs the schedule, only once the workflow is
 * The ports state the same work, not the same machine steps. For the trees, the Fixed program is written with [`unfold` and `fold`](folds/trees.fixed.inc), as the language asks, and the compiler joins the two: it builds no tree at all, so its row measures the whole program and not an allocator. Goose and the Rust arena take nodes from a pool, and the [Bend](memory/trees.bend), [Blood](blood/src/trees.blood) and Rust `Box` programs are written with a cell for each node. For the histogram, Fixed, [Goose](bitops/histogram/histogram.goose) and [Blood](blood/src/histogram.blood) write the keys in parallel and count them on one thread, while the upstream Bend program does both in parallel.
 * The runtime programs and imaging kernels have C versions alone.
 * The two imaging kernels on measured data are absent, since the data is not in the repository.
-* Nothing compares a run with the one before or raises an alarm. Weeks without a change to the compiler show how much noise such an alarm would have to ignore.
+* Nothing here compares a run with the one before or raises an alarm. [The performance gate](#the-performance-gate) does, for Fixed alone.
 
 **On your machine.** The same runner works on any Linux machine with the build environment of Fixed, clang, Rust 1.101.0 and network access (six upstream sources are fetched and checked by SHA-256, and cargo fetches rayon). `peers.sh` installs Bend, Goose and Blood in a new directory, on x86-64, and takes a few minutes:
 

@@ -253,29 +253,27 @@ private[backend] object Loans:
         byName(f).params(i).ctype == CType.Boxed && owned(f, i) && partsOf(f, Some(i))(y)
       ).map(i => Set(Node.Reads(f, i)))
 
-    /** Whether `f` passes one of `holders` to a call in tail position that leads back to it: the frame would have to outlive
-      * the call, and the recursion would not run in constant stack any more.
+    /** Whether `f` passes one of `holders` to a call in tail position that leads back to it by calls in tail position alone:
+      * the frame would have to outlive the call, and the recursion would not run in constant stack any more. Where a call
+      * on the way back is in no tail position, each round keeps a frame already.
       */
     private def jumps(f: String, holders: Set[String]): Boolean =
-      factsOf(f).ends.exists {
-        case (_, rhs @ (_: Rhs.Call | _: Rhs.Catch), true) if Frames.vars(Core.atoms(rhs)).exists(holders) =>
-          Core.callees(Expr.Let(Atom.Var("", CType.Unit), rhs, Expr.Ret(Atom.UnitC))).exists(g => leads(g, f))
-        case _ => false
-      }
+      factsOf(f).ends.exists((_, rhs, last) =>
+        last && Frames.vars(Core.atoms(rhs)).exists(holders) && Core.closure(called(rhs), tails)(f)
+      )
 
-    /** Whether a call of `g` may lead to one of `f`; one through a closure or a table, to any code that either names. */
-    private def leads(g: String, f: String): Boolean =
-      Core.closure(
-        Set(g),
-        h =>
-          byName.get(h).fold(Set.empty[String]) { b =>
-            val unknown = Core.lets(b.body).exists {
-              case (_, _: Rhs.CallClosure | _: Rhs.CallTable) => true
-              case _                                          => false
-            }
-            Core.callees(b.body) ++ (if unknown then unseen else Set.empty)
-          }
-      )(f)
+    /** The functions that `rhs` itself calls, not in a branch; through a closure or a table, any code that either names. */
+    private def called(rhs: Rhs): Set[String] =
+      rhs match
+        case Rhs.Call(g, _, false)                 => Set(g)
+        case Rhs.Catch(g, _)                       => Set(g)
+        case _: Rhs.CallClosure | _: Rhs.CallTable => unseen
+        case _                                     => Set.empty
+
+    /** The functions that `g` calls in tail position. */
+    private def tails(g: String): Set[String] =
+      if byName.contains(g) then factsOf(g).ends.collect { case (_, rhs, true) => called(rhs) }.flatten.toSet
+      else Set.empty
 
     /** Every call of `f` passes a parameter `i` that outlives it. */
     private def lent(f: String, i: Int): Option[Set[Node]] =

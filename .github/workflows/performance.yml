@@ -1,0 +1,133 @@
+name: Performance
+
+# Blocks a change that makes the compiler, or the programs it builds, slower. bench/comparison/README.md,
+# "The performance gate", says what the limits are and how to accept a loss.
+#
+#   counts  instructions, cells and compiler memory: this change against the commit before it
+#   times   run time and build time: this change against the stored baseline, the tag bench-baseline
+#
+# Every Monday, and for every release, both jobs compare with the baseline. If nothing is lost, the tag then moves
+# to the commit measured.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  schedule:
+    - cron: "17 1 * * 1" # Mondays, 01:17 UTC
+  workflow_dispatch: # the same as on Mondays
+
+permissions:
+  contents: read
+
+concurrency:
+  group: performance-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    name: what changed
+    runs-on: ubuntu-latest
+    outputs:
+      performance: ${{ steps.changed.outputs.performance }}
+      before: ${{ steps.changed.outputs.before }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # A pull request is checked out as its merge into the target branch, so its first parent is what it changes.
+      # Without a commit to compare with, both jobs compare with the baseline.
+      - id: changed
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          .github/changed.sh --test
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
+            pull_request:*) BEFORE=HEAD^1 ;;
+            push:refs/heads/*) ;;
+            *) BEFORE= ;;
+          esac
+          if before="$(git rev-parse --verify --quiet "$BEFORE^{commit}")" && [ -n "$BEFORE" ]; then
+            echo "before=$before" >> "$GITHUB_OUTPUT"
+            git diff --no-renames --name-only "$before" HEAD | .github/changed.sh | tee -a "$GITHUB_OUTPUT"
+          else
+            echo performance=true >> "$GITHUB_OUTPUT"
+          fi
+
+  gate:
+    name: performance ${{ matrix.what }}
+    needs: changes
+    if: needs.changes.outputs.performance == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [counts, times]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the baseline, and the messages of the commits since
+          persist-credentials: false
+      # A clone, since the JGit of sbt-git finds no commit in a linked worktree with a detached HEAD.
+      - name: check out the commit to compare with
+        env:
+          BEFORE: ${{ needs.changes.outputs.before }}
+          WHAT: ${{ matrix.what }}
+        run: |
+          if [ -z "$BEFORE" ] || [ "$WHAT" = times ]; then BEFORE="$(git rev-parse 'bench-baseline^{commit}')"; fi
+          git clone --quiet --no-checkout . "$RUNNER_TEMP/base"
+          git -C "$RUNNER_TEMP/base" checkout --quiet --detach "$BEFORE"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: sbt/setup-sbt@v1
+      - uses: coursier/cache-action@v9
+      - name: valgrind
+        if: matrix.what == 'counts'
+        run: sudo apt-get update && sudo apt-get install -y valgrind
+      - name: test the gate
+        working-directory: bench/comparison
+        run: python3 -m unittest test_gate
+      - name: measure
+        env:
+          WHAT: ${{ matrix.what }}
+          DRIFT: ${{ needs.changes.outputs.before == '' && '--drift' || '' }}
+        run: python3 bench/comparison/gate.py "$WHAT" "$RUNNER_TEMP/base" "$RUNNER_TEMP/results" ${DRIFT:+"$DRIFT"}
+      - name: summary
+        if: always()
+        run: cat "$RUNNER_TEMP/results/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+  # The one check that main requires of this workflow. It always reports: without a change to measure, the gate is
+  # skipped, and that is no failure.
+  result:
+    name: performance result
+    needs: [changes, gate]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          case " $RESULTS " in *" failure "* | *" cancelled "*) exit 1 ;; esac
+
+  baseline:
+    name: move the baseline
+    needs: gate
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # A release of an older commit leaves the baseline where it is.
+      - run: |
+          if git merge-base --is-ancestor bench-baseline HEAD; then
+            git tag --force bench-baseline HEAD
+            git push --force origin refs/tags/bench-baseline
+          fi

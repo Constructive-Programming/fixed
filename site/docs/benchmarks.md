@@ -222,9 +222,10 @@ Peak resident memory of the whole process, its runtime included:
 
 ## Runtime baseline
 
-Nineteen small programs that each stress one part of the runtime: lists,
-trees, closures, records, text and failure. Each has a C version of the
-same algorithm. The numbers are Fixed over C, so below 1 is faster than C:
+Twenty-five small programs that each stress one part of the runtime: lists,
+trees, closures, records, text, streams and failure. Each has a C version of
+the same algorithm. The table has the nineteen that there were when it was
+measured. The numbers are Fixed over C, so below 1 is faster than C:
 
 | Program | Cycles, ×C | Instructions, ×C | Time (ms) |
 |---|---:|---:|---:|
@@ -421,6 +422,17 @@ the answers and count heap allocations, frame allocations and reference
 duplications over one million iterations. A list that is written out in
 the function that folds it is not built: the two folds make no allocation
 for each iteration, where they made four.
+
+## The performance gate
+
+Every change to the compiler is compared with the commit before it, on
+the same machine. A change that costs a program more than 1% in
+instructions or cells, or the compiler more than 5% in memory, is
+blocked. So is one that is more than 20% slower, in run time or in build
+time, than a baseline that moves every week and with every release. The
+author can accept a loss by giving its reason in the commit message. The
+[limits and the way to run it](https://github.com/Constructive-Programming/fixed/blob/main/bench/comparison/README.md#the-performance-gate)
+are in the repository.
 
 ## Hosted runs
 

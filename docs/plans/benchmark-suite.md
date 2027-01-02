@@ -1,0 +1,87 @@
+# Benchmarks as early warning
+
+[Plans](README.md) · [The performance gate](../../bench/comparison/README.md#the-performance-gate)
+
+The benchmark programs grew study by study. They are organized by the study that added them, most of them guard the
+same optimization, and until step 1 below nothing raised an alarm. This plan puts each program in one category, says
+what it guards, and makes a loss block the change that causes it.
+
+## What the programs guard today
+
+Measured on 2027-01-01 with the compiler of `3f87ccf6`: 51 programs, each built with one optimization off at a time.
+They are the 43 that CI measures, the four of pull request 90 and the four of `bench/comparison/placement`. A program
+guards an optimization if it runs over 1% more instructions without it. `mri_sense` was left out of five of the
+columns (scalar replacement, step copies, parallel, flat values, recursive inlining).
+
+| Switch | Programs that guard it |
+|---|---:|
+| `--no-fusion` | 38 |
+| `--no-specialise` | 35 |
+| `--no-flat-values` | 11 |
+| `--no-frames` | 10 |
+| `--no-step-copies` | 10 |
+| `--no-ownership-clones` | 9 |
+| `--no-recursive-inline` | 6 |
+| `--no-parallel`, on one lane | 3 |
+| `--no-scalar` | 0 |
+
+- No program guards scalar replacement.
+- `temps` says that it measures placement on the frame. Fusion now removes every cell, and `--no-frames` changes nothing.
+- `folders` runs 8% fewer instructions without frames.
+- Borrowing frame cells, reusing frame cells in place, and local clauses have no switch, so what guards them is unknown.
+
+## Which signals can block
+
+| Signal | Noise | Use |
+|---|---|---|
+| Instructions on one lane | under 0.006% with `perf`, none seen with valgrind | +1% blocks |
+| The runtime's counters | none | +1% blocks |
+| Memory the compiler allocates | about 0.1% in a warm JVM | +5% blocks |
+| Run time, median ratio of 11 paired rounds | at most 4.4% from the full measurement, over 45 pairs | +20% blocks |
+| Build time, the same | at most 8.7%, over 12 programs | +20% blocks |
+
+One unpaired run is no signal: single builds of the same program differ by 6% to 31%. Two compilers that give a program
+the same number of instructions can differ by 15% in its run time, from the placement of the code alone.
+
+Checked against history: between `d8ae99c0` and `3f87ccf6`, when nobody noticed that builds allocated about 28% more,
+the gate reports the loss. With one compiler on both sides it reports nothing in 258 measurements.
+
+## Decisions
+
+- The gate blocks merges from the start.
+- Run time and build time block at +20% over a stored baseline, which moves every week and with every release.
+- The baseline is stored as a commit, not as milliseconds: hosted runners differ in CPU, so both sides run on one machine.
+- The raw data of finished studies leaves the tree. Each study keeps its text and names the last commit that has the data.
+
+## Categories
+
+One category for each program, named by the cost it guards:
+
+| Category | Programs |
+|---|---|
+| fusion | `list_pipeline`, `nat_loop`, `fresh_map`, `records`, `stream`, `stream_search` |
+| placement | `temps`, `scratch_tree`, `bintrees`, `points`, `pairs`, `inversions`, `rint`, `rstr`, `stream_names`, `folders` |
+| reuse | `acc_loop`, `shared_map`, `tree_twice`, `fields`, `scopes` |
+| recursion and effects | `fail_chain`, `subset-sum` (direct and effects), `pint`, `pstr`, `queens-13`, `trees`, `rbset` |
+| generic calls | `generic_sum`, `generic_chain`, `closures` |
+| arrays | eleven imaging kernels, `histogram`, `set-bits` (sparse and dense) |
+| scalar and text | `recurrence`, `gcd`, `decimal`, `strings`, `startup` |
+| compiler | builds in a warm and in a new JVM, links of packages, the JMH front end |
+
+The layout is `bench/programs/<category>/<name>.*`, with the versions in other languages beside the Fixed source. The
+directory is the category, so there is no manifest. A line `// guards: frames, fusion` in the header of a program names
+the switches that must make it worse.
+
+A new optimization brings a switch, a program that gains from it, and a program that must not change.
+
+## Steps
+
+1. **The gate. Built.** `performance.yml` and `gate.py`, over the programs where they are today. Checks run by what changed:
+   `.github/changed.sh` decides from the paths.
+2. **Fill the gaps.** A program for scalar replacement, a `temps` that needs the frame, the four programs of `placement`
+   in CI, and switches for the three optimizations that have none.
+3. **Check the guards every week.** Run the table above again, and fail if a program no longer needs what its `guards:`
+   line names.
+4. **Move the programs** into their categories, once the open branches that touch them have landed. Six test suites, CI
+   and the documentation name their paths.
+5. **Prune.** Delete the raw data and the one-off scripts of finished studies, and the runners that `ci.py` replaces.

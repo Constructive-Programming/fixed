@@ -6,6 +6,32 @@ on:
   pull_request:
 
 jobs:
+  changes:
+    name: what changed
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.changed.outputs.code }}
+      documents: ${{ steps.changed.outputs.documents }}
+      editors: ${{ steps.changed.outputs.editors }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # A pull request is checked out as its merge into the target branch, so its first parent is what it changes.
+      # Without a commit to compare with, everything runs.
+      - id: changed
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          .github/changed.sh --test
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then BEFORE=HEAD^1; fi
+          if git rev-parse --verify --quiet "$BEFORE^{commit}" > /dev/null; then
+            git diff --no-renames --name-only "$BEFORE" HEAD > "$RUNNER_TEMP/changed"
+          else
+            echo build.sbt > "$RUNNER_TEMP/changed"
+          fi
+          .github/changed.sh < "$RUNNER_TEMP/changed" | tee -a "$GITHUB_OUTPUT"
+
   commit-messages:
     name: commit messages
     runs-on: ubuntu-latest
@@ -39,6 +65,8 @@ jobs:
 
   check:
     name: check + test
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -78,8 +106,6 @@ jobs:
       - run: sbt check test
         env:
           FIXED_SOURCES: ${{ runner.temp }}/sources
-      # A compile allocates at most a tenth more than bench/compile-allocation.txt has.
-      - run: sbt "compiler/Test/runMain fixed.driver.CompileAllocation"
       # The counted code of those programs and of the corpora, for the job `counted`.
       - name: export the counted code
         run: |
@@ -95,6 +121,8 @@ jobs:
   # The highlighters read every program of the repository (editors/README.md, "Checks").
   editors:
     name: editor grammars
+    needs: changes
+    if: needs.changes.outputs.editors == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -117,6 +145,8 @@ jobs:
   # The compiler built ahead of time gives what the JVM gives (docs/plans/incremental-compilation.md, step 2).
   native-image:
     name: native image
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -165,6 +195,8 @@ jobs:
 
   lean:
     name: lean proofs
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -198,3 +230,33 @@ jobs:
         run: |
           "$HOME/.elan/bin/lake" build counting-runs
           .lake/build/bin/counting-runs
+
+  # The suites that read a document, when nothing else that is tested changed.
+  documents:
+    name: tests of documents
+    needs: changes
+    if: needs.changes.outputs.documents == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: sbt/setup-sbt@v1
+      - uses: coursier/cache-action@v9
+      - run: sbt "compiler/testOnly *TourSuite *CheckMatrixSuite *KeywordSuite"
+
+  # The one check that main requires of this workflow. It always reports: a job that had no reason to run is
+  # skipped, and that is no failure.
+  result:
+    name: CI result
+    needs: [changes, commit-messages, check, editors, native-image, counted, lean, documents]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          case " $RESULTS " in *" failure "* | *" cancelled "*) exit 1 ;; esac

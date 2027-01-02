@@ -422,7 +422,7 @@ docs/               Implementation plan, phase plans, decisions, baselines, repo
 docs/diagrams/      Mermaid diagrams of memory layouts and value flow
 compiler/           Compiler front end and backend (Scala 3)
 scalafix/           Custom Scalafix rules + testkit harness
-bench/              JMH benchmarks for the front end; bench/runtime/: 19 runtime benchmarks with C versions; bench/languages/: nine workloads in six languages
+bench/              JMH benchmarks for the front end; bench/runtime/: 25 runtime benchmarks with C versions; bench/languages/: nine workloads in six languages
 site/               Laika + Helium sources for fixed.constructive.dev
 ```
 
@@ -465,6 +465,11 @@ Optional body, wrapped at 72 columns.
   (several: `feat(parser,spec): …`; breaking change: `refactor(ast)!: …`)
 - subject ≤ 72 chars, no trailing period, blank line before the body.
 
+`main` requires two checks of every change, `CI result` and `performance result`. What runs before them depends on the
+paths that changed ([`.github/changed.sh`](.github/changed.sh)): a change to the site, `docs/` or `spec/` alone runs no
+compiler tests, except the suites that read the tour, the feature matrix or the grammar. A path the script does not know
+runs everything.
+
 Config: `.scalafmt.conf`, `.scalafix.conf`; CPD threshold is `cpdMinTokens` in `build.sbt`.
 
 Mutation testing (stryker4s) shows what the tests miss: it changes the compiler's source in small ways and
@@ -477,7 +482,7 @@ reports the changes no test notices. It runs on demand, for the files and suites
 Benchmarks (JMH, `bench/`): `sbt "bench/Jmh/run -prof gc fixed.bench.FrontEndBench"` —
 time of the scanner, the parser, the namer and the typer over `examples/`, with allocation per op.
 
-Runtime benchmarks (`bench/runtime/`): 19 programs, each with its input, its expected output and
+Runtime benchmarks (`bench/runtime/`): 25 programs, each with its input, its expected output and
 a C version of the same algorithm (`bench/runtime/c/`). `bench/runtime/run.sh` builds and runs
 them and writes a report to `target/bench-runtime/`. `REPORT_DIR=docs/baselines` writes it to
 `docs/baselines/` instead, to keep a milestone baseline. The latest runtime report is
@@ -491,6 +496,11 @@ benchmarks guide and of the landing page; `--check` tests that the pages agree w
 
 Packages ([`bench/packages/`](bench/packages/README.md)): seven programs divided into packages. `run.py` compares the
 code that compilers make of them, and `times.py` the time of compiles and links after edits.
+
+The performance gate (`.github/workflows/performance.yml`) blocks a change that costs more than 1% in instructions or
+cells, 5% in compiler memory, or 20% in run time or build time. A commit message can accept a loss with
+`Bench-accept: <program> <reason>`. The limits, the baseline and how to run it are in
+[`bench/comparison/README.md`](bench/comparison/README.md#the-performance-gate).
 
 Continuous benchmarks (`.github/workflows/benchmarks.yml`): every Monday and on demand
 (`gh workflow run benchmarks.yml`), a GitHub-hosted runner measures Fixed against C, Rust, Bend, Goose
