@@ -52,7 +52,11 @@ Pull request 74, merged on `main` after the commit counted above, added modules 
 2. **All modules share one set of names.** No two modules, nor the prelude, may declare one name. `std.stream` has taken `map`, `filter`, `fold`, `take`, `empty` and `range`, so no other module can have them.
 3. **The compiler still finds a moved name.** The table it looks names up in keeps those of the modules. A name that the compiler knows, such as `Grid`, can therefore move.
 
-Not checked yet: a satisfaction in a module (`std.stream` has none), and a package whose interface names a module's type.
+A satisfaction in a module works without a `use`, as the prelude's do: `Stream satisfies Concat`.
+A limit of the compiler, which a program's own data type has too: where a generic type is passed to a function of another
+package that is generic over `is Concat`, and the body of the member owns elements, the package is `B005` ("no `Cleanup of A`
+evidence"). Inside one package it works.
+Not checked yet: a package whose interface names a module's type.
 
 ## The direction: methods of capabilities
 
@@ -146,7 +150,7 @@ Everything else goes to a module. **Members stay where they are**: `x.and(y)`, `
 
 Each step is its own pull request, with `spec/stdlib.md`, the site and the programs changed in it.
 
-1. **Give streams a capability.** The modules are on `main` already (pull request 74). Design a capability whose members have a row, and turn the functions of `std.stream` into members of it (D6), before programs depend on them.
+1. **Satisfactions for streams.** `Stream satisfies Concat` is built (2027-01-02, D6). The others wait for a decision ([streams](streams.md)).
 2. **`FoldingSequence` and `indices`.** Built 2027-01-01, see above.
 3. **Find the methods that are missing.** List the functions that programs write on `List`, `Array` and `String`, and give each to a capability, an old or a new one.
 4. **Stop naming `List`** in signatures and in code that builds values, where a program is not about `List`. This needs steps 2 and 3, and it shows where the choice of a type is not good enough yet.
@@ -161,5 +165,5 @@ Each step is its own pull request, with `spec/stdlib.md`, the site and the progr
 - **D3. `Nat` and `Empty`.** Decided 2027-01-01: `Nat` moves to `std.nat`, and `Empty` goes.
 - **D4. A member needs no `use` of its capability.** Decided 2027-01-01.
 - **D5. `indices`.** Decided 2027-01-01: a member of `FoldingSequence`, for the reason above. Code stops naming `List`.
-- **D6. Streams.** Decided 2027-01-01: the modules are merged first, and the functions of `std.stream` become members of a capability afterwards.
+- **D6. Streams.** Decided 2027-01-02: no capability for streams. There is one type of stream, `Stream.unfold` is already open to any source, fusion and lanes hold of any `codata`, and the names of `std.stream` are in scope by a `use` alone. Instead `Stream` satisfies the capabilities of the prelude that it can, `Concat` today; [streams](streams.md) has what keeps it from the others. This replaces the decision of 2027-01-01, by which the functions were to become members.
 - **D7. `Sequencing` and `Folding`.** Decided 2027-01-01: `Sequencing` does not extend `Folding`. A separate capability, `FoldingSequence`, has both.

@@ -1,10 +1,12 @@
-// The streams of `std.stream` (spec/stdlib.md §4.19): each source, stage and consumer once.
+// The streams of `std.stream` (spec/stdlib.md §4.19): each source, stage and consumer once, and `Concat`.
 use std.io.{Console}
 use std.stream.{Stream, empty, range, iterate, repeatEval, emits}
 use std.stream.{map, filter, take, takeWhile, drop, dropWhile, scan, zipWith, append, flatMap}
 use std.stream.{fold, foreach, toList, head}
 
 fn show(s: Stream of (E, u64)) -> String with E + Diverge = join(toList(s).map((x) -> x.show()), " ")
+
+fn twice(x: C is Concat) -> C = x.concat(x)
 
 fn main() -> () with Console + Diverge =
     Console.printLine(show(range(0, 10) |> filter((x) -> x.and(1) == 1) |> map((x) -> x.wrappingMul(3))))
@@ -18,3 +20,6 @@ fn main() -> () with Console + Diverge =
     Console.printLine(head(range(4, 9)).fold((x) -> x.show(), () -> "none"))
     repeatEval(() -> Console.printLine("asked")) |> take(2) |> foreach((u) -> u)
     Console.printLine(fold(range(0, 100000), 0, (acc, x) -> acc.wrappingAdd(x)).show())
+    Console.printLine(show(range(0, 2).concat(range(7, 9)) |> map((x) -> x.wrappingAdd(1))))
+    Console.printLine(show(twice(range(4, 6))))
+    Console.printLine(twice("ab"))

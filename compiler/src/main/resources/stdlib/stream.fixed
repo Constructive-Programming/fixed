@@ -148,3 +148,6 @@ fn head(s: Stream of (E, A)) -> Maybe of A with E + Diverge =
     match s.step:
         Step.Done => Maybe.Nothing
         Step.Emit(a, _) => Maybe.Just(a)
+
+Stream satisfies Concat:
+    fn concat(other: Self) = append(self, other)

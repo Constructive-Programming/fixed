@@ -59,7 +59,26 @@ order: that needs elements read ahead, which is a chunk by another name.
 - `--explain-memory` lists each loop of a stream, also one that is no counted loop, such as the one of a `take` after a
   `filter`, with what keeps it in order. `parFoldMap` makes an error of the same reason.
 
-To decide: when streams get a capability ([D6](standard-library.md)), `parFoldMap` moves into it.
+## Satisfactions
+
+**Decided** (owner, 2027-01-02, [D6](standard-library.md)): streams get no capability of their own, and `parFoldMap` stays a
+function. `Stream` satisfies those of the prelude that it can. The refusals for `E080` were tried, the last two rows were not:
+
+| Capability | Result |
+|---|---|
+| `Concat` | built: `s.concat(t)` is `append(s, t)`, and reads nothing |
+| `Folding` | refused, `E080`: `fold` reads the stream, which performs `E + Diverge`, and the member declares no row |
+| `Sequencing`, and so `FoldingSequence` | refused, `E080`, for `head`, which reads an element. `empty`, `tail` and `indices` read nothing |
+| `Functor`, `Filtering` | refused, `E080`: the stream keeps the function and runs it when it is read, so the effects of the function would be in no row |
+| `Monoid` | needs `Eq`, and two streams cannot be compared |
+| `Sized` | the number of elements is not known, and may have no end |
+
+**What `Folding` and `Sequencing` need** *(the author's proposal, not decided)*: a row on the satisfaction,
+`Stream satisfies Folding with E + Diverge`. A call on a known stream performs it. A function that takes `C is Folding` does not
+name it, as it does not name the row of a callback without `with` (`spec/effects.md` Rule E8.5), so the call that passes the
+stream performs it. Every analysis that takes a member without a row for one without effects, such as lanes, has to read that row.
+
+**What `Functor` and `Filtering` need** is more: a result whose type names the effects of the function, which `Self of B` does not.
 
 ## Resources
 

@@ -612,7 +612,7 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
 
   test("3.1.M3: the prelude passes the declaration checks (its satisfies and capability default bodies)"):
     val (named, _) = Namer.index(Parser.parse(SourceFile.fromString("<empty>", "")).tree)
-    val (table, bodies) = MemberBodies.enter(named, Stdlib.prelude, prelude = true)
+    val (table, bodies) = MemberBodies.enter(named.copy(scope = named.prelude), Stdlib.prelude, prelude = true)
     val declared = Invariants.declared(table, Map.empty, Nil)
     val state = TyperState(table).copy(
       inPrelude = true,
