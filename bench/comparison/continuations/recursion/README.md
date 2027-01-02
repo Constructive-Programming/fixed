@@ -1,5 +1,7 @@
 # Why Goose wins the recursive microbenchmarks
 
+> This study is finished. Commit [`dc6e774e`](https://github.com/Constructive-Programming/fixed/tree/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/recursion) is the last with its raw data and all of its scripts. Check it out to run the commands below.
+
 On this machine Goose combines a frontend optimization for recursive base cases with GCC's recursive inlining. Neither program memoizes the tree or uses a closed-form answer. The BST benchmark counts valid preorder encodings, without returning a collection of trees. Compare the [Goose source](../extended/main.goose) and [Fixed control](../extended/direct.fixed).
 
 ## Controlled comparisons
@@ -26,7 +28,7 @@ GCC's inline report explicitly names self-inlining of both functions. Setting bo
 
 ## Can Fixed do it?
 
-[Source expansion](../../recursion_expand.py) models a compiler exposing several levels before LLVM optimization. This uses the fuel-free recurrence with checked BST additions. It generates scoped argument bindings, including constant conditionals for block expressions. It is an experiment for compiler developers, not suggested application code.
+[Source expansion](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/recursion_expand.py) models a compiler exposing several levels before LLVM optimization. This uses the fuel-free recurrence with checked BST additions. It generates scoped argument bindings, including constant conditionals for block expressions. It is an experiment for compiler developers, not suggested application code.
 
 | Levels per recursive body | Fibonacci 37 | BST 16 |
 |---|---:|---:|
@@ -37,7 +39,7 @@ GCC's inline report explicitly names self-inlining of both functions. Setting bo
 
 At two levels, expanding F(n−1) and F(n−2) exposes F(n−3) twice. Disassembly of fx_u_fib shows calls for n−2, n−3 and n−4 on the general path. The result of n−3 is saved and added twice. This removes repeated work without a cache. It also explains why the source-level expansion deserves separate reporting. The one-level generated form has different bindings and layout from the original direct binary. Compare within each series. More expansion can hurt.
 
-[Recursion-free folds](../../recursion_folds.py) retained the earlier redundant slot bound so the BST producer fused. Adding explicit outcomes for Fibonacci 2 and 3 took 84.72 to 37.93 ms. Returning the remaining slot count when exactly one key remains took BST from 172.44 to 53.93 ms. Each open slot provides one valid placement. These domain-specific shortcuts reduce the work and are distinct from automatic inlining. The earlier 1,599 ms BST also suffered from [failed fusion](../styles/README.md).
+[Recursion-free folds](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/recursion_folds.py) retained the earlier redundant slot bound so the BST producer fused. Adding explicit outcomes for Fibonacci 2 and 3 took 84.72 to 37.93 ms. Returning the remaining slot count when exactly one key remains took BST from 172.44 to 53.93 ms. Each open slot provides one valid placement. These domain-specific shortcuts reduce the work and are distinct from automatic inlining. The earlier 1,599 ms BST also suffered from [failed fusion](../styles/README.md).
 
 ## Suggested compiler work
 
@@ -59,4 +61,4 @@ python3 -B -m unittest test_recursion_probe
 
 The runner pins timed children to the first allowed CPU and shuffles variants within rounds. The C rewrite checks the pinned compiler's four shortcuts. GCC uses both max-inline-recursive-depth and max-inline-recursive-depth-auto set to zero in the depth controls. Smaller checks include 0, 1, 2 and 3. The independent oracles use iterative Fibonacci and Catalan numbers. Every trial checks output. Each series ran separately.
 
-[Compiler samples](samples.csv) · [Medians and MAD](results.csv) · [Expansion samples](expand-samples.csv) · [Expansion medians](expand-results.csv) · [Fold samples](fold-samples.csv) · [Fold medians](fold-results.csv)
+[Compiler samples](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/recursion/samples.csv) · [Medians and MAD](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/recursion/results.csv) · [Expansion samples](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/recursion/expand-samples.csv) · [Expansion medians](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/recursion/expand-results.csv) · [Fold samples](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/recursion/fold-samples.csv) · [Fold medians](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/recursion/fold-results.csv)

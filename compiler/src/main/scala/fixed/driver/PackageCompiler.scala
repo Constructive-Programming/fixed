@@ -146,7 +146,8 @@ object PackageCompiler:
         steps = mode.steps,
         roots = roots,
         flat = mode.flat,
-        recursiveInline = mode.recursiveInline
+        recursiveInline = mode.recursiveInline,
+        localClauses = mode.localClauses
       ) match
         case Left(ds) => Left(PackageError.CompilationFailed(ds, Diagnostic.exitCode(ds)))
         case Right(a) =>
@@ -167,7 +168,14 @@ object PackageCompiler:
             ).map(f =>
               f.name -> s"$pkg::${f.name}"
             ).toMap
-            Backend.emit(a, mode.frames, mode.internal, exports = exports, parallel = mode.parallel) match
+            Backend.emit(
+              a,
+              mode.frames,
+              mode.internal,
+              exports = exports,
+              parallel = mode.parallel,
+              frameReuse = mode.frameReuse
+            ) match
               case Right(ir) => Right((Some(a), Some(ir), Constants.warnings(unit, a)))
               case Left(ds)  => Left(PackageError.CompilationFailed(ds, Diagnostic.exitCode(ds)))
 

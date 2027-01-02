@@ -6,9 +6,11 @@ package fixed.backend
 class LocalClausesSuite extends munit.FunSuite, EmitHarness:
 
   private val apart = Mode.Default.copy(recursiveInline = false)
+  private val saving = Mode.Default.copy(localClauses = false)
   private val builds = List(
     Mode.Default,
     apart,
+    saving,
     Mode.NoSpecialise,
     Mode.Default.copy(ownership = false),
     Mode.Default.copy(frames = false),
@@ -30,7 +32,9 @@ class LocalClausesSuite extends munit.FunSuite, EmitHarness:
   private def direct(name: String, body: String, expected: String): Int =
     val src = header + effects + body.stripMargin
     check(name, src, expected, in = builds)
-    "define [^\n]*@answer:".r.findAllIn(ir(name, src, Mode.Default)).size
+    def copies(mode: Mode) = "define [^\n]*@answer:".r.findAllIn(ir(name, src, mode)).size
+    assertEquals(copies(saving), 0, "--no-local-clauses")
+    copies(Mode.Default)
 
   private def taken(name: String, body: String, expected: String): Unit =
     assert(direct(name, body, expected) > 0, "the handler saves its continuation")

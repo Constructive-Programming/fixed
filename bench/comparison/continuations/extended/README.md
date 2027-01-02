@@ -1,5 +1,7 @@
 # Continuation controls, memory and search
 
+> This study is finished. Commit [`dc6e774e`](https://github.com/Constructive-Programming/fixed/tree/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/extended) is the last with its raw data and all of its scripts. Check it out to run the commands below.
+
 See the [language-specific implementations and research](../idiomatic/README.md) for native parallel N-Queens, early exits and generators.
 
 The [original suite](../README.md) covers the **linear effect loop** (51.2 million
@@ -17,9 +19,9 @@ what Fixed spends on handlers, capture, replay or unwinding.
 
 Median **elapsed milliseconds**, five timed rounds per configuration.
 The original suite reports CPU time in its headline table. Use the same
-metric from both CSVs for comparisons. See [measurements](results.csv) for
+metric from both CSVs for comparisons. See [measurements](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/extended/results.csv) for
 CPU, wall time, wall median absolute deviation and peak RSS, and
-[raw trials](samples.csv) for outputs and per-round data.
+[raw trials](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/extended/samples.csv) for outputs and per-round data.
 
 | Workload | Input | Rust | Bend | Goose | Blood |
 |---|---|---:|---:|---:|---:|
@@ -112,7 +114,7 @@ GNU time and util-linux taskset. The recorded run on the shared Threadripper
 PRO 3955WX used logical CPU 0 for serial trials and CPUs 0 through N−1 for
 parallel trials. Blood warned about its unverified Clang 23 configuration.
 All 380 timed executions or worker groups and their warmups passed validation.
-The [runner](../../continuation_extra.py) shuffles trials within each workload.
+The [runner](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuation_extra.py) shuffles trials within each workload.
 Builds and reference calculations are outside timing. The serial driver
 includes GNU time and process launch. Child CPU time sums worker processes.
 

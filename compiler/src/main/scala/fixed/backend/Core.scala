@@ -320,6 +320,12 @@ object Core:
   /** `e` with `f` applied to the right-hand side of every `let`, branches included. */
   def mapLets(e: Expr)(f: (Atom.Var, Rhs) => Rhs): Expr = rebuilt(e)((x, rhs, b) => Expr.Let(x, f(x, rhs), b))
 
+  /** `x = rhs` as the last thing that code does, whose value it returns. */
+  object Last:
+    def unapply(e: Expr): Option[(Atom.Var, Rhs)] = e match
+      case Expr.Let(x, rhs, Expr.Ret(y)) if x == y => Some((x, rhs))
+      case _                                       => None
+
   /** `e` with `f` in place of every `let`, given what it binds and what follows, both done. */
   def rebuilt(e: Expr)(f: (Atom.Var, Rhs, Expr) => Expr): Expr =
     e match

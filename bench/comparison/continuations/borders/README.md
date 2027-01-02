@@ -1,5 +1,7 @@
 # The cost of a `resume` under another handler
 
+> This study is finished. Commit [`dc6e774e`](https://github.com/Constructive-Programming/fixed/tree/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/borders) is the last with its raw data and all of its scripts. Check it out to run the commands below.
+
 A clause may put a handler around its `resume`. The resumed code then finds that handler
 ([`effects.md`](../../../../spec/effects.md) Rule E6.4.b), so the compiler has to look up at run
 time what it otherwise passes along. Below, such a `handle` is called a border.

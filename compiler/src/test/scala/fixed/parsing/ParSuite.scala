@@ -11,7 +11,7 @@ class ParSuite extends FunSuite with ParserTestSupport:
   private def lanes(e: String): List[String] =
     val head = "fn main() -> u64 = "
     val src = s"$head$e\n"
-    Trees.subtrees(single(parseClean(src))).toList.collect { case Trees.Ascribed(_, Trees.Lane(_, at), _) =>
+    Trees.subtrees(single(parseClean(src))).toList.collect { case Trees.Ascribed(_, Trees.Lane(_, at, _), _) =>
       src.substring(at.start, at.end)
     }
 
@@ -37,6 +37,13 @@ class ParSuite extends FunSuite with ParserTestSupport:
       assertEquals(lanes(s"par $e"), List(e))
     )
     assertEquals(lanes("par C.tabulate(9, f).join(a(1))"), List("C.tabulate(9, f)", "a(1)"))
+
+  test("Rule Q5.13.e.3: `par` before a `fold` marks the call as a whole, or the pipe that it ends"):
+    List("xs.fold(a(1), f)", "fold(s, a(1), b(2))", "C.fold(xs, 0, f)").foreach(e =>
+      assertEquals(lanes(s"par $e"), List(e))
+    )
+    assertEquals(lanes("par (s |> map(f) |> fold(0, g))").size, 1)
+    assertEquals(lanes("s |> map(f) |> par fold(0, g) |> h"), List("s |> map(f) |> par fold(0, g)"))
 
   test("no call, one lane or more than eight are P020, once"):
     val nine = List.tabulate(9)(i => s"a($i)").mkString(", ")

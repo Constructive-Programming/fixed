@@ -462,6 +462,8 @@ that is the noise.
 
 - **`stream_names`** filters a stream of users, each with a list of three names that is read twice. The list is
   `[u.login, u.full, u.mail]` and its readers are folds, as the language asks.
+  Since then its 10,998 `dup`s are gone too: two parameters of the fused loop that hold the same value are one
+  ([streams](streams.md#lanes-without-chunks)).
 - **`folders`** walks a tree and carries the names of the folders above. Nothing is counted any more, yet the program
   runs more instructions: a heap cell comes from the free list in a few, while the walk now saves and restores the frame
   at each entry, for the files too, which build no cell.

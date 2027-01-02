@@ -37,7 +37,7 @@ Fixed main at [47040ea8](https://github.com/Constructive-Programming/fixed/tree/
 | Goose | 1872.2 | 2036.9 | 2235.2 | 2321.3 |
 | Blood | 1885.2 | 1941.8 | 1783.0 | 1610.3 |
 
-Each cell gives the median elapsed microseconds per executable launch. See [the summary](results.csv) for p10, p90 and executable bytes, and [the samples](samples.csv) for each round (elapsed in ns and child CPU in µs). Sizes are as emitted. Debug sections, static linking and runtime packaging differ, so bytes on disk cannot tell us peak memory usage.
+Each cell gives the median elapsed microseconds per executable launch. See [the summary](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/results.csv) for p10, p90 and executable bytes, and [the samples](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/samples.csv) for each round (elapsed in ns and child CPU in µs). Sizes are as emitted. Debug sections, static linking and runtime packaging differ, so bytes on disk cannot tell us peak memory usage.
 
 ### Child CPU time in µs
 
@@ -77,6 +77,10 @@ Blood had the lowest median child CPU time on all four fixtures. Fixed was 49–
 Fixed falls from 298 to 189 lines, a 36.6% reduction. Example 03 accounts for 66 of those 109 removed lines. Across 04 and 05 together the saving is 23 of 187 lines (12.3%). These two programs are the stronger guide to remaining language friction.
 
 Physical nonblank lines excluding comment-only lines, including imports, braces, declarations and main. Blood's shared one-line package manifest and the common harness are excluded. Rust uses rustfmt and Goose uses its formatter. Layout and standard library coverage matter. A compact implementation of a single lookup has less scope than a reusable path interpreter.
+
+## What is kept here
+
+The Fixed programs and their versions in other languages, the runners that CI and the site use, and the text of each study. The raw data of finished studies and the scripts that only they used were deleted on 2 January 2027. Commit [`dc6e774e`](https://github.com/Constructive-Programming/fixed/tree/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison) is the last that has them, and links to them lead there. A runner writes its CSV files beside the programs, where git ignores them.
 
 ## The performance gate
 
@@ -129,7 +133,7 @@ GitHub offers the manual start, and runs the schedule, only once the workflow is
 
 | Job | Programs | Compared with |
 |---|---|---|
-| `native` | `runtime`: the 25 programs of `bench/runtime` | C, `clang -O2` |
+| `native` | `runtime`: the 26 programs of `bench/runtime` | C, `clang -O2` |
 | | `imaging`: eleven kernels of `bench/imaging` | C, `clang -O2` |
 | | `scale`: startup, recurrence, gcd, decimal text | Rust (`-O`, overflow checks), Bend, Goose, Blood |
 | | `effects/subset-sum`: a search that chooses and gives up, by effect handlers and by direct calls | direct calls in Rust, Bend, Goose and Blood |

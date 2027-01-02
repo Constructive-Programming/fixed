@@ -1,5 +1,7 @@
 # Fixed Bit-Manipulation Benchmark Report & Five-Language Rerun
 
+> This study is finished. Commit [`dc6e774e`](https://github.com/Constructive-Programming/fixed/tree/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/bitops) is the last with its raw data and all of its scripts. Check it out to run the commands below.
+
 29 December 2026 · Branch `kryptt/fixed-bit-operations` · Base `29f2b66f` (compiler baseline `14a3e80f`) · New compiler `f234e5de` (commits `48081231`, `e97c5ff7`, `77b58621`, `f234e5de`)
 
 All prior control programs and measurements under [`bench/comparison/continuations/integrated/`](../continuations/integrated/README.md) are preserved unchanged. New scripts, sources, IR dumps, runtime counters, raw CSVs, and the full five-language + runtime/imaging rerun live under `bench/comparison/bitops/`.
@@ -18,7 +20,7 @@ All prior control programs and measurements under [`bench/comparison/continuatio
 
 ## 1. Histogram: 4-Way Controlled Comparison
 
-Driver: [`bench_histogram.py`](bench_histogram.py) · Control `arith`: `git show fb3b7c71:bench/comparison/memory/histogram.fixed` · Sources: [`histogram_xor_only.fixed`](histogram/histogram_xor_only.fixed), [`histogram_native.fixed`](histogram/histogram_native.fixed) · Raw data: [`histogram/samples.csv`](histogram/samples.csv), [`histogram/results.csv`](histogram/results.csv), [`histogram/counters.json`](histogram/counters.json), [`histogram/ir_summary.json`](histogram/ir_summary.json).
+Driver: [`bench_histogram.py`](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/bitops/bench_histogram.py) · Control `arith`: `git show fb3b7c71:bench/comparison/memory/histogram.fixed` · Sources: [`histogram_xor_only.fixed`](histogram/histogram_xor_only.fixed), [`histogram_native.fixed`](histogram/histogram_native.fixed) · Raw data: [`histogram/samples.csv`](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/bitops/histogram/samples.csv), [`histogram/results.csv`](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/bitops/histogram/results.csv), [`histogram/counters.json`](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/bitops/histogram/counters.json), [`histogram/ir_summary.json`](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/bitops/histogram/ir_summary.json).
 
 All runs validated against exact checksums (`2^22`: `2193965948`, `2^24`: `3619189904`), 9 randomized rounds + 1 warmup, pinned CPU affinity.
 
@@ -46,7 +48,7 @@ All runs validated against exact checksums (`2^22`: `2193965948`, `2^24`: `36191
 | Bend `serial` | 16.39 | 14.41 | — | — | — | — | — | — |
 | C (`clang -O3`) | 10.83 | 9.69 | — | — | — | — | — | — |
 
-**Generated LLVM IR ([`histogram/native22.ll`](histogram/native22.ll#L452-L463)):** `fn mix(x: N is Bits) -> N` specializes at `u32` with zero table calls (`has_table_call: false`) and constant-folded shift counts (zero dynamic guards):
+**Generated LLVM IR ([`histogram/native22.ll`](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/bitops/histogram/native22.ll#L452-L463)):** `fn mix(x: N is Bits) -> N` specializes at `u32` with zero table calls (`has_table_call: false`) and constant-folded shift counts (zero dynamic guards):
 
 ```llvm
 define internal i32 @"fx_u_mix[u32]"(i32 %x.26) alwaysinline {
@@ -96,15 +98,15 @@ deviations. Compare within this sweep because machine load varied between runs.
 
 Run `python3 bench/comparison/bitops/histogram_specificity.py` from the repository
 root with the compiler classpath described below. This writes
-[paired samples](histogram/specificity/samples.csv),
-[medians](histogram/specificity/results.csv) and
-[counters](histogram/specificity/counters.json) separately from the original sweep.
+[paired samples](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/bitops/histogram/specificity/samples.csv),
+[medians](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/bitops/histogram/specificity/results.csv) and
+[counters](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/bitops/histogram/specificity/counters.json) separately from the original sweep.
 
 ## 2. N=13 Queens: Mask-Only & Lowest-Set-Bit Enumeration
 
 CI runs none of the variants below, but [`queens.fixed`](queens/queens.fixed), which takes a board of any size and is written for the reader, with [`BitSet`](../../../docs/plans/bit-set.md) for its sets of columns and diagonals, on `u64` up to 64 rows and on `BitArray` above: a search tree whose nodes put a queen on the lowest free place or pass it over, with `n * n` squares as the bound of its depth. It has no forced moves and no table of prefixes, and also builds no tree.
 
-Driver: [`bench_queens.py`](bench_queens.py) · Reference sources: [`queens_mask_plain_tabulate.fixed`](queens/queens_mask_plain_tabulate.fixed), [`queens_lowbit_plain_tabulate.fixed`](queens/queens_lowbit_plain_tabulate.fixed), [`queens_lowbit_handlers_tabulate.fixed`](queens/queens_lowbit_handlers_tabulate.fixed), [`queens_lowbit_foldsetbits_tabulate.fixed`](queens/queens_lowbit_foldsetbits_tabulate.fixed) · Raw data: [`queens/samples.csv`](queens/samples.csv), [`queens/results.csv`](queens/results.csv), [`queens/search_metrics.json`](queens/search_metrics.json), [`queens/counters.json`](queens/counters.json), [`queens/fusion_summary.json`](queens/fusion_summary.json).
+Driver: [`bench_queens.py`](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/bitops/bench_queens.py) · Reference sources: [`queens_mask_plain_tabulate.fixed`](queens/queens_mask_plain_tabulate.fixed), [`queens_lowbit_plain_tabulate.fixed`](queens/queens_lowbit_plain_tabulate.fixed), [`queens_lowbit_handlers_tabulate.fixed`](queens/queens_lowbit_handlers_tabulate.fixed), [`queens_lowbit_foldsetbits_tabulate.fixed`](queens/queens_lowbit_foldsetbits_tabulate.fixed) · Raw data: [`queens/samples.csv`](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/bitops/queens/samples.csv), [`queens/results.csv`](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/bitops/queens/results.csv), [`queens/search_metrics.json`](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/bitops/queens/search_metrics.json), [`queens/counters.json`](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/bitops/queens/counters.json), [`queens/fusion_summary.json`](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/bitops/queens/fusion_summary.json).
 
 Small boards (`N = 4..8`: `2, 10, 4, 40, 92`) and `N = 13` (`73,712`) were validated independently before timing. All variants keep the checked answer sum (`a + b` with `Overflow`) intact and never reach fallback depth `171`:
 
@@ -140,13 +142,13 @@ Small boards (`N = 4..8`: `2, 10, 4, 40, 92`) and `N = 13` (`73,712`) were valid
 | `par_lowbit_foldsetbits` | 35.87 | 33.40 | 40.05 | 19.63 | **12.74** | 1.86 / 2.11 | **1** | **0** |
 | `par_lowbit_handlers` | 62.59 | 53.44 | 31.32 | 24.80 | 23.97 | 1.88 / 2.00 | **1** | 1,716,639 |
 
-**Why `mask_plain` and `lowbit_plain` fused cleanly:** `--explain-memory` ([`queens/fusion_summary.json`](queens/fusion_summary.json)) shows that `arith_plain` failed fusion at condition 4 (`unproved Overflow` in `place`/`skip` arithmetic). With pure bit masks and `s.rows - 1` guarded by `if s.rows == 0`, the producer row is pure (`unfused_sites: []`), eliminating all 64.49M `Moves` heap cells while preserving the checked `a + b` sum in the consumer.
+**Why `mask_plain` and `lowbit_plain` fused cleanly:** `--explain-memory` ([`queens/fusion_summary.json`](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/bitops/queens/fusion_summary.json)) shows that `arith_plain` failed fusion at condition 4 (`unproved Overflow` in `place`/`skip` arithmetic). With pure bit masks and `s.rows - 1` guarded by `if s.rows == 0`, the producer row is pure (`unfused_sites: []`), eliminating all 64.49M `Moves` heap cells while preserving the checked `a + b` sum in the consumer.
 
 ---
 
 ## 3. Isolated `BitComposition.foldSetBits` Microbenchmark
 
-Driver: [`bench_fold_bits.py`](bench_fold_bits.py) · Sources: [`fold_set_bits/foldSetBits.fixed`](fold_set_bits/foldSetBits.fixed), [`fold_set_bits/explicit_bounded.fixed`](fold_set_bits/explicit_bounded.fixed), [`fold_set_bits/explicit_direct.fixed`](fold_set_bits/explicit_direct.fixed) · Raw data: [`fold_set_bits/results.csv`](fold_set_bits/results.csv), [`fold_set_bits/counters.json`](fold_set_bits/counters.json), [`fold_set_bits/ir_notes.json`](fold_set_bits/ir_notes.json).
+Driver: [`bench_fold_bits.py`](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/bitops/bench_fold_bits.py) · Sources: [`fold_set_bits/foldSetBits.fixed`](fold_set_bits/foldSetBits.fixed), [`fold_set_bits/explicit_bounded.fixed`](fold_set_bits/explicit_bounded.fixed), [`fold_set_bits/explicit_direct.fixed`](fold_set_bits/explicit_direct.fixed) · Raw data: [`fold_set_bits/results.csv`](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/bitops/fold_set_bits/results.csv), [`fold_set_bits/counters.json`](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/bitops/fold_set_bits/counters.json), [`fold_set_bits/ir_notes.json`](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/bitops/fold_set_bits/ir_notes.json).
 
 All three variants matched an independent Python bit-vector oracle at `N = 2,000` and produced identical 64-bit digests at full size (9 randomized rounds + 1 warmup, 1 CPU).
 
@@ -159,7 +161,7 @@ All three variants matched an independent Python bit-vector oracle at `N = 2,000
 | Sparse (1–3 bits) | `explicit_direct` (recursive fuel) | 20,000,000 | 105.05 | 9.76 | 86.80 | 5.25 | 1.80 | 2 | 0 | 0 |
 | Sparse (1–3 bits) | `explicit_bounded` (`List.unfoldN`) | 20,000,000 | **98.25** | 7.79 | **84.90** | **4.91** | 1.80 | 2 | 0 | 0 |
 
-In [`fold_set_bits/foldSetBits.ll`](fold_set_bits/foldSetBits.ll#L303-L355), `foldWord[u64]` specializes away the `BitComposition` table (`has_table_call: false`) and fuses `List.$unfoldN(64, ...).fold(...)` into `fx_u_fused.3843@3:lambda.3774`, a register-only SSA loop with `sub`/`and`/`xor` and `@llvm.cttz.i64(..., i1 false)`.
+In [`fold_set_bits/foldSetBits.ll`](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/bitops/fold_set_bits/foldSetBits.ll#L303-L355), `foldWord[u64]` specializes away the `BitComposition` table (`has_table_call: false`) and fuses `List.$unfoldN(64, ...).fold(...)` into `fx_u_fused.3843@3:lambda.3774`, a register-only SSA loop with `sub`/`and`/`xor` and `@llvm.cttz.i64(..., i1 false)`.
 
 ---
 
@@ -196,12 +198,12 @@ Full archived raw CSVs and JSONs from the rerun on `f234e5de` live under [`rerun
 | Fixed `lowbit_plain` (new bitops, §2) | — | **30.51 / 10.31** | — |
 | Fixed `lowbit_foldsetbits` (new bitops, §2) | — | **34.64 / 9.79** | — |
 
-*\*Note on repeat:* The independent native repeat ([`rerun/repeat/native-results.csv`](rerun/repeat/native-results.csv)) experienced transient shared-host contention affecting all five languages proportionally at 8 CPUs (e.g., Rust 8.72 → 37.95 ms, Bend 15.97 → 58.01 ms). Sweep 1 ([`rerun/native-results.csv`](rerun/native-results.csv)) and the dedicated Queens sweep (§2) ran quietly.
+*\*Note on repeat:* The independent native repeat ([`rerun/repeat/native-results.csv`](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/bitops/rerun/repeat/native-results.csv)) experienced transient shared-host contention affecting all five languages proportionally at 8 CPUs (e.g., Rust 8.72 → 37.95 ms, Bend 15.97 → 58.01 ms). Sweep 1 ([`rerun/native-results.csv`](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/bitops/rerun/native-results.csv)) and the dedicated Queens sweep (§2) ran quietly.
 
 ### Scaling, Memory, Fold Ports & Runtime/Imaging vs C
 
-- **Single-core scaling ([`rerun/scale/results.csv`](rerun/scale/results.csv)):** `recurrence` Fixed **2.944 ns/item** vs Rust 2.949 / Bend 2.947 / Blood 2.942; `gcd` Fixed **40.411 ns/item** vs Rust 40.933 / Bend 40.536 / Blood 41.013; `decimal` Fixed **67.444 ns/item** (unchanged; formatter is a separate backlog item).
-- **Memory & fold ports ([`rerun/memory/results.csv`](rerun/memory/results.csv), [`rerun/folds/memory/results.csv`](rerun/folds/memory/results.csv)):** Fold `trees` **18.92 ms** / **1.88 MiB** (vs Goose 63.27 ms / 7.79 MiB, original Fixed 113.47 ms / 9.78 MiB); `range` Fixed **12.49 ms** / **32.24 MiB** vs Rust **12.61 ms** / **32.45 MiB**; `packed` stack **17.09 ms** / **32.24 MiB** vs Blood **12.96 ms** / **32.18 MiB**.
+- **Single-core scaling ([`rerun/scale/results.csv`](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/bitops/rerun/scale/results.csv)):** `recurrence` Fixed **2.944 ns/item** vs Rust 2.949 / Bend 2.947 / Blood 2.942; `gcd` Fixed **40.411 ns/item** vs Rust 40.933 / Bend 40.536 / Blood 41.013; `decimal` Fixed **67.444 ns/item** (unchanged; formatter is a separate backlog item).
+- **Memory & fold ports ([`rerun/memory/results.csv`](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/bitops/rerun/memory/results.csv), [`rerun/folds/memory/results.csv`](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/bitops/rerun/folds/memory/results.csv)):** Fold `trees` **18.92 ms** / **1.88 MiB** (vs Goose 63.27 ms / 7.79 MiB, original Fixed 113.47 ms / 9.78 MiB); `range` Fixed **12.49 ms** / **32.24 MiB** vs Rust **12.61 ms** / **32.45 MiB**; `packed` stack **17.09 ms** / **32.24 MiB** vs Blood **12.96 ms** / **32.18 MiB**.
 - **Runtime vs C (19 programs, [`rerun/runtime-2026-12-29-bitops.md`](rerun/runtime-2026-12-29-bitops.md)):** Every program matched baseline instruction counts (within 0.0–0.1 M) and exact allocation/reuse/dup/drop/witness counts (e.g., `bintrees` 0.46× C / 109.3 M insns, `pairs` 0.19× C, `points` 0.16× C, `shared_map` 0.28× C, `tree_twice` 0.46× C).
 - **Imaging vs C (12 programs including measured `lodopab_fbp` and `walnut_fdk`, [`rerun/imaging-2026-12-29-bitops.md`](rerun/imaging-2026-12-29-bitops.md)):** Every program matched baseline instruction counts to 0.0 M and exact counters (`beer_lambert` 0.99× C, `filter_chain` 0.95× C, `phantom_fbp` 1.00× C, `sirt` 0.94× C, `lodopab_fbp` 1.10× C, `walnut_fdk` 1.07× C).
 

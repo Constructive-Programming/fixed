@@ -57,6 +57,7 @@ These records measure `bench/runtime` programs in default and `--no-specialise` 
 | [runtime-2027-01-02-walks.md](runtime-2027-01-02-walks.md) | Default mode at `01569c92`, 25 programs, for the [benchmarks page](../../site/docs/benchmarks.md) |
 | [runtime-2026-12-29-site.md](runtime-2026-12-29-site.md) | Default mode at `5469326e`, for the [benchmarks page](../../site/docs/benchmarks.md); its local changes are the site and `bench/languages`, not the compiler; compare ratios with older records, not times: another machine |
 | [streams-2026-12-31.md](streams-2026-12-31.md) | Streams of `codata` with and without fusion, beside thunks and loops written by hand; time and allocations; [P14](../decisions/P14-codata.md) |
+| [stream-lanes-2027-01-01.md](stream-lanes-2027-01-01.md) | The loops of known streams cut into runs: wall times at 1 and 16 lanes, and one thread before and after; [streams.md](../plans/streams.md) |
 | [sums-2026-12-30.md](sums-2026-12-30.md) | Counted loops cut into runs: wall times at 1, 4 and 16 lanes, and what one lane pays; [quantities.md](../../spec/quantities.md) Q5.13.a, site 3; [parallel-lanes.md](../plans/parallel-lanes.md) |
 
 ## Imaging

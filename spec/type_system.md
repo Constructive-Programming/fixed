@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.82
+**Status:** Draft v0.5.83
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.39.
 **Last revised:** 2027-01-01
+
+**Changes from v0.5.82.** §5.7, item 3: a member called on a literal bounds it by the capability that declares the member. Before, as built, `3.xor(x)` with `x: u64` was `T010` ("u64 does not satisfy SignedBits").
 
 **Changes from v0.5.81.** Rule 7.4.b.1 (owner's decision of 2027-01-01): what is done, and not promised, where a structure crosses from one package to another.
 
@@ -607,7 +609,7 @@ The typer resolves the concrete representation from context:
 
 1. The expected type at the literal's position (function parameter, return position, an ascription `e is T` (Rule 5.11), the element type of a list literal (Rule 5.10), comparison operand).
 2. Operand-unification: in `a + 1`, `1` resolves to whatever `a`'s type is.
-3. A member call on the literal (`z.sqrt()` with `let z = 2.0`, `2.0.sqrt()`, or qualified, `Float.sqrt(z)`, Rule 6.2.e), where the member is not `Numeric`'s: the member is looked up in the capabilities of the literal's default type (below), and each one that declares it becomes a bound of the literal (`Float` for `sqrt`; this is the floating-point sub-cap above). A capability that takes arguments is not looked up so *(a limit of the typer)*: its member on a literal not yet solved is `T001`. The call does not fix the type: a later use still may, in either order, so `z.sqrt()` with `takesF32(z)` makes `z` an `f32`; with nothing to fix it the default applies, which has the bound. A type a later use fixes that lacks the bound is `T010` at the call (`u8 does not satisfy …`). A member that the default type lacks is `T001` naming the default: `4.sqrt()` is "not found: member sqrt of i64".
+3. A member call on the literal (`z.sqrt()` with `let z = 2.0`, `2.0.sqrt()`, or qualified, `Float.sqrt(z)`, Rule 6.2.e), where the member is not `Numeric`'s: the member is looked up in the capabilities of the literal's default type (below), and each one that declares it becomes a bound of the literal (`Float` for `sqrt`; this is the floating-point sub-cap above). Where the default type has it through another that extends it, the bound is the one that declares it: `Bits` for `xor`, and not the `SignedBits` of `i64`, so `3.xor(x)` takes a `u64`. A capability that takes arguments is not looked up so *(a limit of the typer)*: its member on a literal not yet solved is `T001`. The call does not fix the type: a later use still may, in either order, so `z.sqrt()` with `takesF32(z)` makes `z` an `f32`; with nothing to fix it the default applies, which has the bound. A type a later use fixes that lacks the bound is `T010` at the call (`u8 does not satisfy …`). A member that the default type lacks is `T001` naming the default: `4.sqrt()` is "not found: member sqrt of i64".
 
 If still unresolved, **defaults** apply:
 
@@ -1923,7 +1925,7 @@ rec fn total(s: Stream of (E, u64), acc: u64) -> u64 with E + Diverge =
 6. `--explain-memory` lists each value that is built and why, under `unfused` (`spec/memory_management.md` §19).
 7. The compile of a package does not know the bodies of an imported one: there, a stage of that package is a closure. A release link knows them where the packages ship what it needs, and fuses the whole program (`spec/compilation_model.md` Rule CM8.7); a `--dev` link does not.
 
-*As built:* `typer/Codata.scala` (Rules 7.7.b and 7.7.c), `backend/CodataFusion.scala` (Rule 7.7.d, with its bounds), `backend/DirectEvidence.scala` (item 4), `backend/Early.scala` and `backend/Instances.scala` (item 7). `backend/LoopHints.scala` gives a fused loop one jump back and keeps LLVM from making vectors of a loop that only looks for the next element; neither changes what a program does. `--no-fusion` turns the pass off. Results at `docs/baselines/streams-2026-12-31.md`, decision at `docs/decisions/P14-codata.md`.
+*As built:* `typer/Codata.scala` (Rules 7.7.b and 7.7.c), `backend/CodataFusion.scala` (Rule 7.7.d, with its bounds), `backend/DirectEvidence.scala` (item 4), `backend/Early.scala` and `backend/Instances.scala` (item 7). `backend/CodataLoops.scala` gives the loops that fusion makes the form in which lanes find them (`spec/quantities.md` Rule Q5.13.a, site 3), and the result of each is the same. `backend/LoopHints.scala` gives a fused loop one jump back and keeps LLVM from making vectors of a loop that only looks for the next element; neither changes what a program does. `--no-fusion` turns the pass off. Results at `docs/baselines/streams-2026-12-31.md`, decision at `docs/decisions/P14-codata.md`.
 
 ## 8. `satisfies`
 

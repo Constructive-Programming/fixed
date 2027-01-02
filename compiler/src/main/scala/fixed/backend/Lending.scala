@@ -20,18 +20,21 @@ object Lending:
     def lent(f: String): Set[Int] = built.borrowed.getOrElse(placed.origin(f), Set.empty)
     def version(f: String): String = Regions.origin(placed.origin(f))
 
-  /** `exported`: the functions other packages call; `loans`: whether a frame cell may borrow ([[Loans]]). */
+  /** `exported`: the functions other packages call; `loans`: whether a frame cell may borrow ([[Loans]]);
+    * `frameReuse`: whether one may go to a function that rebuilds it in place ([[Frames]]).
+    */
   def apply(
       x: Analysed,
       frames: Boolean,
       exported: Set[String] = Set.empty,
-      loans: Boolean = true
+      loans: Boolean = true,
+      frameReuse: Boolean = true
   ): Prepared =
     def prepare(lending: Set[String], routed: Set[(String, String)]): Prepared =
       val regions = Regions(x, lending, routed)
       val y = x.copy(fips = regions.fips)
       val first =
-        if frames then Frames(regions.fns, regions.memory, exported, regions.fips.keySet)
+        if frames then Frames(regions.fns, regions.memory, exported, regions.fips.keySet, frameReuse)
         else Frames.none(regions.fns)
       val borrowed = Consume.onFrames(regions.fns, regions.borrowed, regions.spare, first.framed)
       val byName = regions.fns.map(f => f.name -> f).toMap

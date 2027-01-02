@@ -179,6 +179,8 @@ is not about strings, and it holds for numbers: the greatest of `f(i)` is such a
    place of an equal value found before (`last_differs`). Such a loop stays in order.
 3. **The first match**: `match found: Some(_) => found, None => find(new)`. `None` is the identity (`call_first`).
 
+The loops of fused streams are counted loops as well, since 2027-01-01 ([streams](streams.md#lanes-without-chunks)).
+
 **Built** (2026-12-30; `spec/quantities.md` Rule Q5.13.a, site 3):
 
 1. The loop in order keeps its code. For the runs the compiler makes copies of the loop, and of the functions of its step, that

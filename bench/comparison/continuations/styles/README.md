@@ -1,6 +1,8 @@
 # Three ways to write the Fixed continuation suite
 
-[All measured medians](RESULTS.md) · [Earlier peer comparison](../FIXED-RESULTS.md) · [Source assembly and runner](../../continuation_styles.py)
+> This study is finished. Commit [`dc6e774e`](https://github.com/Constructive-Programming/fixed/tree/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/styles) is the last with its raw data and all of its scripts. Check it out to run the commands below.
+
+[All measured medians](RESULTS.md) · [Earlier peer comparison](../FIXED-RESULTS.md) · [Source assembly and runner](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuation_styles.py)
 
 **The strongest design opportunity is making fusion predictable.** On Fixed 1af4151e, one redundant bound changed BST enumeration from 2,606 MiB to 2.11 MiB and from 1,605 to 177 ms of CPU time. In contrast, the straightforward linear fold matched the direct loop to within 1%.
 
@@ -22,7 +24,7 @@ Fibonacci retains exponential branching in both higher-level programs. Depth use
 
 ### 1. Carry bounds through recursion schemes
 
-[Plain BST](ext-plain.fixed.inc) starts with one slot. Filling a slot adds one net slot and consumes one key. An empty child removes a slot. With 16 keys there can be at most 17 slots. In the [controlled rerun](../../style_fusion.py), the sole source change was
+[Plain BST](ext-plain.fixed.inc) starts with one slot. Filling a slot adds one net slot and consumes one key. An empty child removes a slot. With 16 keys there can be at most 17 slots. In the [controlled rerun](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/style_fusion.py), the sole source change was
 
 ```diff
 -            if slots == 0: Branches.Answer(0)
@@ -45,7 +47,7 @@ Keep explicit 32-bit words for the memory footprint and wrapping arithmetic cont
 
 The full-size generator took 84.52 ms plain and 1,636.88 ms with handlers. Fork took 269.81 and 4,631.94 ms. Profile the callback and continuation frames together. Preserve last-use ownership and distinguish local one-shot suspension from reusable multi-shot state. Check both allocations and emitted calls before attributing the difference to a particular optimization. The linear handler fold itself cost about 10% over plain in this run.
 
-The [separate allocation runs](counters.json) found 196,572,002 heap allocations for the fold-based fork and 102,600,002 for the generator. The [earlier recursive handlers](../counters.json) recorded 98,280,002 and 51,200,002 respectively on the same compiler. The higher-level forms roughly doubled these counts. Check the additional live state introduced at the fold boundary. Both linear and nested loops recorded only two heap allocations across all three styles.
+The [separate allocation runs](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/styles/counters.json) found 196,572,002 heap allocations for the fold-based fork and 102,600,002 for the generator. The [earlier recursive handlers](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/counters.json) recorded 98,280,002 and 51,200,002 respectively on the same compiler. The higher-level forms roughly doubled these counts. Check the additional live state introduced at the fold boundary. Both linear and nested loops recorded only two heap allocations across all three styles.
 
 Heap counts alone miss an important case. Plain BST recorded two heap allocations but 195,041,467 frame allocations. Include both counters and peak RSS in regression tests for fusion.
 
@@ -74,4 +76,4 @@ python3 -B -m unittest test_continuation_styles
 
 Use `python3 -B continuation_styles.py par-handlers` separately to reproduce E113. Use `python3 -B continuation_styles.py ext --emit handlers` to print a standalone source file. Each runner replaces its own output. Allow at least 3 GiB for the unfused BST process.
 
-Raw trials cover [core](core-samples.csv), [extended and process search](ext-samples.csv), [native tabulation](native-samples.csv), [explicit lanes](par-samples.csv) and [the paired bound experiment](fusion-samples.csv).
+Raw trials cover [core](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/styles/core-samples.csv), [extended and process search](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/styles/ext-samples.csv), [native tabulation](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/styles/native-samples.csv), [explicit lanes](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/styles/par-samples.csv) and [the paired bound experiment](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/styles/fusion-samples.csv).

@@ -309,11 +309,12 @@ object Members:
     if own.nonEmpty || abstractType(s, resolved) then own
     else capMember(s, fallback.map(Type.CapRef(_, Nil)), resolved, name)
 
-  /** The capabilities of `t` that declare instance member `name`, themselves or through `extends`. */
+  /** The capabilities that declare instance member `name` among those of `t` and what these extend: `Bits` for `xor`,
+    * also where `t` satisfies it through `SignedBits`.
+    */
   def declaring(s: TyperState, t: Type, name: String): List[SymbolId] =
-    capabilities(s, t).collect {
-      case Type.CapRef(id, _, _) if s.members.lookup(id, SymKind.Method, name).nonEmpty => id
-    }
+    capabilities(s, t).collect { case Type.CapRef(id, _, _) => s.members.lookup(id, SymKind.Method, name).map(_.cap) }
+      .flatten.distinct
 
   /** The capabilities in scope that declare instance member `name` themselves, without those that only restate it: what a
     * choice point may take as a bound when `name` is called on it (`spec/type_system.md` §6.5.1).
