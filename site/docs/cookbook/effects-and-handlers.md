@@ -78,7 +78,9 @@ does in `(n % 256).toF64()`. An integer becomes one of another type by
 every value of `n`'s or the prover shows that `n` fits, as in
 `(n % 256).toU8()`, and with `Overflow` elsewhere (Rule S4.9.l). A float literal has them too: `let z = 2.0` then `z.sqrt()`
 is an `f64`, unless a later use makes `z` an `f32` ([`type_system.md`](../type_system.md)
-Rule 5.7). `Fail` is declared in
+Rule 5.7). A member that the default type lacks comes from the one
+capability in scope that declares it: `4.sqrt()` is an `f64` where the `4` is
+one. `Fail` is declared in
 the prelude. `fail` returns `!`, so the clause gives the value of the
 whole `handle`. An effect that is not handled before `main` is a
 compile error. The runtime handles a few effects at `main` itself,

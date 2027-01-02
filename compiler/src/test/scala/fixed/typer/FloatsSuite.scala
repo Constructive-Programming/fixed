@@ -185,13 +185,28 @@ class FloatsSuite extends munit.FunSuite, TyperTestSupport:
       List(
         (DiagCode.T010, 10, "u8 does not satisfy Twice"),
         (DiagCode.T010, 14, "f64 does not satisfy Twice"),
-        (DiagCode.T001, 16, "not found: member sqrt of i64"),
+        (DiagCode.T010, 16, "i64 does not satisfy Float"),
         (DiagCode.T002, 17, "expected u8, got f64"),
         (DiagCode.T023, 19, "300 is out of the range of u8 (0 to 255)")
       )
     )
     val mag = "cap Mag:\n    fn abs -> Self\nf64 satisfies Mag:\n    fn abs -> f64 = self\n"
     assertEquals(typedUnit(mag + "fn f() -> f64 = 2.0.abs()\n").diags.map(_.code), List(DiagCode.E067), "as on f64")
+    val dbl = "cap Dbl:\n    fn dbl -> Self\nu64 satisfies Dbl:\n    fn dbl -> u64 = self\n" +
+      "fn a() -> u64 = 3.dbl()\nfn b() -> u64 =\n    let n = 3\n    let r = Dbl.dbl(n)\n    let _ = n.xor(r)\n    r\n" +
+      "fn c(x: N is Numeric + Dbl) -> N with Arithmetic = x + 3.dbl()\n" +
+      "fn d() -> f64 with Rounding =\n    let n = 4\n    let _ = takesF64(n)\n    n.sqrt()\n"
+    assertEquals(diags(takes + dbl), Nil, "a member i64 lacks: the one capability in scope that declares it")
+    assertEquals(
+      diags(dbl.linesIterator.take(4).mkString("\n") + "\nfn f() -> i64 = 3.dbl()\n"),
+      List((DiagCode.T010, 5))
+    )
+    val two = twice + twice.replace("Twice:", "Again:").replace("i64", "u8").replace("Twice", "Again")
+    assertEquals(
+      typedUnit(two.replace("i64", "u64") + "fn f() -> u64 = 3.twice()\n").diags.map(_.code),
+      List(DiagCode.T001),
+      "two capabilities declare it"
+    )
     val once = twice + "fn f() -> f64 with Rounding =\n    let n = 4\n    let _ = n.twice()\n    n + 2.5\n"
     assertEquals(diags(once), List((DiagCode.T010, 7)), "one T010, at the call")
     val conv = "cap Conv of A:\n    fn conv -> A\ni64 satisfies Conv of u8:\n    fn conv -> u8 = 1\n" +
