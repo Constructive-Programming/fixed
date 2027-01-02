@@ -74,7 +74,7 @@ object EffectTables:
     for
       (id, args) <- Ranges.run(s, t) if !s.known.reaches(id, ctx.caller)
       if !ctx.erased || args.forall((p, _, _) => s.symbols.refinementsOf(p).isEmpty)
-      tb <- s.known.tables.get(id).orElse(s.tables.get(id))
+      tb <- s.tableOf(id)
     yield tb -> args
 
   /** The effects a table covers. */

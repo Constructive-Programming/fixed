@@ -26,7 +26,7 @@ private object Numbers:
       for
         m <- s.symbols.preludeMember("Precision", name)
         body <- s.bodies.of(s, t, m.id)
-        case Returned(_, Nil, Term.Const(v)) <- s.known.tables.get(body).orElse(s.tables.get(body)).flatMap(_.returned)
+        case Returned(_, Nil, Term.Const(v)) <- s.tableOf(body).flatMap(_.returned)
       yield v
     def float(to: BigDecimal => Double)(v: BigDecimal) =
       Some(to(v)).filter(_.isFinite).map(d => BigDecimal(new java.math.BigDecimal(d)))

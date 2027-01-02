@@ -71,6 +71,11 @@ final class RangeGoals(
   private[typer] val inside = mutable.Set.empty[Span]
   private val answers = mutable.HashMap.empty[Obligation, Result]
 
+  /** Each goal asked and the `way` of it: the goal with its variables numbered, their new names, and its key. Each round
+    * asks for most goals again.
+    */
+  private val named = mutable.HashMap.empty[(Obligation, String), (Obligation, Map[String, String], String)]
+
   /** The proofs of this round that hold only once earlier code has returned ([[Reliance]]). */
   private[fixed] val relied = mutable.ListBuffer.empty[Relied]
 
@@ -97,8 +102,12 @@ final class RangeGoals(
       search: (Obligation, Obligation => Result) => Result = (goal, asks) => asks(goal)
   ): Result =
     val _ = asked.incrementAndGet()
-    val (goal, names) = Obligation.numbered(ob)
-    val key = PropsLock.hash(s"$way\n$goal")
+    val (goal, names, key) = named.getOrElseUpdate(
+      (ob, way), {
+        val (goal, names) = Obligation.numbered(ob)
+        (goal, names, PropsLock.hash(s"$way\n$goal"))
+      }
+    )
     val result = known.get(key).filter(holds).getOrElse {
       val r = searched(goal, search)
       known(key) = r

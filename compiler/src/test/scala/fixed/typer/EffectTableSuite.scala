@@ -391,3 +391,11 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(table("two").flatMap(_.entries(overflow)).map(_.map(_.at.start).sorted), Some(sites.sorted))
     assertEquals(table("mixed").map(_.entries(overflow)), Some(None))
     assertEquals(table("held").map(_.entries(overflow)), Some(None), "a refinement is no condition that a call fails")
+
+  test("what a round learns of a recursive function reaches the callers after it in the same round"):
+    def unit(depth: Int) =
+      "rec fn down(n: u32) -> u32 with Overflow = if n == 0: 0 else: down(n - 1) + 1\n" +
+        "fn f0(n: u32) -> u32 with Overflow = if n < 9: down(n) else: 0\n" +
+        (1 to depth).map(i => s"fn f$i(n: u32) -> u32 with Overflow = if n < 9: f${i - 1}(n) else: 0\n").mkString
+    val more = (1 to 8).map(n => asked(unit(n))).sliding(2).map(p => p(1) - p(0)).toSet
+    assertEquals(more.size, 1, "each function more asks for as many goals: none adds a round")

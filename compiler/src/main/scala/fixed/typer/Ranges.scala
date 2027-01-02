@@ -467,7 +467,7 @@ object Ranges:
       val fits = !s.known.reaches(id, ctx.caller)
       lazy val now = s.types.boundOf(id).flatMap(summaryOf(s, id, _))
       val taken = Option.when(fits)(s.known.summaries.get(id).orElse(now)).flatten
-      val table = Option.when(fits)(s.known.tables.get(id).orElse(s.tables.get(id))).flatten
+      val table = Option.when(fits)(s.tableOf(id)).flatten
       val noted = s.copy(
         calls = s.calls + (ctx.caller -> id),
         consulted = if fits then s.consulted + Took(ctx.caller, id, taken, table) else s.consulted,

@@ -60,7 +60,7 @@ object Satisfaction:
       case Type.ArrowType(_, r, fx) =>
         fx.effects.exists(e => s.symbols.silent(e.sym)) && r.any { case _: TypeF.SelfTypeF[?] => true }
       case _ => false
-    def performs(body: SymbolId) = s.known.tables.get(body).orElse(s.tables.get(body)).exists(
+    def performs(body: SymbolId) = s.tableOf(body).exists(
       _.entries.exists((e, sites) => s.symbols.silent(e) && !sites.contains(Nil))
     )
     s.symbols.membersOf(cap).exists(m => makes(m) && s.bodies.of(s, Type.TypeRef(data, Nil), m.id).forall(performs))
