@@ -440,9 +440,10 @@ object Trees:
   final case class Ascribed(expr: Tree, tpe: Tree, span: Span) extends Tree
 
   /** In the place of an ascription's type: the expression is a lane of the `par` at `of` (`spec/quantities.md` Rule
-    * Q5.13.e.1). Like a type there it says something of the expression and is no part of its shape ([[bare]]).
+    * Q5.13.e.1). Like a type there it says something of the expression and is no part of its shape ([[bare]]). `whole`: it
+    * is the call after the `par` itself, of a `tabulate` or a `fold`, and not one of several arguments.
     */
-  final case class Lane(of: Span, span: Span) extends Tree
+  final case class Lane(of: Span, span: Span, whole: Boolean = false) extends Tree
 
   /** Whether `t` is a call of a `tabulate`: a `par` before one makes it a lane as a whole, and its steps are what runs in
     * parallel (Rule Q5.13.e.2).
@@ -451,6 +452,17 @@ object Trees:
     t match
       case StaticCall(_, "tabulate", Some(_), _) => true
       case _                                     => false
+
+  /** Whether `t` is a call of a `fold`, in whatever form: a `par` before one makes it a lane as a whole, and the rounds of
+    * its loops are what runs in parallel (Rule Q5.13.e.3).
+    */
+  def folds(t: Tree): Boolean =
+    t match
+      case Apply(Ident("fold", _), _, _)     => true
+      case MethodCall(_, "fold", Some(_), _) => true
+      case StaticCall(_, "fold", Some(_), _) => true
+      case Pipe(_, rhs, _)                   => folds(rhs)
+      case _                                 => false
 
   /** In the place of an ascription's type: the expression is an `unfold` of data type `of`, written out as a call that
     * calls itself, since `why`, at `span` (`fixed.typer.Unfolding`).

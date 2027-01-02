@@ -21,16 +21,20 @@ object CliParser:
   private val retiredCommands: Set[String] = Set("verify")
   private val reservedCommands: Set[String] = builtCommands ++ plannedCommands ++ retiredCommands
 
-  private val boolModeFlags: Set[String] = Set(
+  private[cli] val boolModeFlags: Set[String] = Set(
     "--no-specialise",
     "--no-ownership-clones",
     "--no-frames",
     "--no-fusion",
+    "--fuse-imports",
     "--no-scalar",
     "--no-step-copies",
     "--no-parallel",
     "--no-flat-values",
-    "--no-recursive-inline"
+    "--no-recursive-inline",
+    "--no-loans",
+    "--no-frame-reuse",
+    "--no-local-clauses"
   )
 
   private val equalsShipFlags: Set[String] =
@@ -70,12 +74,16 @@ object CliParser:
       noOwnership: Boolean = false,
       noFrames: Boolean = false,
       noFusion: Boolean = false,
+      fuseImports: Boolean = false,
       noScalar: Boolean = false,
       noStepCopies: Boolean = false,
       noParallel: Boolean = false,
       noFlatValues: Boolean = false,
       constantSteps: Int = Constants.defaultSteps,
       noRecursiveInline: Boolean = false,
+      noLoans: Boolean = false,
+      noFrameReuse: Boolean = false,
+      noLocalClauses: Boolean = false,
       maxStepInlineSize: Option[Int] = None,
       budget: Option[Int] = None,
       proverSteps: Option[Long] = None,
@@ -98,13 +106,16 @@ object CliParser:
         ownership = !noOwnership,
         frames = !noFrames,
         fusion = !noFusion,
+        fuseImports = fuseImports,
         scalar = !noScalar,
         parallel = !noParallel,
         flat = !noFlatValues,
         recursiveInline = !noRecursiveInline,
         steps = steps,
         internal = !ship.stats,
-        loans = !ship.dev
+        loans = !noLoans && !ship.dev,
+        frameReuse = !noFrameReuse,
+        localClauses = !noLocalClauses
       )
 
     def common: CommonOptions =
@@ -173,10 +184,14 @@ object CliParser:
           |  --no-ownership-clones   Disable non-fip ownership clones
           |  --no-frames             Keep cells on the heap
           |  --no-fusion             Disable unfold/fold fusion
+          |  --fuse-imports          Fuse lists with copies of imported packages' code (packages)
           |  --no-scalar             Disable scalar replacement
           |  --max-step-inline-size=<n>  Bound optional closure step copies
           |  --no-step-copies        Disable optional closure step copies
           |  --no-recursive-inline   Disable bounded recursive inlining
+          |  --no-local-clauses      Keep the continuation of every handler in cells
+          |  --no-loans              Let no frame cell borrow
+          |  --no-frame-reuse        Rebuild no frame cell in place
           |  --no-parallel           Run every loop on one thread
           |  -h, --help              Show this help message""".stripMargin
       case Some("ship") =>
@@ -204,7 +219,8 @@ object CliParser:
           |  --warn-parameter-specificity=<off|default|all>, --no-warn-parameter-specificity
           |  --no-specialise, --budget <n>, --no-ownership-clones, --no-frames,
           |  --no-fusion, --no-scalar, --max-step-inline-size=<n>, --no-step-copies,
-          |  --no-recursive-inline, --no-parallel
+          |  --no-recursive-inline, --no-local-clauses, --no-loans, --no-frame-reuse,
+          |  --no-parallel
           |  -h, --help              Show this help message""".stripMargin
       case Some("link") =>
         """usage: fixed link <app-dir or file.fixed> [dependency-dir...] [-o <out>] [--explain-selection] [options]
@@ -243,7 +259,7 @@ object CliParser:
           |  --budget <n>            Clone budget (also --budget=<n>)
           |  --no-ownership-clones, --no-frames, --no-fusion, --no-scalar,
           |  --max-step-inline-size=<n>, --no-step-copies, --no-recursive-inline,
-          |  --no-parallel
+          |  --no-local-clauses, --no-loans, --no-frame-reuse, --no-parallel
           |  -h, --help              Show this help message
           |
           |Ship-only options:
@@ -411,11 +427,15 @@ object CliParser:
       case "--no-ownership-clones"                      => Right(flags.copy(noOwnership = true))
       case "--no-frames"                                => Right(flags.copy(noFrames = true))
       case "--no-fusion"                                => Right(flags.copy(noFusion = true))
+      case "--fuse-imports"                             => Right(flags.copy(fuseImports = true))
       case "--no-scalar"                                => Right(flags.copy(noScalar = true))
       case "--no-step-copies"                           => Right(flags.copy(noStepCopies = true))
       case "--no-parallel"                              => Right(flags.copy(noParallel = true))
       case "--no-flat-values"                           => Right(flags.copy(noFlatValues = true))
       case "--no-recursive-inline"                      => Right(flags.copy(noRecursiveInline = true))
+      case "--no-loans"                                 => Right(flags.copy(noLoans = true))
+      case "--no-frame-reuse"                           => Right(flags.copy(noFrameReuse = true))
+      case "--no-local-clauses"                         => Right(flags.copy(noLocalClauses = true))
       case "--explain-memory"                           => Right(flags.copy(explainMemory = true))
       case "--explain-effects"                          => Right(flags.copy(explainEffects = true))
       case "--explain-cardinality"                      => Right(flags.copy(explainCardinality = true))

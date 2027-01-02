@@ -54,7 +54,7 @@ object Typer:
       case Trees.Interpolated(_, args, _) =>
         (typedAll(s, args)._1, Type.TypeRef(s.symbols.prelude("String"), Nil))
       case Trees.Pipe(lhs, rhs, span)           => typedPipe(s, lhs, rhs, span)
-      case Trees.Ascribed(e, _: Trees.Lane, _)  => Effects.lane(s)(typedExpr(_, e, pt))
+      case Trees.Ascribed(e, l: Trees.Lane, _)  => Effects.lane(s, l.whole && Trees.folds(e))(typedExpr(_, e, pt))
       case Trees.Ascribed(e, b: Trees.Built, _) => typedUnfolded(s, e, b, pt)
       case t: Trees.Ascribed                    =>
         val (s1, ty) = Ascriptions.typed(s, t)
@@ -361,24 +361,25 @@ object Typer:
 
   /** `x.m(args)` (or `C.m(x, args)`, `only` being `C`) on a numeric literal not solved yet, whose
     * `Numeric` lacks `m` (Rule 5.7): the capabilities of the literal's default type that declare `m`
-    * (or `C`, where the default type has it) become bounds of its variable, and the call is typed
+    * (else the one in scope that does; or `C`) become bounds of its variable, and the call is typed
     * through them. A later use may still solve the variable; the type it is solved to, or the
     * default, must satisfy them (a deferred [[BoundCheck]], `T010` at the call).
     *
-    * ponytail: a capability with arguments is left out (`T001`): the deferred check compares the
+    * ponytail: a capability with arguments or a `Part` is left out (`T001`): the deferred check compares the
     * capability alone, so `i64 satisfies Conv of u8` would let a later `u8 satisfies Conv of u16`
     * through. Admitting them needs the arguments checked at the solution.
     */
   private def literalMember(s1: TyperState, t: Trees.MethodCall, resolved: Type, only: Option[SymbolId])(using
       ctx: Context
   ): Option[(TyperState, Type)] =
-    def plain(c: SymbolId) = s1.symbols.typeParamsOf(c).isEmpty
+    def plain(c: SymbolId) = s1.symbols.typeParamsOf(c).isEmpty && !Members.implicitPart(s1.symbols, c)
+    def inScope = Members.introducing(s1, t.method) match
+      case one @ List(_) => one
+      case _             => Nil
     for
       case Type.TypeVar(id) <- Some(resolved)
       default <- s1.unifier.defaults.get(id)
-      ids = only.fold(Members.declaring(s1, default, t.method))(c =>
-        List(c).filter(Satisfaction.holds(s1, default, _, Nil).nonEmpty)
-      )
+      ids = only.fold(Some(Members.declaring(s1, default, t.method)).filter(_.nonEmpty).getOrElse(inScope))(List(_))
       caps = ids.filter(plain)
       if caps.nonEmpty
       bounded =

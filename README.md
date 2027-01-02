@@ -99,6 +99,8 @@ Compile dependencies first. For example, after `fixed compile lib -o out/lib`, a
 
 After an edit that leaves the public declarations of a library as they were, or adds one, compile only the library and link again: the packages that import it stay valid. If a declaration they were compiled against has changed, the link stops with `L001`, names it, and they must be compiled again ([Rule CM7.1.a](spec/compilation_model.md#71-interface-tier-rule-cm71)).
 
+`fixed compile app -o out/app --fuse-imports` copies the functions of imported packages by which a list of the application fuses, so that a `--dev` link does not build the list either. The importer is then stale also when a body that it copied changes ([Rule CM7.3.a](spec/compilation_model.md#73-body-tier-rule-cm73)).
+
 ### Linking and representation selection
 
 ```sh
@@ -138,7 +140,7 @@ A WebAssembly target needs [wasi-sdk](https://github.com/WebAssembly/wasi-sdk): 
 
 A GPU target needs ROCm (`hipcc`, `llvm-link`, `opt`, `llc`, `ld.lld`) and a `gfx` target; `--gpu-arch` names it (`rocminfo` supplies the first one when absent) and `--hipcc` overrides the host compiler. The program runs as one work item with a device arena and gives the output and exit status of its native build; `--stats` and checked builds are refused with `error[B004]`. See [Compilation targets](https://fixed.constructive.dev/compiler/compilation-targets.html).
 
-`--no-specialise` builds no clones beyond the mandatory ones. `--prover-steps=N` sets the static prover's budget per prop. `--constant-steps=N` limits the steps that the compiler runs to compute one constant (5,000,000 by default). `ship --dev` compiles the program without optimisation, for the time while you work on it: a build takes 60 to 75 % of the time, and the program runs about four times slower. `ship` keeps the compiled C runtime in `~/.cache/fixed` (`$XDG_CACHE_HOME/fixed` where that is set), which is safe to delete at any time, and leaves nothing beside the executable: it works in a directory under `$TMPDIR` that it removes. `ship --save-temps` writes the LLVM IR, the runtime's source and its bitcode beside the executable instead. `ship --stats` builds the runtime's counters into the executable (`FIXED_RT_STATS=1` prints them). An executable computes the elements of a large array (`tabulate`) on several threads, with the result of the sequential loop: `--no-parallel` builds one that never does, and `FIXED_RT_LANES=n` sets the number of threads of a run. A program has a native stack of 16 MiB; for a deeper recursion `FIXED_RT_STACK=n` makes it `n` MiB, and 0 leaves it on the stack the system gives. `--budget <n>`, `--no-ownership-clones`, `--no-flat-values` (a record or variant of 65 to 512 bits is then a cell and not plain values), `--no-frames`, `--no-fusion` and `--no-scalar` are for measurement. `--max-step-inline-size=N` bounds optional copies for known closures to functions of at most N Core lets (32 by default), and `--no-step-copies` turns those optional copies off; known callbacks on derived `fold`, `unfold` and `unfoldN` of a statically known data type are still specialised without a closure or indirect call in every mode.
+`--no-specialise` builds no clones beyond the mandatory ones. `--prover-steps=N` sets the static prover's budget per prop. `--constant-steps=N` limits the steps that the compiler runs to compute one constant (5,000,000 by default). `ship --dev` compiles the program without optimisation, for the time while you work on it: a build takes 60 to 75 % of the time, and the program runs about four times slower. `ship` keeps the compiled C runtime in `~/.cache/fixed` (`$XDG_CACHE_HOME/fixed` where that is set), which is safe to delete at any time, and leaves nothing beside the executable: it works in a directory under `$TMPDIR` that it removes. `ship --save-temps` writes the LLVM IR, the runtime's source and its bitcode beside the executable instead. `ship --stats` builds the runtime's counters into the executable (`FIXED_RT_STATS=1` prints them). An executable computes the elements of a large array (`tabulate`) on several threads, with the result of the sequential loop: `--no-parallel` builds one that never does, and `FIXED_RT_LANES=n` sets the number of threads of a run. A program has a native stack of 16 MiB; for a deeper recursion `FIXED_RT_STACK=n` makes it `n` MiB, and 0 leaves it on the stack the system gives. `--budget <n>`, `--no-ownership-clones`, `--no-flat-values` (a record or variant of 65 to 512 bits is then a cell and not plain values), `--no-frames`, `--no-loans` (no frame cell borrows), `--no-frame-reuse` (none is rebuilt in place), `--no-local-clauses` (every handler that resumes saves its continuation), `--no-fusion` and `--no-scalar` are for measurement. `--max-step-inline-size=N` bounds optional copies for known closures to functions of at most N Core lets (32 by default), and `--no-step-copies` turns those optional copies off; known callbacks on derived `fold`, `unfold` and `unfoldN` of a statically known data type are still specialised without a closure or indirect call in every mode.
 
 ### Planned commands
 
@@ -482,12 +484,12 @@ reports the changes no test notices. It runs on demand, for the files and suites
 Benchmarks (JMH, `bench/`): `sbt "bench/Jmh/run -prof gc fixed.bench.FrontEndBench"` —
 time of the scanner, the parser, the namer and the typer over `examples/`, with allocation per op.
 
-Runtime benchmarks (`bench/runtime/`): 25 programs, each with its input, its expected output and
+Runtime benchmarks (`bench/runtime/`): 27 programs, each with its input, its expected output and
 a C version of the same algorithm (`bench/runtime/c/`). `bench/runtime/run.sh` builds and runs
 them and writes a report to `target/bench-runtime/`. `REPORT_DIR=docs/baselines` writes it to
 `docs/baselines/` instead, to keep a milestone baseline. The latest runtime report is
-[`docs/baselines/runtime-2026-12-29-site.md`](docs/baselines/runtime-2026-12-29-site.md),
-measured at commit `5469326e`; the [benchmarks guide](https://fixed.constructive.dev/benchmarks.html)
+[`docs/baselines/runtime-2027-01-02-walks.md`](docs/baselines/runtime-2027-01-02-walks.md),
+measured at commit `eea7af72`; the [benchmarks guide](https://fixed.constructive.dev/benchmarks.html)
 summarises the results.
 
 Language comparison ([`bench/languages/`](bench/languages/README.md)): nine workloads in Fixed, C, Rust,

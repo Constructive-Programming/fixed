@@ -49,7 +49,7 @@ private[parsing] object ExprParsers:
     if s1.current.kind != TokenKind.PipeForward then (s1, lhs)
     else
       val (s2, rhs) = parseOrExpr(s1.advance)
-      pipeFrom(s2, Trees.Pipe(lhs, rhs, span(lhs.span, rhs.span)))
+      pipeFrom(s2, Lanes.piped(lhs, rhs, span(lhs.span, rhs.span)))
 
   private[parsing] def parseOrExpr(s0: ParserState)(using Reporter): Parsed[Tree] =
     parseLeftAssoc(s0)(parseAndExpr) {

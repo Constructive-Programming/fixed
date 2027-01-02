@@ -67,8 +67,8 @@ pub fn loud(n: u64) -> List of u64 with Console =
   private def app(e: String): String =
     s"\nfn main() -> () with Console + Diverge = Console.printLine(($e).show())\n"
 
-  /** The output, cells on the heap and cells in frames of `e` in a package of its own, linked for release and for
-    * development, and of the sources as one unit.
+  /** The output, and the cells on the heap and in frames, of `e` in a package of its own, linked for release and for
+    * development, of the sources as one unit, and of the package compiled with `--fuse-imports`, linked for development.
     */
   private def three(at: Path, e: String): List[(String, Long)] =
     def cells(r: (String, Map[String, Long])) = (r._1, r._2("allocs") + r._2("frame_allocs"))
@@ -76,26 +76,33 @@ pub fn loud(n: u64) -> List of u64 with Console =
     compile(at, "app", s"use lib.{$names}\nuse std.io.Console\n${app(e)}", List("lib"))()
     compile(at, "one", s"use std.io.Console\n${lib.replace("pub ", "")}${app(e)}")()
     val packages = List("app", "lib")
-    List(cells(ran(at, packages)), cells(ran(at, packages, "--dev")), cells(ran(at, List("one"))))
+    compile(at, "copies", s"use lib.{$names}\nuse std.io.Console\n${app(e)}", List("lib"), List("--fuse-imports"))()
+    List(
+      cells(ran(at, packages)),
+      cells(ran(at, packages, "--dev")),
+      cells(ran(at, List("one"))),
+      cells(ran(at, List("copies", "lib"), "--dev"))
+    )
 
   private def fuses(what: String, e: String): Unit =
     dir.test(s"Rules CM8.7, 7.4.b.1: $what: no list, as in one unit"): at =>
-      val List(release, dev, one) = three(at, e).runtimeChecked
-      assertEquals(List(release._1, dev._1), List(one._1, one._1))
+      val List(release, dev, one, copies) = three(at, e).runtimeChecked
+      assertEquals(List(release._1, dev._1, copies._1), List(one._1, one._1, one._1))
       assertEquals(release._2, one._2, "the cells of one unit")
       assert(dev._2 >= release._2 + 100, s"$dev $release")
+      assert(copies._2 <= release._2 + 5, s"Rule CM7.3.a: $copies $release")
 
   private def builds(what: String, e: String): Unit =
     dir.test(s"Rules CM8.7, 7.4.b.1: $what: the list is built, as in one unit"): at =>
-      val List(release, dev, one) = three(at, e).runtimeChecked
-      assertEquals(List(release._1, dev._1), List(one._1, one._1))
+      val List(release, dev, one, copies) = three(at, e).runtimeChecked
+      assertEquals(List(release._1, dev._1, copies._1), List(one._1, one._1, one._1))
       assertEquals(release._2, one._2, "the cells of one unit")
 
   /** A structure that one unit does not build, and a link does. */
   private def apart(what: String, e: String): Unit =
     dir.test(s"Rule CM8.7: $what: it is built where packages meet"): at =>
-      val List(release, dev, one) = three(at, e).runtimeChecked
-      assertEquals(List(release._1, dev._1), List(one._1, one._1))
+      val List(release, dev, one, copies) = three(at, e).runtimeChecked
+      assertEquals(List(release._1, dev._1, copies._1), List(one._1, one._1, one._1))
       assert(one._2 < release._2 && release._2 <= dev._2, s"$one $release $dev")
 
   private val plus = "(0, (a, x) -> a.wrappingMul(5).wrappingAdd(x))"

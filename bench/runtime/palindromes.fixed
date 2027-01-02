@@ -1,0 +1,45 @@
+// Palindromes: how many of the numbers below n read the same backwards in base 10. The digits of each are a list, which
+// is turned round in its own cells and then compared with a second list of them.
+// Measures cells on the frame that another function takes apart and builds again in place (spec/memory_management.md
+// Rules PR6.3.b and MM11.4): both lists of a number lie on the frame of `palindrome`, and turning one round allocates
+// nothing.
+// Size: n numbers; input: n (500,000)
+use std.io.Console
+
+// The sizes: each line of standard input is a number (0 if it is not one).
+data Parsed of (E, A):
+    Ok(value: A)
+    Err(error: E)
+Parsed satisfies Result:
+    Ok as ok
+    Err as err
+fn parse(s: String) -> is Result of (ParseError, u64) = u64.parse(s)
+fn readSize() -> u64 with Console + Decode = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
+
+data Digits:
+    End
+    Digit(value: u64, rest: Digits)
+
+// The digits of n, the last one first; none for 0.
+fn digits(n: u64) -> Digits =
+    Digits.unfold(n, (m, build) -> if m == 0: Digits.End else: Digits.Digit(m % 10, build(m / 10)))
+
+rec fn same(a: Digits, b: Digits) -> bool =
+    match a:
+        Digits.End => true
+        Digits.Digit(x, xs) =>
+            match b:
+                Digits.End => false
+                Digits.Digit(y, ys) => x == y && same(xs, ys)
+
+// Whether `left`, turned round in front of `turned`, is `all`.
+rec fn mirrors(left: Digits, turned: Digits, all: Digits) -> bool =
+    match left:
+        Digits.End => same(turned, all)
+        Digits.Digit(d, rest) => mirrors(rest, Digits.Digit(d, turned), all)
+
+fn palindrome(n: u64) -> bool = mirrors(digits(n), Digits.End, digits(n))
+
+fn main() -> () with Console + Decode =
+    Console.printLine(
+        FoldingSequence.indices(readSize()).fold(0, (acc, i) -> if palindrome(i): acc.wrappingAdd(1) else: acc).show())

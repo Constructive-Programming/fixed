@@ -1,0 +1,31 @@
+// Cells that are built only to be read: the determinant of a 3 by 3 matrix of u64, nine words and so too wide to be
+// passed as words (Rule CM3.9), built by one function and read by another. Measures scalar replacement
+// (spec/memory_management.md Rule MM3.4): each read takes the value the field was given, and no matrix is built, on the
+// frame or on the heap.
+// Each matrix is built from the determinant before it, so that the loop has no closed form.
+// Size: n matrices, each used once; input: n (2,000,000)
+use std.io.Console
+
+// The sizes: each line of standard input is a number (0 if it is not one).
+data Parsed of (E, A):
+    Ok(value: A)
+    Err(error: E)
+Parsed satisfies Result:
+    Ok as ok
+    Err as err
+fn parse(s: String) -> is Result of (ParseError, u64) = u64.parse(s)
+fn readSize() -> u64 with Console + Decode = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
+
+data Matrix:
+    Matrix(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64, i: u64)
+
+fn make(n: u64) -> Matrix =
+    Matrix.Matrix(n, 1, 2, 3, n.wrappingAdd(4), 5, 6, 7, n.wrappingAdd(8))
+
+fn determinant(m: Matrix) -> u64 =
+    m.a.wrappingMul(m.e.wrappingMul(m.i).wrappingSub(m.f.wrappingMul(m.h)))
+        .wrappingSub(m.b.wrappingMul(m.d.wrappingMul(m.i).wrappingSub(m.f.wrappingMul(m.g))))
+        .wrappingAdd(m.c.wrappingMul(m.d.wrappingMul(m.h).wrappingSub(m.e.wrappingMul(m.g))))
+
+fn main() -> () with Console + Decode =
+    Console.printLine(FoldingSequence.indices(readSize()).fold(0, (acc, i) -> determinant(make(acc.wrappingAdd(i)))).show())

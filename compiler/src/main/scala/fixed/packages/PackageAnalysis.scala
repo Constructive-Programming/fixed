@@ -1,7 +1,7 @@
 package fixed.packages
 
 import fixed.ast.{ResumptionKind, Tree, Trees}
-import fixed.backend.{Analysed, Need, ParamEscape}
+import fixed.backend.{Analysed, ImportFusion, Need, ParamEscape}
 import fixed.core.{Cardinality, SymKind, SymbolId, SymbolTable, SymbolicTerm, Type, render}
 import fixed.json.ArtifactJson
 import fixed.prover.{PropStatus, PropVerdict}
@@ -36,7 +36,10 @@ object PackageAnalysis:
       open = unit.props.count(_.status == PropStatus.Open),
       failed = unit.props.count(_.status == PropStatus.Failed)
     )
-    val depHashes = deps.map(d => d.name -> d.declarations).toMap
+    val depHashes = deps.map { d =>
+      val copied = analysed.flatMap(_.copied.get(d.name)).getOrElse(Set.empty)
+      d.name -> (d.declarations ++ copied.map(f => InterfaceTier.body(f) -> d.bodies(f)))
+    }.toMap
     val bodyTier =
       if !manifest.shipBodies then None
       else
@@ -68,6 +71,9 @@ object PackageAnalysis:
       choicePoints = choicePoints,
       usageSummaries = usageSummaries,
       referenceCosts = Nil,
+      bodies = bodyTier.flatMap(_.fuse).fold(Map.empty)(f =>
+        ImportFusion.copyable(f.early, exports.fns.map(_.name).toSet).view.mapValues(EarlyCodec.hashOf).toMap
+      ),
       propCounts = propCounts,
       effectImports = imports(unit.symbols, _ == SymKind.Effect)
     )

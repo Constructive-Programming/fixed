@@ -40,7 +40,8 @@ cause of noise, the alignment of the code, and not over others, such as the orde
 | [One store of proofs per compile](#one-store-of-proofs-per-compile) | a check after an edit at least 20% faster, a first check no slower | kept: 31.8% faster on `mri_sense` |
 | [One visit of each function for its depth](#one-visit-of-each-function-for-its-depth) | the two packages that did not finish compile, no other code changes | kept: over 600 s to 15 s, and over 45 s to 20 s |
 | [Proofs kept between compiles](#one-store-of-proofs-per-compile) | the same | not built: no process lives longer than a compile |
-| [Work on the prelude done once](#work-on-the-prelude-done-once) | build time in a warm process within 3% of `d8ae99c0` on average, none above 10%, LLVM code unchanged | kept: 12.4% to 0.6% above on `main` at `dc6e774e`, or 4.3% without `mri_sense`, which became a third faster; one program is still above 10%, by 14.7% |
+| [Work on the prelude done once](#work-on-the-prelude-done-once) | build time in a warm process within 3% of `d8ae99c0` on average, none above 10%, LLVM code unchanged | kept: 14.4% to 2.0% above on `main` at `fbca6f18`, or 5.8% without `mri_sense`, which became a third faster; two programs are still above 10%, by 26.0% and 16.2% |
+| [Recursion through a partner](#recursion-through-a-partner) | one subset sum at least 15% faster with fewer instructions, a second program that gains or stays, text and build time within 5% and 3% on average | kept: 56.9% and 56.4% faster, 41% fewer instructions; `fork` of the continuations 23% faster |
 
 ## Digits at the end of a text
 
@@ -421,6 +422,20 @@ Peak memory of a fold over 5,000,000 numbers that crosses two packages, the same
 | `upto(n)` of the library, folded in the application | 154 MB | 9 MB |
 | `sum(indices(n))`, `sum` of the library | 154 MB | 9 MB |
 
+**At the importer.** Since 2027-01-02 the compile of a package does the same with `--fuse-imports`
+([`backend/ImportFusion.scala`](../../compiler/src/main/scala/fixed/backend/ImportFusion.scala), Rule CM7.3.a of
+`spec/compilation_model.md`), for links that do not compile the program as one. The same three programs in a `--dev` link
+take 10 MB with the option and 159 MB without it, and print the same. For the third one, a compile of the application
+takes 145 ms with the option and 141 ms without it, and its `--dev` link 83 and 81 ms (medians of 28, one warm JVM on four
+cores).
+
+**Checks in a package linked as compiled.** Since 2027-01-02 a failed check of a package aborts, as another package may
+handle it (`spec/effects.md` §3.6, "Compilation"), so its code tests for an abort after each check. A library that only
+sums 3,000,000 numbers of a list and loops 100,000,000 times over a checked sum takes 421 ms and not 302 ms in a `--dev`
+link (medians of 30 runs on a noisy machine; the fastest runs are 400 and 213 ms). That is close to the worst case. A
+release link that compiles the program as one has no such test unless the program handles an arithmetic effect, and is no
+slower. Not done: a branch from the failed check straight to the way out, with no test on the other path.
+
 Time to compile and link `numbers` (`bench/packages/times.py`, 10 rounds, median of each step, mean over the steps, on a
 busy machine), as a ratio to the compiler before. The control is a second copy of the compiler before:
 
@@ -462,9 +477,14 @@ that is the noise.
 
 - **`stream_names`** filters a stream of users, each with a list of three names that is read twice. The list is
   `[u.login, u.full, u.mail]` and its readers are folds, as the language asks.
+  Since then its 10,998 `dup`s are gone too: two parameters of the fused loop that hold the same value are one
+  ([streams](streams.md#lanes-without-chunks)).
 - **`folders`** walks a tree and carries the names of the folders above. Nothing is counted any more, yet the program
   runs more instructions: a heap cell comes from the free list in a few, while the walk now saves and restores the frame
   at each entry, for the files too, which build no cell.
+  **Gone since (2027-01-02):** a path that built nothing on the frame does not reset it, and the files are such paths. The
+  program runs 250.5 M instructions, 22% fewer than in the table and 16% fewer than without the pass, and 16% fewer
+  cycles than without it (25 runs in random order). No other program of CI outside imaging changed.
 - **`scopes`**, an interpreter, is refused. Its `let` evaluates the body in tail position, and a frame cell would have to
   outlive that call. The bindings of its `sum` are in no tail call, but go to the same parameter of `eval`, which the
   `let` stores in a cell on the heap, so they are refused too.
@@ -688,34 +708,39 @@ What changed, with no feature removed:
   takes 2. A test in `EffectTableSuite` has such a chain.
 - A range goal that a later round asks for again is looked up as it is, and not numbered, printed and hashed first.
 
-Medians of 21 rounds in random order (15 for `filter_chain` and `queens`, 7 for `mri_sense`), on four fixed processors of
-a shared machine. Base is `main` at `dc6e774e`, and "after" is this work merged with it. The sources are those of each
+Medians of 15 rounds in random order (7 for `filter_chain` and `queens`, 3 for `mri_sense`), on four fixed processors of
+a shared machine that others used at the time. Base is `main` at `fbca6f18`, and "after" is this work merged with it. The sources are those of each
 commit. Changes are the medians of the ratios to `d8ae99c0` in each round.
 
 | Program | Base, time | After, time | `d8ae99c0`, MB | Base, MB | After, MB |
 |---|---:|---:|---:|---:|---:|
-| `runtime/rbset` | +8.1% | +3.4% | 187 | 236 | 187 |
-| `runtime/nat_loop` | +10.5% | +3.7% | 103 | 173 | 123 |
-| `runtime/generic_sum` | +13.8% | +4.6% | 186 | 289 | 221 |
-| `runtime/strings` | +11.6% | +3.0% | 103 | 169 | 113 |
-| `runtime/tree_twice` | +11.3% | +4.9% | 148 | 232 | 168 |
-| `languages/kernels` | +9.6% | +3.9% | 119 | 193 | 139 |
-| `comparison/subset-sum/effects` | +10.5% | +2.1% | 109 | 177 | 123 |
-| `comparison/continuations/effects` | +17.6% | +5.6% | 131 | 222 | 141 |
-| `comparison/continuations/extended/effects` | +26.0% | +14.7% | 199 | 342 | 227 |
-| `imaging/filter_chain` | +17.6% | +2.0% | 578 | 808 | 573 |
-| `queens_lowbit_handlers_tabulate` | +3.1% | -0.2% | 5,245 | 5,631 | 5,572 |
-| `imaging/mri_sense` | +10.5% | -32.6% | 14,703 | 16,058 | 8,499 |
-| Geometric mean | +12.4% | +0.6% | | | |
-| The same without `mri_sense` | | +4.3% | | | |
+| `runtime/rbset` | +3.7% | +0.6% | 187 | 236 | 183 |
+| `runtime/nat_loop` | +8.2% | +3.7% | 103 | 172 | 120 |
+| `runtime/generic_sum` | +16.5% | +5.5% | 186 | 288 | 215 |
+| `runtime/strings` | +11.1% | +2.5% | 103 | 168 | 111 |
+| `runtime/tree_twice` | +14.4% | +4.9% | 148 | 231 | 163 |
+| `languages/kernels` | +14.5% | +8.2% | 118 | 191 | 139 |
+| `comparison/subset-sum/effects` | +16.0% | +4.0% | 108 | 184 | 132 |
+| `comparison/continuations/effects` | +44.6% | +26.0% | 129 | 235 | 155 |
+| `comparison/continuations/extended/effects` | +33.7% | +16.2% | 196 | 351 | 237 |
+| `imaging/filter_chain` | +11.6% | -5.7% | 575 | 810 | 578 |
+| `queens_lowbit_handlers_tabulate` | -3.2% | +0.6% | 5,264 | 5,279 | 5,408 |
+| `imaging/mri_sense` | +9.0% | -31.5% | 14,699 | 16,157 | 8,551 |
+| Geometric mean | +14.4% | +2.0% | | | |
+| The same without `mri_sense` | | +5.8% | | | |
 
-**What is left.** `continuations/extended/effects` is still 14.7% above `d8ae99c0`. Since #89 (decimal literals) a call that
+**What is left.** `continuations/effects` was 5.6% above `d8ae99c0` on `main` at `dc6e774e`, and the mean 0.6%. Then
+[recursion through a partner](#recursion-through-a-partner) came, which makes the program faster and its LLVM code 1.8
+times as long (1,349 to 2,434 lines), and clang needs 68% more instructions for it. A second run on a busier machine gave
+22.3% for it, and 26.2% for `continuations/extended/effects`.
+
+`continuations/extended/effects` was 14.7% above before that. Since #89 (decimal literals) a call that
 performs `Overflow` or another arithmetic effect under a condition has an entry in the table of its function, which each
 caller tries to prove (`EffectTables.call`). The prover decides each goal once in a compile, and the first time is most
 of the cost that is left there.
 
-The LLVM code and the messages of 365 programs of `bench`, `examples` and the test corpus are those of the base, but for
-line numbers of the prelude in seven of them. The binaries of the 45 benchmark cases are the same to the byte.
+The LLVM code and the messages of 375 programs of `bench`, `examples` and the test corpus are those of the base, but for
+line numbers of the prelude in seven of them. The binaries of the 55 benchmark cases are the same to the byte.
 
 **A first compile** in a new process types the prelude too, unless the compiler is the native image, which has the typed
 prelude in it ([step 2](incremental-compilation.md#step-2-the-compiler-as-a-native-image-with-the-typed-prelude-in-it)).
@@ -732,7 +757,7 @@ the JVM at `dc6e774e`, and 15 of the native image, which was measured at `580ad1
 **CI compares allocation** of each build, and of the first one in a JVM, with the commit before the change, and blocks
 more than 5% ([the performance gate](../../bench/comparison/README.md#the-performance-gate)).
 
-**Long lists in one function.** Build time in a warm process, ms, for 50, 100, 200 and 400 cells:
+**Long lists in one function.** Build time in a warm process at `dc6e774e`, ms, for 50, 100, 200 and 400 cells:
 
 | Form | `d8ae99c0` | Base | After |
 |---|---|---|---|
@@ -784,3 +809,32 @@ filter. The native artifact includes the raw samples, per-program counters and t
 Both published summaries matched a fresh call to `summarize` in [ci.py](../../bench/comparison/ci.py).
 The front-end job measures individual phases. Its timings also vary between runners, even for the scanner
 and parser, whose sources are identical in the two revisions.
+
+## Recursion through a partner
+
+Base `6b9cb7c6`, on an AMD Ryzen AI Max+ 395. The figures are in
+[recursion-2027-01-01-walks.md](../baselines/recursion-2027-01-01-walks.md).
+
+On the hosted runner Goose won both subset sums. Its C was built here with and without each of two things: the tests for
+a leaf that Goose writes before a call of itself, and GCC's recursive inlining. Either one gives the gain. Without both
+the program runs 307 million instructions, with one of them 263 or 235. With Goose's tests, GCC inlines no recursion
+here. Clang does neither for Rust or for Fixed.
+
+`RecursiveInline` was to do this for Fixed, and skipped both programs for two reasons. Neither calls itself directly: the
+closure of the `fold` calls itself through the function that dispatches it, and the code after an operation through the
+copy that it is of. And both pass on a part of a list, which the pass refused. Now the body of such a partner first takes
+the place of its calls. For such a function, parts of a list or a tree are allowed, and each call left over tests for a
+leaf. The pass therefore runs after `LocalClauses`, which makes the second kind of partner, and still before counts.
+
+Tried and refused:
+
+- Expansion without the tests for a leaf: 370 and 386 million instructions, more than the base. How many calls it saves
+  depends on the depth modulo the levels expanded.
+- Expansion of every walk of a tree, also one that calls itself directly (from `kryptt/inline-tree-walks`). On one lane
+  `bintrees` and `scratch_tree` gained 15% and 17%, but `bintrees` lost 36% on four lanes, and the report no longer said
+  why two calls run in order (Rule Q5.13.d).
+- Forks at all levels of the joined subset sum, without the tests for a leaf: text +28.8%, and slower on one lane.
+
+The direct program had been 15% faster here and 6.8% slower on the hosted runner from `d8ae99c0` to `3f87ccf6`. Its hot
+function is the same to the last instruction in both and only starts at another address. Over 8 placements both versions
+have the same times, 36 to 39 ms, and 43 to 48 ms where the function starts 32 bytes into a cache line. It was placement.

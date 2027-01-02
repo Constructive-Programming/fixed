@@ -267,7 +267,9 @@ final case class InterfaceTier(
     usageSummaries: UsageSummaries,
     referenceCosts: List[ReferenceCostEntry],
     propCounts: PropCounts,
-    effectImports: Map[String, String] = Map.empty
+    effectImports: Map[String, String] = Map.empty,
+    /** Of each public function whose code an importer may copy, the hash of that code (Rule CM7.3.a). */
+    bodies: Map[String, String] = Map.empty
 ):
 
   /** The part of this interface that the compile of an importer is given (`spec/compilation_model.md` Rule CM7.1.a). It
@@ -336,7 +338,13 @@ final case class InterfaceTier(
       free.map(s => s"${s.typeName} satisfies ${(s.capName :: s.capArgs).mkString(" ")}" -> s.contentHash) :+
       ("satisfactions of other types" -> ArtifactJson.sha256(of(s => !types(s.typeName))))).toMap
 
+  /** [[declarations]], and the code that an importer may have copied. */
+  def now: Map[String, String] = declarations ++ bodies.map((f, hash) => InterfaceTier.body(f) -> hash)
+
 object InterfaceTier:
+
+  /** What an importer records a copy of function `f` under. */
+  def body(f: String): String = s"body of $f"
 
   /** The first declaration that an importer `recorded` and that is not in `current` as it was. One more is no change. */
   def changed(recorded: Map[String, String], current: Map[String, String]): Option[String] =

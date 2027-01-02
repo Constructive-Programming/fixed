@@ -37,7 +37,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * through its table, which drops the parsed value through its witness: a `Parsed of (ParseError,
     * u64)`, 9 bytes, so a cell, whose layout its arguments' witnesses decide in the baseline version
     * ([[Accessors]]). So 2 in the benchmarks whose input has two lines, 1 in `acc_loop`,
-    * `bintrees`, `inversions`, `rbset`, `strings`, `temps` and `tree_twice`, and nothing more in any
+    * `bintrees`, `inversions`, `rbset`, `strings`, `temps`, `determinant` and `tree_twice`, and nothing more in any
     * benchmark whose values of parameter type are all immediates.
     *
     * Fused sites ([[Fusion]], Rule 7.4.b.1) build no list, and their loops
@@ -88,6 +88,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "acc_loop" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "points" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 1000000L, 0L)),
     "temps" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
+    "determinant" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
+    "palindromes" -> (List(2888889L, 0L, 0L, 0L), List(0L, 2888889L, 0L, 0L)),
     "scratch_tree" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "closures" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 16L + 200000L * 16)),
     "generic_sum" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
@@ -130,8 +132,9 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * fact the design fixes; each ends with its
     * printed string, 1, and reading its sizes costs 1 per line of input (the line; a `Parsed` is its words, Rule
     * CM3.9). Fully fused ([[Fusion]]): `nat_loop`, `list_pipeline`, `fail_chain`, `fresh_map`, `generic_chain`,
-    * `acc_loop`, `records` and `temps` allocate nothing else: no list, no layer, no closure, and a record is its words
-    * (`Acc`, `Order`, `Box3`). A tree that is kept costs one cell per `Node` (a `Leaf` is static): its
+    * `acc_loop` and `records` allocate nothing else: no list, no layer, no closure, and a record is its words
+    * (`Acc`, `Order`). `determinant`'s matrices are only read, so none is built ([[ScalarReplace]]); `temps` builds one
+    * per step, on the frame. `palindromes` has 2,888,889 digits, each a layer and a cell in two lists. A tree that is kept costs one cell per `Node` (a `Leaf` is static): its
     * `unfold`'s step is inlined and builds no layer ([[Fusion]]): `bintrees` 2^20 − 1, and its line
     * of two numbers, 2 `show`s and 2 `concat`s; `scratch_tree` 20,000 × 63. A list built by
     * `FoldingSequence.indices(n)` and kept costs per element the `Cons` layer and the cell, 2n (the known step passes
@@ -174,7 +177,9 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "rbset" -> (200000L + 2),
     "strings" -> (2L * 1000000 + 2),
     "tree_twice" -> (1000000L + 1000000 + 4),
-    "temps" -> 2L
+    "temps" -> (2000000L + 2),
+    "determinant" -> 2L,
+    "palindromes" -> (4L * 2888889 + 2)
   )
 
   /** Allocations a benchmark adds with `--no-specialise`: the callbacks of `generic_sum`'s
@@ -212,7 +217,9 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "shared_map" -> (2L * 10000 + 200L * 10000, 0L),
     "bintrees" -> ((1L << 20) - 1, (1L << 20) - 1),
     "scratch_tree" -> (20000L * 63, 20000L * 63),
-    "tree_twice" -> (2L * 1000000, 0L)
+    "tree_twice" -> (2L * 1000000, 0L),
+    "temps" -> (2000000L, 2000000L),
+    "palindromes" -> (4L * 2888889, 3888887L)
   )
 
   /** The digits of integers shown, where they are not those printed: `strings` shows each number below 1,000,000, and

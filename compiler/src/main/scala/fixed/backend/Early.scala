@@ -19,9 +19,32 @@ final case class Early(
     arithmetic: Boolean,
     laws: Map[String, String],
     members: Map[String, LinkFusion.Member] = Map.empty
-)
+):
+
+  /** This with its functions `kept` alone, and what it says of them. */
+  private[backend] def only(kept: List[Fn]): Early =
+    val names = kept.map(_.name).toSet
+    val known = names ++ kept.flatMap(Early.variables)
+    val of = types.of.filter((x, _) => known(x))
+    val sources = kept.flatMap(f => Early.atoms(f.body)).collect { case w: Atom.StaticWitness => w.source }.flatten
+      .collect { case Type.PrimType(k) => k }
+    copy(
+      fns = kept,
+      types =
+        Shape.Names(of, types.shapes.view.filterKeys(Early.parts(of.values.toSet ++ sources, types.shapes)).toMap),
+      marks = marks.map((m, xs) => m -> xs.intersect(known)),
+      failures = Map.empty,
+      laws = laws.view.filterKeys(names).toMap,
+      members = members.view.filterKeys(names).toMap
+    )
 
 object Early:
+
+  /** The names of the types that `k` has as parts, with it. */
+  @annotation.tailrec
+  private def parts(from: Set[String], shapes: Map[String, Shape]): Set[String] =
+    val next = from ++ from.flatMap(shapes.get).flatMap(s => s.slots.flatten ++ s.words.flatten ++ s.fields.flatten)
+    if next == from then from else parts(next, shapes)
 
   /** What the names of variables (up to `Cleanup`) or of functions are listed for. */
   enum Mark:
@@ -31,7 +54,7 @@ object Early:
   import Mark.*
 
   /** The sets in which `lower` keeps each fact. */
-  private def kept(lower: Lower): List[(Mark, scala.collection.mutable.Set[String])] = List(
+  private[backend] def kept(lower: Lower): List[(Mark, scala.collection.mutable.Set[String])] = List(
     YieldClosure -> lower.yieldClosures,
     YieldTable -> lower.yieldTables,
     Evidence -> lower.evidenceVars,
@@ -44,7 +67,7 @@ object Early:
     Handler -> lower.handlerCodes
   )
 
-  private def variables(f: Fn): List[String] = (f.params ++ Core.lets(f.body).map(_._1)).map(_.name)
+  private[backend] def variables(f: Fn): List[String] = (f.params ++ Core.lets(f.body).map(_._1)).map(_.name)
 
   /** What a package ships of `fns`, just lowered. */
   def of(fns: List[Fn], lower: Lower, pkg: String): Option[Early] = Option.when(lower.flat) {
@@ -92,14 +115,14 @@ object Early:
     })
 
   /** `a` with the name of a witness's type for the type, and no printer of values, which is not shipped. */
-  private def witness(name: Type => String, a: Atom): Atom = a match
+  private[backend] def witness(name: Type => String, a: Atom): Atom = a match
     case w: Atom.StaticWitness =>
       val size = if w.name.startsWith("diag") then w.name.drop(4).dropWhile(_.isDigit) else w.name
       val source = w.source.map(t => Type.PrimType(name(t)))
       Atom.StaticWitness(if size.isEmpty then "ref" else size)(w.of, source)
     case _ => a
 
-  private def atoms(e: Expr): List[Atom] =
+  private[fixed] def atoms(e: Expr): List[Atom] =
     def parts(a: Atom): List[Atom] = a match
       case Atom.DynTable(_, cs) => cs.flatMap(parts)
       case _                    => List(a)
@@ -125,9 +148,8 @@ object Early:
   def linked(parts: List[Early], make: (Map[String, Shape], Int) => Lower): Either[String, (List[Fn], Lower)] =
     val named = ordered(parts).zipWithIndex.map((p, i) => Named(p, i))
     val symbols = named.flatMap(n => n.part.fns.map(f => s"${n.part.pkg}::${f.name}" -> n.fn(f.name))).toMap
-    val (types, all) = named.foldLeft((Shape.Names(), List.empty[Fn])) { case ((types, fns), n) =>
-      (types ++ n.part.types.marked(n.mark), fns ++ n.part.fns.map(Renaming(n.mark, n.fn, symbols.get, n.mark)(_)))
-    }
+    val program = Joined(named, symbols)
+    import program.{types, fns as all}
     val byName = all.map(f => f.name -> f).toMap
     val run = Core.reach(Set("main"), byName)
     def outside(f: Fn) = Core.lets(f.body).collectFirst { case (_, Rhs.Call(g, _, true)) if Exports.imported(g) => g }
@@ -138,27 +160,49 @@ object Early:
     else if missing.isDefined then Left(s"no Core of `${missing.get}` is shipped that a link can compile")
     else if failures.distinctBy(_._1).sizeIs != failures.size then Left("two failures have one number")
     else
-      val marked = named.flatMap(n => n.part.marks.toList.map((m, names) => m -> names.map(n.marked(m, _))))
-        .groupMapReduce(_._1)(_._2)(_ ++ _).withDefaultValue(Set.empty)
-      val to = Instances(all, List("main"), types, marked(Cleanup))
+      val to = Instances(all, List("main"), types, program.marked(Cleanup))
       val lower = make(types.shapes ++ to.shapes, 1 + to.fns.map(largest).maxOption.getOrElse(0))
-      kept(lower).foreach { (m, s) =>
-        s ++= marked(m)
-        s ++= (to.functions ++ to.variables).collect { case (x, of) if marked(m)(of) => x }
-      }
+      program.tell(lower, to)
       lower.types ++= (types.of.filterNot(_._1.startsWith("w.of.")) ++ to.types).view.mapValues(Type.PrimType(_))
       lower.failureKeys ++= failures
       for n <- named; (f, z) <- n.part.laws; t = Type.PrimType(n.fn(f)) do
         lower.monoids ++= List((t, "combine") -> n.fn(f), (t, "zero") -> n.fn(z))
       if parts.exists(_.arithmetic) then lower.arithHandled += "Overflow"
-      val members = named.flatMap(n => n.part.members.map((f, m) => n.fn(f) -> m)).toMap
-      val copies = to.functions.flatMap((f, of) => members.get(of).map(f -> _))
-      lower.idle ++= to.idle
-      val fused = lower.fuseLinked(to.fns, members ++ copies)
-      val open = fused.filter(f => f.params.exists(p => p.ctype.slot || p.ctype == CType.Witness)).map(_.name).toSet
+      val fused = lower.fuseLinked(to.fns, program.members(to))
       lower.mandatoryDerived ++= lower.derivedMembers
-      lower.mandatoryDerived --= open
+      lower.mandatoryDerived --= fused.filter(open).map(_.name)
       Right((fused, lower))
+
+  /** Whether `f` is compiled for types that only its callers know. */
+  private[backend] def open(f: Fn): Boolean = f.params.exists(p => p.ctype.slot || p.ctype == CType.Witness)
+
+  /** The packages `named` as parts of one program: their functions, which `symbols` gives by the symbols of public ones,
+    * their types beside those `own`, and the facts of them, all by the names they have in that program.
+    */
+  final private[backend] class Joined(
+      named: List[Named],
+      symbols: Map[String, String],
+      own: Shape.Names = Shape.Names()
+  ):
+    val types: Shape.Names = named.foldLeft(own)((all, n) => all ++ n.part.types.marked(n.mark))
+    val fns: List[Fn] = named.flatMap(n => n.part.fns.map(Renaming(n.mark, n.fn, symbols.get, n.mark)(_)))
+
+    val marked: Map[Mark, Set[String]] =
+      named.flatMap(n => n.part.marks.toList.map((m, names) => m -> names.map(n.marked(m, _))))
+        .groupMapReduce(_._1)(_._2)(_ ++ _).withDefaultValue(Set.empty)
+
+    /** Tells `lower` the facts of these functions and of their copies `to`. */
+    def tell(lower: Lower, to: Instances.Made): Unit =
+      kept(lower).foreach { (m, s) =>
+        s ++= marked(m)
+        s ++= (to.functions ++ to.variables).collect { case (x, of) if marked(m)(of) => x }
+      }
+      lower.idle ++= to.idle
+
+    /** The derived members among these functions and their copies `to`. */
+    def members(to: Instances.Made): Map[String, LinkFusion.Member] =
+      val all = named.flatMap(n => n.part.members.map((f, m) => n.fn(f) -> m)).toMap
+      all ++ to.functions.flatMap((f, of) => all.get(of).map(f -> _))
 
   /** The largest number in a name that `f` has or binds: lowering makes new names by counting. */
   private def largest(f: Fn): Int = (f.name :: variables(f)).flatMap(
@@ -168,7 +212,7 @@ object Early:
   /** The names of package number `i` in the program: those of the first stay. A function's keeps the parts that passes
     * read, which are its beginning and, after the last dot, its end unless that is a number.
     */
-  final private class Named(val part: Early, i: Int):
+  final private[backend] class Named(val part: Early, i: Int):
     val mark: String = if i == 0 then "" else s".p$i"
 
     def fn(name: String): String =

@@ -6,7 +6,7 @@ laika.excludeFromNavigation = true
 
 How fast are programs written in Fixed, and how much memory do they take?
 This page compares them with the same programs in five other languages,
-then with C on two larger suites. Every number comes from a program in the
+then a search with effects, and then Fixed with C on two larger suites. Every number comes from a program in the
 repository, and [Reproducing](#reproducing) says how to run it.
 
 The numbers on this page come from personal machines. A
@@ -113,9 +113,9 @@ What they show:
   It is an `unfoldN` and a `fold` over the tree of moves, which the compiler
   joins, so that the tree is never built.
 - **Do not read Fibonacci and the tree shapes as a race.** The Fixed
-  compiler puts a recursive function into itself a few levels deep and
-  makes identical pure calls once. Both programs repeat the same calls all
-  the time, so Fixed makes far fewer of them than the others do. With that
+  compiler puts a recursive function into itself a few levels deep, also one
+  that calls itself through a closure, and makes identical pure calls once.
+  Both programs repeat the same calls all the time, so Fixed makes far fewer of them than the others do. With that
   turned off (`--no-recursive-inline`) they take 176 ms and 101 ms: the time
   of C for Fibonacci, and 1.8 times it for the shapes.
 - **Goose is the fastest of the others on those two.** It builds through
@@ -220,51 +220,102 @@ Peak resident memory of the whole process, its runtime included:
   slowest cases. Fixed is at `36dbe1d0`; the versions of the others are in
   [`bench/languages`](https://github.com/Constructive-Programming/fixed/tree/main/bench/languages).
 
+## A search with effects
+
+How many subsets of 24 weights fill a given load? One Fixed program asks for
+each choice with an effect, `Choice.choose()`, and gives up with another. Its
+handler resumes each choice twice and adds the two counts. The other Fixed
+program makes the same search by direct calls, as the programs in Goose,
+Blood, Rust and Bend do:
+
+| Program | Time, ms | Fixed with effects takes | Fixed with direct calls takes |
+|---|---:|---:|---:|
+| Fixed, direct calls | 15.2 | | |
+| Fixed, effects | 19.3 | | |
+| Goose | 22.4 | 0.85× | 0.67× |
+| Blood | 34.9 | 0.55× | 0.43× |
+| Rust | 38.8 | 0.50× | 0.39× |
+| Bend | 62.8 | 0.31× | 0.24× |
+
+- **The handler costs little.** The version with effects makes two
+  allocations in the whole run. It is faster than the direct calls of each
+  other language.
+- **Most of the lead is recursion that is written out.** The Fixed
+  compiler puts the search into itself a few levels deep, also where it calls
+  itself through a closure or a handler, and tests for the end of the list
+  before each call that is left. Goose writes the same test for the end
+  of the list. Clang, which builds the code of Fixed, and Rust add neither
+  by themselves.
+- Additions are checked for overflow in Fixed and in Rust.
+
+These are medians of 21 rounds of a [hosted run](#hosted-runs) on an AMD EPYC
+7763, one thread, the start of the process included. The ratios are taken
+within each round. The
+[run](https://github.com/Constructive-Programming/fixed/actions/runs/53210169414)
+is of commit `dc465351`, and the
+[report](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/recursion-2027-01-01-walks.md)
+has the numbers before this change and on other machines.
+
 ## Runtime baseline
 
-Twenty-five small programs that each stress one part of the runtime: lists,
+Twenty-seven small programs that each stress one part of the runtime: lists,
 trees, closures, records, text, streams and failure. Each has a C version of
-the same algorithm. The table has the nineteen that there were when it was
-measured. The numbers are Fixed over C, so below 1 is faster than C:
+the same algorithm. The numbers are Fixed over C, so below 1 is faster than C:
 
 | Program | Cycles, ×C | Instructions, ×C | Time (ms) |
 |---|---:|---:|---:|
-| `acc_loop` | 0.94 | 1.00 | 6.7 |
-| `bintrees` | 0.34 | 0.26 | 8.8 |
-| `closures` | 0.98 | 1.02 | 5.8 |
-| `fail_chain` | 0.89 | 1.32 | 2.8 |
-| `fresh_map` | 1.00 | 1.21 | 6.7 |
-| `generic_chain` | 0.90 | 0.91 | 6.7 |
-| `generic_sum` | 0.98 | 1.09 | 7.0 |
-| `inversions` | 1.04 | 1.18 | 11.1 |
-| `list_pipeline` | 1.03 | 1.06 | 6.4 |
-| `nat_loop` | 1.27 | 1.39 | 6.6 |
-| `pairs` | 0.24 | 0.14 | 2.8 |
-| `points` | 0.17 | 0.12 | 2.0 |
-| `rbset` | 1.31 | 1.73 | 55.1 |
-| `records` | 0.94 | 1.08 | 0.7 |
-| `scratch_tree` | 0.41 | 0.30 | 7.5 |
-| `shared_map` | 0.41 | 0.13 | 8.4 |
-| `strings` | 0.68 | 0.65 | 16.7 |
-| `temps` | 1.21 | 1.80 | 1.7 |
-| `tree_twice` | 0.25 | 0.22 | 11.8 |
+| `acc_loop` | 0.94 | 1.00 | 6.2 |
+| `bintrees` | 0.35 | 0.26 | 10.4 |
+| `closures` | 0.97 | 1.00 | 5.9 |
+| `determinant` | 1.01 | 1.00 | 4.3 |
+| `fail_chain` | 0.81 | 1.23 | 2.0 |
+| `fields` | 1.06 | 1.15 | 9.5 |
+| `folders` | 0.55 | 0.53 | 12.8 |
+| `fresh_map` | 0.94 | 1.15 | 6.2 |
+| `generic_chain` | 0.85 | 0.82 | 6.3 |
+| `generic_sum` | 0.98 | 1.09 | 6.8 |
+| `inversions` | 1.04 | 1.18 | 11.0 |
+| `list_pipeline` | 0.97 | 1.00 | 6.2 |
+| `nat_loop` | 0.85 | 0.87 | 4.6 |
+| `pairs` | 0.24 | 0.12 | 3.0 |
+| `palindromes` | 0.70 | 0.63 | 12.5 |
+| `points` | 0.17 | 0.12 | 1.9 |
+| `rbset` | 1.09 | 1.27 | 46.4 |
+| `records` | 0.93 | 1.08 | 0.6 |
+| `scopes` | 1.52 | 1.54 | 19.5 |
+| `scratch_tree` | 0.40 | 0.30 | 7.8 |
+| `shared_map` | 0.40 | 0.12 | 8.5 |
+| `stream` | 0.95 | 1.03 | 6.0 |
+| `stream_names` | 0.73 | 1.11 | 9.4 |
+| `stream_search` | 0.95 | 1.03 | 6.0 |
+| `strings` | 0.69 | 0.65 | 17.5 |
+| `temps` | – | – | 6.2 |
+| `tree_twice` | 0.37 | 0.24 | 21.8 |
 
-In 14 of the 19, Fixed takes as many cycles as C or fewer (to within 1%).
+In 22 of the 26 that can be compared, Fixed takes as many cycles as C or
+fewer (to within 1%).
 
 - **The large wins are structures that are never built.** `points`,
   `pairs`, `bintrees`, `tree_twice` and `scratch_tree` describe a list or
   a tree and then read it. The compiler joins the two steps; the C version
   allocates, as its source says.
-- **`rbset` is the furthest behind**, at 1.31. It inserts into a red-black
-  tree, updates its nodes in place and pays for the reference counts that
-  allow it.
-- **`nat_loop` and `temps`** are loops of a few instructions, where each
-  extra one shows. `temps` runs for less than 2 ms.
+- **Four are behind C.** `scopes`, at 1.52, is a small interpreter. Each name
+  it binds is a cell on the heap, since the scope outlives the call that
+  made it. `fields`, at 1.06, splits lines into lists that own their texts.
+  `rbset`, at 1.09, updates the nodes of a red-black tree in place, and
+  pays for the reference counts that allow it. `inversions` is at 1.04.
+- **`temps` has no ratio.** Clang finds a formula for the whole loop of the C
+  version, which then builds no matrix at all. Fixed builds each of its two
+  million matrices on the frame.
+- **`stream` and `stream_search`** read a `codata` stream, which the
+  compiler joins with its reader. They take the time of the loop in C.
 
 The report also counts allocations, reuses and reference-count operations:
-[`runtime-2026-12-29-site.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/runtime-2026-12-29-site.md).
-This table and the imaging table below are from `5469326e`, a few commits
-before the comparison above.
+[`runtime-2027-01-02-walks.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/runtime-2027-01-02-walks.md).
+This table and the imaging tables below were measured on 2027-01-02 on one
+AMD Ryzen AI Max+ 395, this one at `eea7af72` and those at `7eaab9cd`.
+Cycles and instructions are the least of 11 runs here and of 7 runs there,
+and times are the best.
 
 ## Imaging kernels
 
@@ -318,29 +369,23 @@ over C, on one thread:
 
 | Program | Cycles, ×C | Instructions, ×C | Time (ms) |
 |---|---:|---:|---:|
-| `beer_lambert` | 1.00 | 0.99 | 20.5 |
-| `components` | 1.03 | 1.09 | 24.8 |
-| `filter_chain` | 0.90 | 1.03 | 13.3 |
-| `filter_grid` | 0.88 | 0.99 | 12.5 |
-| `lodopab_fbp` | 1.01 | 1.13 | 389.4 |
-| `median_filter` | 0.91 | 1.04 | 73.1 |
-| `mri_sense` | 1.70 | 3.39 | 198.9 |
-| `phantom_cone` | 1.00 | 1.21 | 182.9 |
-| `phantom_fbp` | 0.97 | 1.07 | 125.8 |
-| `registration` | 1.13 | 1.17 | 74.6 |
-| `sirt` | 0.96 | 1.12 | 164.6 |
+| `beer_lambert` | 1.04 | 1.06 | 23.2 |
+| `components` | 0.89 | 0.99 | 33.8 |
+| `filter_chain` | 0.85 | 0.93 | 10.9 |
+| `filter_grid` | 0.90 | 0.99 | 11.4 |
+| `lodopab_fbp` | 1.02 | 1.13 | 352.7 |
+| `median_filter` | 0.95 | 1.04 | 67.3 |
+| `mri_sense` | 1.07 | 1.12 | 104.0 |
+| `octree_cast` | 0.99 | 1.24 | 149.4 |
+| `phantom_cone` | 1.03 | 1.21 | 162.6 |
+| `phantom_fbp` | 1.00 | 1.07 | 113.7 |
+| `registration` | 1.10 | 1.15 | 72.4 |
+| `sirt` | 0.99 | 1.06 | 158.6 |
 
 `walnut_fdk` was not part of this run, since its data was not on the
 machine. The [run of 2026-12-28](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-28-rows.md),
 on an AMD Ryzen Threadripper PRO 3955WX, has it at 1.08 times the cycles
 of C.
-
-`octree_cast` is newer than this run. On that Threadripper it takes 0.98
-times the cycles of C and 1.24 times the instructions. On 16 threads it
-takes 22.5 ms in place of 230.9, since it builds the octree in parallel
-too; the C version is sequential. The
-[run of 2026-12-30](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-30-octree-parallel.md)
-has these numbers, and all thirteen kernels on that machine.
 
 **Why they are close to C.** Most of these checks and cells are in the
 source and not in the program:
@@ -357,29 +402,27 @@ source and not in the program:
   `filter_chain` and `filter_grid` are below 1. C written with two loops
   would not divide either.
 
-Two programs changed after these measurements. `components` and its C
-version have one pass less over the labels, and `mri_sense` proves its
-reads, so it runs about a third of the instructions counted here.
-
-**Where they are not.** `mri_sense` takes 1.70 times the cycles of C and
-3.39 times the instructions. The rest are within 13%.
+**Where they are not.** `registration` takes 1.10 times the cycles of C and
+`mri_sense` 1.07 times. The rest are within 4% of C or below it, and
+`filter_chain`, `components` and `filter_grid` take 10% to 15% less.
 
 On several threads the kernels fill their arrays in parallel, with the
-same result and no change to the source:
+same result and no change to the source. The C versions are sequential.
 
 | Program | 1 thread (ms) | 16 threads (ms) | Speedup |
 |---|---:|---:|---:|
-| `beer_lambert` | 20.5 | 7.8 | 2.6× |
-| `components` | 24.8 | 21.5 | 1.2× |
-| `filter_chain` | 13.3 | 5.5 | 2.4× |
-| `filter_grid` | 12.5 | 6.3 | 2.0× |
-| `lodopab_fbp` | 389.4 | 34.2 | 11.4× |
-| `median_filter` | 73.1 | 6.8 | 10.8× |
-| `mri_sense` | 198.9 | 89.3 | 2.2× |
-| `phantom_cone` | 182.9 | 15.8 | 11.6× |
-| `phantom_fbp` | 125.8 | 10.6 | 11.9× |
-| `registration` | 74.6 | 24.3 | 3.1× |
-| `sirt` | 164.6 | 16.6 | 9.9× |
+| `beer_lambert` | 23.2 | 9.3 | 2.5× |
+| `components` | 33.8 | 27.7 | 1.2× |
+| `filter_chain` | 10.9 | 4.7 | 2.3× |
+| `filter_grid` | 11.4 | 4.9 | 2.3× |
+| `lodopab_fbp` | 352.7 | 31.5 | 11.2× |
+| `median_filter` | 67.3 | 6.1 | 11.0× |
+| `mri_sense` | 104.0 | 59.3 | 1.8× |
+| `octree_cast` | 149.4 | 12.7 | 11.8× |
+| `phantom_cone` | 162.6 | 15.8 | 10.3× |
+| `phantom_fbp` | 113.7 | 12.0 | 9.5× |
+| `registration` | 72.4 | 33.4 | 2.2× |
+| `sirt` | 158.6 | 15.0 | 10.6× |
 
 The programs that gain least spend their time in what stays sequential:
 reading the input, or a loop that writes one array over and over.
@@ -439,7 +482,7 @@ are in the repository.
 The workflow
 [`benchmarks.yml`](https://github.com/Constructive-Programming/fixed/actions/workflows/benchmarks.yml)
 runs on a GitHub-hosted machine every Monday, and on demand. It
-measures the runtime programs and ten imaging kernels against C;
+measures the runtime programs and eleven imaging kernels against C;
 a search written with effects, binary trees, number kernels and bit
 manipulation, with parallel N-Queens, against ports in Rust, Bend, Goose and Blood
 where there is one; and the front-end suite. Each native

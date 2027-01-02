@@ -23,12 +23,22 @@ columns (scalar replacement, step copies, parallel, flat values, recursive inlin
 | `--no-ownership-clones` | 9 |
 | `--no-recursive-inline` | 6 |
 | `--no-parallel`, on one lane | 3 |
-| `--no-scalar` | 0 |
+| `--no-scalar` | 0, now 1 |
+| `--no-local-clauses`, added on 2027-01-02 | 1 |
+| `--no-loans`, added on 2027-01-02 | 2, now 3 |
+| `--no-frame-reuse`, added on 2027-01-02 | 0, now 1 |
 
-- No program guards scalar replacement.
-- `temps` says that it measures placement on the frame. Fusion now removes every cell, and `--no-frames` changes nothing.
-- `folders` runs 8% fewer instructions without frames.
-- Borrowing frame cells, reusing frame cells in place, and local clauses have no switch, so what guards them is unknown.
+- No program guarded scalar replacement. `determinant` now does: 176% more instructions without it.
+- `temps` said that it measures placement on the frame, but its records had become plain values, and `--no-frames`
+  changed nothing. Its record is now a matrix of nine words, which has to be a cell: 39% more without frames.
+- `folders` ran 8% fewer instructions without frames, and as many fewer with `--no-loans`. It was the reset of the frame
+  for every file, which puts nothing there. Such a path resets no more, and `folders` now runs 19% more instructions
+  without borrowing.
+- Borrowing frame cells is guarded by `stream_names` (163% more without it) and `rstr` (74%), and handlers without a saved
+  continuation by `subset-sum` with effects (11 times the instructions).
+- Nothing guarded the reuse of frame cells in place. `palindromes` now does: 33% more instructions without it.
+
+The three new switches were measured on the 36 programs of CI that are not imaging kernels, and the four of `placement`.
 
 ## Which signals can block
 
@@ -60,7 +70,7 @@ One category for each program, named by the cost it guards:
 | Category | Programs |
 |---|---|
 | fusion | `list_pipeline`, `nat_loop`, `fresh_map`, `records`, `stream`, `stream_search` |
-| placement | `temps`, `scratch_tree`, `bintrees`, `points`, `pairs`, `inversions`, `rint`, `rstr`, `stream_names`, `folders` |
+| placement | `temps`, `determinant`, `palindromes`, `scratch_tree`, `bintrees`, `points`, `pairs`, `inversions`, `rint`, `rstr`, `stream_names`, `folders` |
 | reuse | `acc_loop`, `shared_map`, `tree_twice`, `fields`, `scopes` |
 | recursion and effects | `fail_chain`, `subset-sum` (direct and effects), `pint`, `pstr`, `queens-13`, `trees`, `rbset` |
 | generic calls | `generic_sum`, `generic_chain`, `closures` |
@@ -78,10 +88,11 @@ A new optimization brings a switch, a program that gains from it, and a program 
 
 1. **The gate. Built.** `performance.yml` and `gate.py`, over the programs where they are today. Checks run by what changed:
    `.github/changed.sh` decides from the paths.
-2. **Fill the gaps.** A program for scalar replacement, a `temps` that needs the frame, the four programs of `placement`
-   in CI, and switches for the three optimizations that have none.
+2. **Fill the gaps. Done.** Programs for scalar replacement and for the reuse of frame cells in place, a `temps` that needs
+   the frame, switches for the three optimizations that had none, and the four programs of `placement` in CI.
 3. **Check the guards every week.** Run the table above again, and fail if a program no longer needs what its `guards:`
    line names.
 4. **Move the programs** into their categories, once the open branches that touch them have landed. Six test suites, CI
    and the documentation name their paths.
-5. **Prune.** Delete the raw data and the one-off scripts of finished studies, and the runners that `ci.py` replaces.
+5. **Prune. Done** for raw data and one-off scripts: 213 files, 1.6 MB. Each study names the commit that still has them.
+   What is left is to join the runners that overlap, with step 4.

@@ -150,7 +150,8 @@ fn main() -&gt; () with Console =
 ## How fast is it?
 
 Purely functional does not mean slow. Our best result from each of the eight
-[benchmark categories](benchmarks.md) (shorter is better):
+[benchmark categories](benchmarks.md), and a search written with effects
+(shorter is better):
 
 <div class="bench-grid">
 <div class="bench bench-card">
@@ -163,9 +164,9 @@ Purely functional does not mean slow. Our best result from each of the eight
 <div class="bench bench-card">
 <p class="bench-cat"><a href="benchmarks.html#runtime-baseline">Reuse</a></p>
 <p class="bench-title"><code>tree_twice</code> (CPU cycles vs C)</p>
-<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:25.0%"></span></span><span>0.25&times; C</span></div>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:37.0%"></span></span><span>0.37&times; C</span></div>
 <div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>1.00&times; C</span></div>
-<p class="bench-note">4.0&times; faster than C (0.22&times; instructions) via Perceus in-place cell reuse.</p>
+<p class="bench-note">2.7&times; faster than C (0.24&times; instructions) via Perceus in-place cell reuse.</p>
 </div>
 <!-- languages:hero-trees -->
 
@@ -199,31 +200,49 @@ Purely functional does not mean slow. Our best result from each of the eight
 <!-- /languages:hero-decimal -->
 <div class="bench bench-card">
 <p class="bench-cat"><a href="benchmarks.html#imaging-kernels">Arrays</a></p>
-<p class="bench-title"><code>filter_grid</code> (CPU cycles vs C)</p>
-<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:88.0%"></span></span><span>0.88&times; C</span></div>
+<p class="bench-title"><code>filter_chain</code> (CPU cycles vs C)</p>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:85.0%"></span></span><span>0.85&times; C</span></div>
 <div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>1.00&times; C</span></div>
-<p class="bench-note">12% faster than C with proved bounds; <code>phantom_fbp</code> hits 11.9&times; automatic speedup on 16 threads.</p>
+<p class="bench-note">15% faster than C with proved bounds; <code>octree_cast</code> hits 11.8&times; automatic speedup on 16 threads.</p>
 </div>
 <div class="bench bench-card">
 <p class="bench-cat"><a href="benchmarks.html#runtime-baseline">Generic calls</a></p>
 <p class="bench-title"><code>generic_chain</code> (CPU cycles vs C)</p>
-<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:90.0%"></span></span><span>0.90&times; C</span></div>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:85.0%"></span></span><span>0.85&times; C</span></div>
 <div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>1.00&times; C</span></div>
-<p class="bench-note">10% faster than C (0.91&times; instructions) with specialized capabilities and zero vtables.</p>
+<p class="bench-note">15% faster than C (0.82&times; instructions) with specialized capabilities and zero vtables.</p>
 </div>
 <div class="bench bench-card">
 <p class="bench-cat"><a href="benchmarks.html#runtime-baseline">Fusion</a></p>
 <p class="bench-title"><code>records</code> (CPU cycles vs C)</p>
-<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:94.0%"></span></span><span>0.94&times; C</span></div>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:93.0%"></span></span><span>0.93&times; C</span></div>
 <div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>1.00&times; C</span></div>
-<p class="bench-note">6% faster than C with zero heap allocations via flat values and fold fusion.</p>
+<p class="bench-note">7% faster than C with 7 heap allocations in all via flat values and fold fusion.</p>
 </div>
+<!-- languages:hero-compiler -->
+
 <div class="bench bench-card">
-<p class="bench-cat"><a href="getting-started.html">Compiler</a></p>
-<p class="bench-title">Small-file check (cold start)</p>
-<div class="bench-row bench-own"><span>Native</span><span class="bench-track"><span class="bench-bar" style="width:2.5%"></span></span><span>50 ms</span></div>
-<div class="bench-row"><span>JVM</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>2000 ms</span></div>
-<p class="bench-note">Ahead-of-time GraalVM binary checks types, effects, and proofs in 50 ms with no JVM.</p>
+<p class="bench-cat"><a href="benchmarks.html#compared-with-other-languages">Compiler</a></p>
+<p class="bench-title">Average compile time</p>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:57.0%"></span></span><span>1464 ms</span></div>
+<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:4.2%"></span></span><span>108 ms</span></div>
+<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:9.3%"></span></span><span>238 ms</span></div>
+<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:5.5%"></span></span><span>141 ms</span></div>
+<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>2569 ms</span></div>
+<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:67.9%"></span></span><span>1745 ms</span></div>
+<p class="bench-note">Mean release build time across kernels, search, trees &amp; queens (native <code>fixed ship</code>, proofs + LLVM -O2).</p>
+</div>
+
+<!-- /languages:hero-compiler -->
+<div class="bench bench-card" style="grid-column: 1 / -1">
+<p class="bench-cat"><a href="benchmarks.html#a-search-with-effects">A search with effects</a></p>
+<p class="bench-title">Subset sum (effects in Fixed, direct calls elsewhere)</p>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:30.8%"></span></span><span>19.3 ms</span></div>
+<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:61.8%"></span></span><span>38.8 ms</span></div>
+<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:35.7%"></span></span><span>22.4 ms</span></div>
+<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:55.6%"></span></span><span>34.9 ms</span></div>
+<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>62.8 ms</span></div>
+<p class="bench-note">2.0&times; faster than Rust and 1.2&times; faster than Goose, with a handler that resumes each choice twice (hosted AMD EPYC 7763, 1 core).</p>
 </div>
 </div>
 

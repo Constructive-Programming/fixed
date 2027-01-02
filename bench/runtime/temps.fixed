@@ -1,7 +1,8 @@
-// Temporaries that never leave their step: a record of three u64 (too wide for a slot) built,
-// read and dropped once per step. Measures placement of values that do not escape: each record is
-// placed on the step's frame, and no record is allocated on the heap.
-// Size: n records of three u64, each used once; input: n (2,000,000)
+// Temporaries that never leave their step: a 3 by 3 matrix of u64, nine words and so too wide to be passed as words,
+// built once per step, applied a few times to a vector, and dropped. The function that applies it calls itself, so its
+// fields are read from a cell. Measures placement of values that do not escape: each matrix is placed on the step's
+// frame, and none is allocated on the heap.
+// Size: n matrices, each applied 4 times; input: n (2,000,000)
 use std.io.Console
 
 // The sizes: each line of standard input is a number (0 if it is not one).
@@ -14,12 +15,24 @@ Parsed satisfies Result:
 fn parse(s: String) -> is Result of (ParseError, u64) = u64.parse(s)
 fn readSize() -> u64 with Console + Decode = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
 
-data Box3:
-    Box3(a: u64, b: u64, c: u64)
+data Matrix:
+    Matrix(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64, i: u64)
 
-fn make(i: u64) -> Box3 with Overflow = Box3.Box3(i, i + 1, i % 5)
+fn make(n: u64) -> Matrix =
+    Matrix.Matrix(n, 1, 2, 3, n.wrappingAdd(4), 5, 6, 7, n.wrappingAdd(8))
 
-fn volume(b: Box3) -> u64 with Overflow = b.a + b.b * 2 + b.c
+// The sum of the vector that `m` makes of (x, y, z) when applied `times` times.
+rec fn apply(m: Matrix, times: u64, x: u64, y: u64, z: u64) -> u64 =
+    if times == 0: x.wrappingAdd(y).wrappingAdd(z)
+    else:
+        apply(
+            m,
+            times - 1,
+            m.a.wrappingMul(x).wrappingAdd(m.b.wrappingMul(y)).wrappingAdd(m.c.wrappingMul(z)),
+            m.d.wrappingMul(x).wrappingAdd(m.e.wrappingMul(y)).wrappingAdd(m.f.wrappingMul(z)),
+            m.g.wrappingMul(x).wrappingAdd(m.h.wrappingMul(y)).wrappingAdd(m.i.wrappingMul(z))
+        )
 
-fn main() -> () with Console + Decode + Overflow =
-    Console.printLine(FoldingSequence.indices(readSize()).fold(0, (acc, i) -> acc + volume(make(i))).show())
+fn main() -> () with Console + Decode =
+    Console.printLine(
+        FoldingSequence.indices(readSize()).fold(0, (acc, i) -> acc.wrappingAdd(apply(make(i), 4, 1, i, 1))).show())

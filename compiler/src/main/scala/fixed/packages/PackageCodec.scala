@@ -274,7 +274,9 @@ object PackageCodec:
         "open" -> Value.Num(i.propCounts.open),
         "failed" -> Value.Num(i.propCounts.failed)
       )
-    )
+    ) match
+      case Value.Obj(fs) if i.bodies.nonEmpty => Value.Obj(fs :+ ("bodies" -> encodeMap(i.bodies)(Value.Str(_))))
+      case all                                => all
 
   private def decodeInterface(fs: Map[String, Value]): Option[InterfaceTier] =
     for
@@ -296,6 +298,7 @@ object PackageCodec:
       assumed <- num(pcFs, "assumed")
       open <- num(pcFs, "open")
       failed <- num(pcFs, "failed")
+      bodies <- if fs.contains("bodies") then strMap(fs, "bodies") else Some(Map.empty[String, String])
     yield InterfaceTier(
       name,
       versionLabel,
@@ -310,7 +313,8 @@ object PackageCodec:
       usage,
       refCosts,
       PropCounts(proved.toInt, assumed.toInt, open.toInt, failed.toInt),
-      imports
+      imports,
+      bodies
     )
 
   private[packages] def exportsJson(e: PackageExports): String = render(encodeExports(e))

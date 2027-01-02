@@ -18,8 +18,8 @@ import fixed.backend.EmitLLVM.Label
   * not at 8 and 16. With `internal` off, every function keeps external linkage ([[linkage]]).
   *
   * A checked integer operation ([[PrimOp.Checked]]) branches to `fx_panic_arith` where a check
-  * fails, or, where `arithmetic` gives the ids of `Overflow` and `DivideByZero` (code that `main`
-  * reaches installs a handler of one), to `fx_abort_arith`, after which the operation's result is
+  * fails, or, where `arithmetic` gives the ids of `Overflow` and `DivideByZero` (a package, or code
+  * that `main` reaches installs a handler of one), to `fx_abort_arith`, after which the operation's result is
   * a wrapped value that the test [[Aborts]] put after it discards.
   *
   * A hole's marker is read only by a drop on the way out of an abort before the hole is filled
@@ -217,8 +217,8 @@ final class EmitLLVM(
         ("", None)
 
       /** The scope closes here, and what follows returns by itself. */
-      case _: Expr.Let if tail.isDefined && scope.value.exists(_.closes(e)) =>
-        reset()
+      case Expr.Let(x, _, _) if tail.isDefined && scope.value.exists(_.closes(e)) =>
+        if !scope.value.exists(_.untouched(x.name)) then reset()
         scope.withValue(None):
           val (result, end) = value(e, label, tail)
           tail.filter(_ => end.nonEmpty).foreach(leave(_, result, Core.result(e)))

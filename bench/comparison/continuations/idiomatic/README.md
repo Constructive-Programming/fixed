@@ -1,5 +1,7 @@
 # How each language expresses the workload
 
+> This study is finished. Commit [`dc6e774e`](https://github.com/Constructive-Programming/fixed/tree/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/idiomatic) is the last with its raw data and all of its scripts. Check it out to run the commands below.
+
 For a language comparison, start with the solutions below. For the incremental
 cost of a Fixed handler, compare [direct Fixed](../extended/direct.fixed)
 with [effectful Fixed](../extended/effects.fixed) from the **same compiler**.
@@ -79,7 +81,7 @@ different algorithms. The Python oracle can use those shortcuts.
 
 ## Measurements
 
-[Raw samples](samples.csv) and [summary with peak RSS and wall-time spread](results.csv)
+[Raw samples](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/idiomatic/samples.csv) and [summary with peak RSS and wall-time spread](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations/idiomatic/results.csv)
 cover 41 configurations × seven rounds. The tables here use medians.
 All timed outputs passed the same reference checks. The host was busy, so
 use CPU time for serial comparisons. A follow-up on an idle host is needed
@@ -129,7 +131,7 @@ Cargo and GNU time on Linux. Rayon 1.12.0 and its dependencies are locked in
 [Cargo.lock](Cargo.lock). Rust release builds keep integer overflow checks.
 Goose uses its default build, Blood uses release mode and Bend runs CPU-only.
 Blood warned that it could not verify the Clang 23 configuration. The
-[runner](../../continuation_idioms.py) builds into a temporary directory.
+[runner](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuation_idioms.py) builds into a temporary directory.
 It warms up each configuration and shuffles alternatives and controls
 together each round. It sets affinity and the corresponding thread settings.
 Measurements include program launch, runtime initialization, input/output,

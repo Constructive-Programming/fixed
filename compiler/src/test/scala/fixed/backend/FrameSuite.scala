@@ -210,12 +210,12 @@ class FrameSuite extends fixed.SlowTests:
         assert(!ir.contains("call ptr @fx_frame_alloc("), "a cell of its function's own area has a count word")
       }
 
-      /** `temps`'s 2,000,000 boxes, built by `make` in the loop's area: 40 bytes each; also the `Parsed` of its
+      /** `temps`'s 2,000,000 matrices, built by `make` in the loop's area: 88 bytes each; also the `Parsed` of its
         * one size, 24 bytes.
         */
       val parsed = 1L
       val (_, temps, _) = ran("temps", mode, checks = false, dir = "bench/runtime")
-      assertEquals((temps("frame_allocs"), temps("frame_bytes")), (2000000L + parsed, 80000000L + 24 * parsed))
+      assertEquals((temps("frame_allocs"), temps("frame_bytes")), (2000000L + parsed, 176000000L + 24 * parsed))
 
     test(s"frame cells that code not compiled for them may count keep their count word ($mode)"):
       /** 24 cells with the count word, 16 bytes of header and 8 per field each, and one bare cell, `grow`'s argument,
@@ -434,6 +434,14 @@ class FrameSuite extends fixed.SlowTests:
       List(4, 3, 1, 1, 1, 1, 0, 2, 1)
     )
 
+  test("a path that builds nothing on the frame does not reset it"):
+    val folders = unit(Path.of("bench", "runtime", "folders.fixed"))
+    val code = Backend.compile(folders).fold(ds => fail(s"$ds"), identity)
+    val walk = Native.definitions(code).collectFirst {
+      case (n, d) if n.contains("fx_u_taken#") && d._2.contains("@fx_frame_alloc") => d._2
+    }.getOrElse(fail("no walk builds its trail on the frame"))
+    assertEquals("call void @fx_frame_reset\\(".r.findAllIn(walk).size, 1, walk)
+
   /** The builds with frames are `ModesSuite`'s. */
   test("lists and trees with holes, every cell on the heap: output and balance"):
     val (out, counts, _) = ran("frame_holes", Mode.Default.copy(frames = false), checks = true)
@@ -458,6 +466,10 @@ class FrameSuite extends fixed.SlowTests:
     assertEquals(counts("allocs"), counts("frees"))
     assertEquals(counts("reuse_test_pass") + counts("reuse_test_fail"), 0L)
     assertEquals(counts("frame_allocs"), 800L)
+    val (same, off, _) = ran("frame_reuse", Mode.Default.copy(frameReuse = false), checks = true)
+    assertEquals(same, out)
+    assertEquals(off("allocs"), off("frees"))
+    assert(off("frame_allocs") < 800L && off("allocs") > counts("allocs"), "--no-frame-reuse")
 
   test("a checked build rebuilds a frame cell without a test, and stops on a static one"):
     def rebuild(cell: String) =
@@ -611,4 +623,4 @@ class FrameSuite extends fixed.SlowTests:
       MemoryReport.text(bare, Backend.analyse(bare, scalar = false, flat = false).fold(ds => fail(s"$ds"), identity))
         .replaceAll("![0-9,]+", "")
     assert(bareReport.contains("placed: Frame(local), no count word"), bareReport)
-    assert(!MemoryReport.text(more, a, frames = false).contains("placed: Frame("))
+    assert(!MemoryReport.text(more, a, Mode.Default.copy(frames = false)).contains("placed: Frame("))

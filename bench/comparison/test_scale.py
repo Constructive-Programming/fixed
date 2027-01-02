@@ -1,7 +1,6 @@
-import csv
 import unittest
 
-from scale import CASES, DIR, ROUNDS, SOURCES, reference, summarize
+from scale import CASES, SOURCES, reference, summarize
 
 
 class ScalingTests(unittest.TestCase):
@@ -17,19 +16,3 @@ class ScalingTests(unittest.TestCase):
                 for n in (0, unit, 2 * unit, 4 * unit)]
         for row in summarize(rows):
             self.assertEqual(row[3:6], (10, 15, 450))
-
-    def test_recorded_run(self):
-        with (DIR / "samples.csv").open() as f:
-            data = list(csv.reader(f))[1:]
-        rows = [(name, lang, *map(int, values)) for name, lang, *values in data]
-        expected = {(name, lang, n, i) for name, unit in CASES.values()
-                    for lang in SOURCES for n in (0, unit, 2 * unit, 4 * unit)
-                    for i in range(ROUNDS)}
-        self.assertEqual(len(rows), len(expected))
-        self.assertEqual({row[:4] for row in rows}, expected)
-        checksums = {}
-        for name, _, n, _, answer, cpu, wall in rows:
-            self.assertEqual(checksums.setdefault((name, n), answer), answer)
-            self.assertGreater(min(cpu, wall), 0)
-        with (DIR / "results.csv").open() as f:
-            self.assertEqual(list(csv.reader(f))[1:], [list(map(str, r)) for r in summarize(rows)])

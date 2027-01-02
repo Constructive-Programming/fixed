@@ -205,12 +205,13 @@ measurement):
   clone for the call's types, which is built in every mode. A fold of
   a fresh structure that is left unfused is listed, with why, under
   `unfused` in `fixed compile <file> --explain-memory`.
-- The functions may be in different packages. The compile of a package
-  does not fuse with a function of another one, but a release link
-  does, where it can compile the program as one
-  ([`compilation_model.md`](../compilation_model.md) Rule CM8.7). This
-  is no guarantee: a library may ship no bodies, and the structure is
-  then built, with the same result.
+- The functions may be in different packages. A release link fuses
+  them, where it can compile the program as one
+  ([`compilation_model.md`](../compilation_model.md) Rule CM8.7). The
+  compile of a package does so only with `--fuse-imports` (Rule CM7.3.a),
+  and a `--dev` link then has the loop too. This is no guarantee: a
+  library may ship no bodies, and the structure is then built, with the
+  same result.
 - Derived `fold`, `para`, `unfold` and `map` of lists and `Nat` run in
   bounded native stack ([`type_system.md`](../type_system.md)
   Rule 7.4.b.3), with a step that gives `build(…)` as the last field,
@@ -720,6 +721,33 @@ reason. See the
 [measurements](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/streams-2026-12-31.md).
 
 A stream made of known stages takes the time of the same loop in C.
+
+**On several threads.** A `fold` of such a stream runs in parallel by itself
+where its operation is associative, as `wrappingAdd` is, and where the
+positions of the elements are known before they are read: `range`, `map`,
+`filter`, `take`, `drop`, `zipWith`, `append`, `flatMap`, and `iterate` by a
+constant step. `parFoldMap` asks for it, and does not compile where it cannot:
+
+```fixed
+use std.io.Console
+use std.stream.{range, map, parFoldMap}
+
+data Sum: Sum(n: u64)
+Sum satisfies Monoid:
+    Self.fn zero = Sum.Sum(0)
+    fn combine(other: Self) = Sum.Sum(self.n.wrappingAdd(other.n))
+
+fn main() -> () with Console + Diverge =
+    let total = range(0, 1000) |> map((x) -> x.wrappingMul(x)) |> parFoldMap((x) -> Sum.Sum(x))
+    Console.printLine(total.n.show())
+```
+
+This prints `332833500`. With a `filter` and then a `take` in the pipeline it
+is an error, since no thread can know where its part begins:
+
+```text
+error[E113]: a lane of this call cannot run in parallel: its elements have no positions that are known before they are read, so there is nothing to cut
+```
 
 **Without `Skip`.** `Step` can do with `Done` and `Emit`. A stage that
 drops elements then looks for the next one itself:

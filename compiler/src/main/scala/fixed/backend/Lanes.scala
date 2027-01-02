@@ -202,6 +202,14 @@ private[backend] object Lanes:
   /** What `p` lets a lane do. */
   final class Check(val p: Lending.Prepared):
     val byName = p.counted.map(f => f.name -> f).toMap
+
+    /** Whether `f` ends if the functions that it calls do, which are judged on their own: it does not come back to itself,
+      * or only as a loop that counts to a bound does.
+      */
+    private def ends(f: Fn): Boolean =
+      def next(g: String) = byName.get(g).toList.flatMap(h => Regions.direct(h.body))
+      val others = next(f.name).toSet
+      !Core.closure(if Reductions.ends(f) then others - f.name else others, next)(f.name)
     private val dispatched = p.counted.filter(f => Dispatch.calls(f.name)).flatMap(f => Core.callees(f.body))
       .map(Steps.origin).toSet
     private val seen = scala.collection.mutable.Set.empty[(String, Set[Int], Set[Int], Boolean, List[Option[Atom]])]
@@ -301,7 +309,7 @@ private[backend] object Lanes:
     ): Either[String, Map[Int, Int]] =
       if !seen.add((f.name, shared, passes, givers.isEmpty, f.params.map(x => witnesses.get(x.name)))) then
         Right(Map.empty)
-      else if p.a.diverging(f.instance.takeWhile(c => c != '#' && c != '@')) then
+      else if p.a.diverging(f.instance.takeWhile(c => c != '#' && c != '@')) && !ends(f) then
         Left(closure(f).fold(s"`${p.a.shown(f.instance)}` may diverge")(c => s"closure `$c` may diverge"))
       else
         val start = Held(passes.map(f.params(_).name -> 1).toMap, Map.empty)

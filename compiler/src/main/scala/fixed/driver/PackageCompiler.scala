@@ -4,7 +4,7 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
 
 import fixed.ast.{Tree, Trees}
-import fixed.backend.{Analysed, Backend, Constants, Mode}
+import fixed.backend.{Analysed, Backend, Constants, ImportFusion, Mode}
 import fixed.diagnostics.*
 import fixed.json.ArtifactJson
 import fixed.packages.*
@@ -81,10 +81,19 @@ object PackageCompiler:
         if recorded.hasErrors then
           Left(PackageError.CompilationFailed(recorded.diagnostics, Diagnostic.exitCode(recorded.diagnostics)))
         else Right(())
-      backendRes <- runBackend(recorded, manifest.name, mode, emitLlvm)
+      imports <- if mode.fuseImports then importsOf(manifest, deps) else Right(Nil)
+      backendRes <- runBackend(recorded, manifest.name, mode, emitLlvm, imports)
       (analysed, llvmIr, backendWarnings) = backendRes
       rawArtifact =
-        PackageAnalysis.buildArtifact(manifest, recorded, analysed, llvmIr, deps, sourceHashes, mode == Mode.Default)
+        PackageAnalysis.buildArtifact(
+          manifest,
+          recorded,
+          analysed,
+          llvmIr,
+          deps,
+          sourceHashes,
+          mode.copy(fuseImports = false) == Mode.Default
+        )
       written <- PackageCodec.writePackage(outDir, rawArtifact)
     yield CompiledPackage(manifest, recorded, written, recorded.diagnostics ++ backendWarnings, budget)
 
@@ -123,12 +132,23 @@ object PackageCompiler:
       case e: java.io.IOException =>
         Left(PackageError.IoError(manifest.manifestPath, Option(e.getMessage).getOrElse(e.toString)))
 
+  /** The code that the packages `deps` ship for an importer to copy (Rule CM7.3.a); none of one that ships none. */
+  private def importsOf(
+      manifest: PackageManifest,
+      deps: List[InterfaceTier]
+  ): Either[PackageError, List[ImportFusion.Import]] =
+    deps.filter(_.bodies.nonEmpty).foldLeft[Either[PackageError, List[ImportFusion.Import]]](Right(Nil))((acc, d) =>
+      for done <- acc; p <- PackageCodec.readPackage(manifest.dependencies(d.name))
+      yield done ++ p.body.flatMap(_.fuse).map(f => ImportFusion.Import(f.early, d.bodies.keySet))
+    )
+
   /** Run backend analysis (and optional LLVM IR emission) with all `pub fn`s and `main` as roots. */
   private def runBackend(
       unit: CompilationUnit,
       pkg: String,
       mode: Mode,
-      emitLlvm: Boolean
+      emitLlvm: Boolean,
+      imports: List[ImportFusion.Import]
   ): Either[PackageError, (Option[Analysed], Option[String], List[Diagnostic])] =
     val pubFns = unit.items.collect { case f: Trees.FnDecl if f.isPublic && f.body.isDefined => f.name }
     val hasMain =
@@ -146,7 +166,9 @@ object PackageCompiler:
         steps = mode.steps,
         roots = roots,
         flat = mode.flat,
-        recursiveInline = mode.recursiveInline
+        recursiveInline = mode.recursiveInline,
+        localClauses = mode.localClauses,
+        imports = imports
       ) match
         case Left(ds) => Left(PackageError.CompilationFailed(ds, Diagnostic.exitCode(ds)))
         case Right(a) =>
@@ -167,7 +189,14 @@ object PackageCompiler:
             ).map(f =>
               f.name -> s"$pkg::${f.name}"
             ).toMap
-            Backend.emit(a, mode.frames, mode.internal, exports = exports, parallel = mode.parallel) match
+            Backend.emit(
+              a,
+              mode.frames,
+              mode.internal,
+              exports = exports,
+              parallel = mode.parallel,
+              frameReuse = mode.frameReuse
+            ) match
               case Right(ir) => Right((Some(a), Some(ir), Constants.warnings(unit, a)))
               case Left(ds)  => Left(PackageError.CompilationFailed(ds, Diagnostic.exitCode(ds)))
 

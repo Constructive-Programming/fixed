@@ -1,5 +1,7 @@
 # Memory benchmarks from four language projects
 
+> This study is finished. Commit [`dc6e774e`](https://github.com/Constructive-Programming/fixed/tree/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/memory) is the last with its raw data and all of its scripts. Check it out to run the commands below.
+
 The [runner](../memory.py) fetches seven checksum-pinned files, builds the reference programs in a temporary directory, and compares them with five Fixed programs. Each comparison uses the same input and expected output within its group. The rows are paired experiments, so there is no overall language ranking.
 
 ## Results
@@ -24,7 +26,7 @@ The Fixed rows of Range, Stack packed, Histogram and Simple keys, and the text b
 | Simple keys | Fixed | 9.02 | 17.80 | 9.22 |
 | Simple keys | Bend | 9.61 | 17.93 | 9.87 |
 
-[All observations](samples.csv) · [Medians, CPU median absolute deviation and page faults](results.csv) · [Separate Fixed allocation counters](counters.json)
+[All observations](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/memory/samples.csv) · [Medians, CPU median absolute deviation and page faults](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/memory/results.csv) · [Separate Fixed allocation counters](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/memory/counters.json)
 
 ## Interpretation and provenance
 
@@ -71,6 +73,6 @@ python3 -B memory_stats.py
 python3 -B -m unittest
 ```
 
-Measured on Fixed 47040ea8, AMD Ryzen Threadripper PRO 3955WX. The comparison pins all processes to logical CPU 8 and requests one Fixed lane and one Bend worker. Omit BENCH_CPU to use the first available CPU. The runners overwrite the adjacent CSV and JSON files. The [counter runner](../memory_stats.py) uses separate ship --stats binaries and checks their output. Its counters describe Fixed runtime events, not OS allocator calls.
+Measured on Fixed 47040ea8, AMD Ryzen Threadripper PRO 3955WX. The comparison pins all processes to logical CPU 8 and requests one Fixed lane and one Bend worker. Omit BENCH_CPU to use the first available CPU. The runners overwrite the adjacent CSV and JSON files. The [counter runner](https://github.com/Constructive-Programming/fixed/blob/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/memory_stats.py) uses separate ship --stats binaries and checks their output. Its counters describe Fixed runtime events, not OS allocator calls.
 
 One warmup per program precedes seven seeded, shuffled rounds across 13 executables. The [Linux launcher](measure.c) forks from a small process, executes one binary and reads wait4 for that child, preventing Python's peak RSS from becoming the measurement floor. Time includes startup, output and exit. Page faults and whole-process RSS depend on OS and allocator behavior. No baseline is subtracted. These measurements do not establish peak live heap size or multicore throughput. The runner checks every output against independent formulas or a Python histogram implementation, outside timing.

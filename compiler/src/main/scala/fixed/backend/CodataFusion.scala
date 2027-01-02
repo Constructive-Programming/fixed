@@ -135,7 +135,7 @@ object CodataFusion:
       }
       val named = mutable.LinkedHashMap.from((all ++ made.values).map(f => f.name -> f))
       DirectEvidence.promote(named, lower.yieldClosures)
-      val fused = shortened(named.values.toList)
+      val fused = CodataLoops(shortened(named.values.toList), CodataFusion.copied, alike, typed)
       val runs = Core.running(fused)
       kept.groupBy(_._1).filter((f, _) => runs(f)).foreach((f, ks) =>
         lower.unfused(f) = lower.unfused.getOrElse(f, Nil) ++ ks.map((_, x, why) => x -> why).distinct
@@ -143,15 +143,17 @@ object CodataFusion:
       fused
 
     /** `fs` with each call of a copy that does nothing but call another going to that one: the consumer of a stage that
-      * looks for its element, whose loop then goes back by jumps of its own alone ([[LoopHints]]).
+      * looks for its element, whose loop then goes back by jumps of its own alone ([[LoopHints]]). Such a one may lead to
+      * the next, where a stream is in a stream in a stream: `left` times at most, since they may go round.
       */
-    private def shortened(fs: List[Fn]): List[Fn] =
+    @annotation.tailrec
+    private def shortened(fs: List[Fn], left: Int = chain): List[Fn] =
       val through = fs.collect {
         case Fn(f, ps, _, Expr.Let(x, Rhs.Call(g, as, false), Expr.Ret(y)), _)
             if CodataFusion.copied(f) && x == y && g != f =>
           f -> (ps, g, as)
       }.toMap
-      fs.map(f =>
+      val now = fs.map(f =>
         f.copy(body = Core.mapLets(f.body) {
           case (_, Rhs.Call(through(ps, g, as), passed, false)) =>
             val sub = ps.zip(passed).toMap[Atom, Atom]
@@ -159,6 +161,7 @@ object CodataFusion:
           case (_, rhs) => rhs
         })
       )
+      if left == 0 || now == fs then now else shortened(now, left - 1)
 
     /** Each codata value that a function of the program builds: the function, the value, and why it is needed. */
     private val kept = mutable.ListBuffer.empty[(String, String, String)]
@@ -180,19 +183,21 @@ object CodataFusion:
       finally
         val _ = stack.pop()
 
-    /** Code that stays as it is: with a contract, a lane, or for values of types it does not know. */
+    /** Code that stays as it is: with a contract, or for values of types it does not know. */
     private def closed(f: Fn): Boolean =
       def unknown(x: Var) = x.ctype.slot || x.ctype == CType.Witness
-      lower.fips.contains(f.name) || Forks.lane(f.name) || f.params.exists(unknown) || f.ret.slot ||
+      lower.fips.contains(f.name) || f.params.exists(unknown) || f.ret.slot ||
       Core.lets(f.body).exists((x, _) => unknown(x))
 
-    /** Whether the code of `g` may take the place of a call: a handler's prompt belongs to one place. */
+    /** Whether the code of `g` may take the place of a call: a handler's prompt belongs to one place, and a
+      * lane is a call.
+       */
     private val inline = mutable.HashMap.empty[String, Boolean]
     private def inlines(g: String): Boolean =
       inline.getOrElseUpdate(
         g,
         base.get(g).exists(f =>
-          !closed(f) && !Core.lets(f.body).exists { case (_, _: Rhs.Catch) => true; case _ => false }
+          !closed(f) && !Forks.lane(g) && !Core.lets(f.body).exists { case (_, _: Rhs.Catch) => true; case _ => false }
         )
       ) && room
 
@@ -211,6 +216,12 @@ object CodataFusion:
           case _        => false
         }
       else inlines(g)
+
+    /** Whether `g` is a `fold` in lanes, or a function that asks for one: each keeps its own copy, by
+      * which an error finds the call in the program ([[Forks.refusals]]).
+      */
+    private def promises(g: String): Boolean =
+      base.get(g).exists(f => (g :: Regions.direct(f.body)).exists(Forks.folds))
 
     private def direct(e: Expr): Set[String] =
       Core.lets(e).collect { case (_, Rhs.Call(g, _, false)) if base.contains(g) => g }.toSet
@@ -376,6 +387,8 @@ object CodataFusion:
           case k @ Known(Made.Code(code), _, _) if inlines(code, List(k)) =>
             called(base(code), k :: as.map(value(_, env)), built, after)
           case _ => left(x, rhs, env, built)
+      case Rhs.Call(g, as, false) if promises(g) && as.exists(a => holds(value(a, env))) =>
+        copied(x, g, as.map(value(_, env)), built, Nil).getOrElse(left(x, rhs, env, built))
       case Rhs.Call(g, as, false) if inlines(g, as.map(value(_, env))) =>
         val vs = as.map(value(_, env))
         if !reachesItself(g) then
@@ -474,6 +487,17 @@ object CodataFusion:
       case At(_)                                                        => At(next.next())
       case Known(what, parts, from)                                     => Known(what, parts.map(opened(_, next)), from)
 
+    /** What is known of function `f` holds of `g`, made of it. */
+    private def alike(f: String, g: String): Unit =
+      List(lower.spans, lower.nestedNames, lower.diagNames).foreach(known(_, f, g))
+      List(lower.pureCode, lower.diverging).foreach(s => if s(f) then s += g)
+
+    private def typed(x: Var, y: Var): Unit =
+      List(lower.types, lower.spans, lower.bound).foreach(known(_, x.name, y.name))
+
+    private def known[A](facts: mutable.Map[String, A], of: String, to: String): Unit =
+      facts.get(of).foreach(facts(to) = _)
+
     /** The name of the copy of `f` for `key`, a shape of `weight` parts, made by `body` where it is new; none past the
       * bounds. `ends` is the function it ends as, where it goes on with that ([[making]]).
       */
@@ -482,17 +506,15 @@ object CodataFusion:
     ): Option[String] =
       val before = stack.toList.collect { case Making(f.name, Some(w), _, _, _) => w }
 
-      /** A shape that grows with each copy, as of a function that adds a stage at each call, has no end. */
-      val grows = before.minOption.exists(w => weight > 2 * w + 8)
+      /** A shape that grows with each copy, as of a function that adds a stage at each call, has no end. The first copies
+        * may: a stream in a stream has its stages known one after the other.
+        */
+      val grows = before.sizeIs > 2 && weight > 2 * before.min + 8
       named.get(s"${f.name} $key").orElse(Option.when(!grows && before.sizeIs < chain && named.sizeIs < most) {
         copies(f.name) += 1
         val g = name
         named(s"${f.name} $key") = g
-        lower.spans.get(f.name).foreach(lower.spans(g) = _)
-        lower.nestedNames.get(f.name).foreach(lower.nestedNames(g) = _)
-        lower.diagNames.get(f.name).foreach(lower.diagNames(g) = _)
-        if lower.pureCode(f.name) then lower.pureCode += g
-        if lower.diverging(f.name) then lower.diverging += g
+        alike(f.name, g)
         made(g) = making(body(g), f, g, Some(weight), ends)
         g
       })

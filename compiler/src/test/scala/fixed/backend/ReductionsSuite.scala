@@ -46,6 +46,39 @@ class ReductionsSuite extends munit.FunSuite, EmitHarness:
       "(if FoldingSequence.indices(n).fold(0, (a, i) -> a + (if slow(i) > 500: 1 else: 0 - 1)) > 0: 1 else: 0)"
     ).foreach(body => assert(!cut(body), body))
 
+  /** A program that folds a stream `s` of numbers, made of `n`, to their sum. */
+  private def streams(s: String): String =
+    val names = "range, iterate, repeatEval, map, filter, take, takeWhile, drop, scan, zipWith, append, flatMap, fold"
+    prelude.replaceFirst("\n", s"\nuse std.stream.{$names}\n") +
+      s"fn it(n: u64) -> u64 with Diverge = $s |> map((x) -> slow(x)) |> fold(0, (a, x) -> a.wrappingAdd(x))\n\n" +
+      "fn main() -> () with Console + Decode + Diverge =\n" +
+      "    Console.printLine(it(u64.parse(Console.readLine()).fold((v) -> v, (_) -> 0)).show())\n"
+
+  /** Whether its loops are cut: each of the program's. */
+  private def streamed(s: String): Boolean = ir("streamed", streams(s), Mode.Default).contains("#runs")
+
+  test("Rule Q5.13.a: the loop of a stream is cut where its elements have positions"):
+    val from = "iterate(n, (x) -> x.wrappingAdd(2))"
+    List(
+      "range(0, n)",
+      "range(0, n) |> filter((x) -> x % 3 == 1)",
+      "range(0, n) |> take(n / 2)",
+      "range(0, n) |> drop(9)",
+      "range(0, n) |> zipWith(range(5, n), (a, b) -> a.xor(b))",
+      s"$from |> take(n)",
+      "repeatEval(() -> n) |> take(n)",
+      "range(0, n) |> append(range(5, n))",
+      "range(0, n) |> flatMap((x) -> range(x, n))",
+      "range(0, n) |> flatMap((x) -> range(x, n) |> flatMap((y) -> range(y, n) |> append(range(0, x))))"
+    ).foreach(s => assert(streamed(s), s))
+    List(
+      "range(0, n) |> filter((x) -> x % 3 == 1) |> take(n)",
+      "range(0, n) |> takeWhile((x) -> slow(x) != 7)",
+      "range(0, n) |> scan(0, (a, x) -> a.wrappingAdd(x))",
+      "iterate(n, (x) -> x.wrappingMul(3)) |> take(n)",
+      "iterate(n, (x) -> x.wrappingAdd(1)) |> takeWhile((x) -> slow(x) != 7)"
+    ).foreach(s => assert(!streamed(s), s))
+
   private val people = "data Person(name: String, age: u64)\n\n" +
     "fn people(n: u64) -> Array of Person = Updating.tabulate(n, (i) -> Person.Person(i.show(), slow(i)))\n\n" +
     "fn worst(x: u64) -> u64 with Overflow = x + 1\n\n"
@@ -124,15 +157,18 @@ class ReductionsSuite extends munit.FunSuite, EmitHarness:
     assert(!cut("FoldingSequence.indices(n).foldMap((i) -> Sum.Sum(slow(i))).n", loose))
 
   test("Rule Q5.13.d: `--explain-memory` says which loops are cut, and why another is not"):
-    val said = (body: String) =>
-      val unit = Native.compiled("<unit>", program(body, ""))
+    val report = (src: String) =>
+      val unit = Native.compiled("<unit>", src)
       MemoryReport.json(unit, Backend.analyse(unit).fold(ds => fail(s"lowering failed: $ds"), identity))
+    val said = (body: String) => report(program(body, ""))
     assert(said("FoldingSequence.indices(n).fold(0, (a, i) -> a + slow(i))").contains("adds up what its steps give"))
     assert(
       said(
         "FoldingSequence.indices(n).fold(0, (a, i) -> if a > 500: a else: a + slow(i))"
       ).contains("does more with the value so far")
     )
+    List("filter((x) -> x % 3 == 1) |> take(n)" -> "nothing to cut", "takeWhile((x) -> slow(x) != 7)" -> "may end it")
+      .foreach((s, why) => assert(report(streams(s"range(0, n) |> $s")).contains(why), s))
 
   test("Rule Q5.13.c: a run that fails where the loop does not come to leaves the loop's own failure"):
     List(

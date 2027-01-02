@@ -1,7 +1,0 @@
-case,program,cpu_ms,cpu_mad_ms,wall_ms,peak_mib,minor_faults,major_faults
-histogram,fixed_histogram,293.484,0.439,295.605,17.742,4205,0
-range,fixed_range,11.354,0.033,11.555,32.242,7919,0
-simple,fixed_simple,7.943,0.051,8.218,17.859,4206,0
-stack,fixed_packed,15.027,0.135,15.306,32.281,7920,0
-stack,fixed_stack,52.202,0.37,53.059,123.926,31364,0
-trees,fixed_trees,18.333,0.033,18.579,1.895,109,0
