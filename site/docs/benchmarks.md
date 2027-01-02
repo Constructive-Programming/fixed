@@ -264,52 +264,55 @@ the same algorithm. The numbers are Fixed over C, so below 1 is faster than C:
 
 | Program | Cycles, ×C | Instructions, ×C | Time (ms) |
 |---|---:|---:|---:|
-| `acc_loop` | 0.94 | 1.00 | 6.1 |
-| `bintrees` | 0.33 | 0.26 | 7.9 |
-| `closures` | 0.98 | 1.00 | 5.9 |
-| `fail_chain` | 0.89 | 1.23 | 2.2 |
-| `fields` | 1.12 | 1.15 | 10.1 |
-| `folders` | 0.67 | 0.68 | 15.8 |
-| `fresh_map` | 0.94 | 1.15 | 6.1 |
+| `acc_loop` | 0.94 | 1.00 | 6.2 |
+| `bintrees` | 0.34 | 0.26 | 9.5 |
+| `closures` | 0.96 | 1.00 | 5.8 |
+| `determinant` | 1.01 | 1.00 | 4.3 |
+| `fail_chain` | 0.81 | 1.23 | 2.0 |
+| `fields` | 1.12 | 1.15 | 10.2 |
+| `folders` | 0.68 | 0.69 | 16.1 |
+| `fresh_map` | 0.94 | 1.15 | 6.2 |
 | `generic_chain` | 0.84 | 0.82 | 6.3 |
 | `generic_sum` | 0.98 | 1.09 | 6.8 |
-| `inversions` | 1.05 | 1.18 | 11.1 |
-| `list_pipeline` | 0.97 | 1.00 | 6.2 |
+| `inversions` | 1.04 | 1.18 | 10.9 |
+| `list_pipeline` | 0.97 | 1.00 | 6.1 |
 | `nat_loop` | 0.85 | 0.87 | 4.5 |
 | `pairs` | 0.23 | 0.12 | 2.7 |
 | `points` | 0.17 | 0.12 | 1.8 |
-| `rbset` | 1.08 | 1.27 | 45.7 |
-| `records` | 0.93 | 1.08 | 0.7 |
-| `scopes` | 1.55 | 1.54 | 19.5 |
-| `scratch_tree` | 0.40 | 0.30 | 7.8 |
+| `rbset` | 1.07 | 1.27 | 46.1 |
+| `records` | 0.92 | 1.08 | 0.6 |
+| `scopes` | 1.53 | 1.54 | 19.3 |
+| `scratch_tree` | 0.41 | 0.30 | 7.8 |
 | `shared_map` | 0.40 | 0.12 | 8.5 |
-| `stream` | 0.97 | 1.05 | 6.1 |
-| `stream_names` | 0.86 | 1.13 | 10.7 |
-| `stream_search` | 0.97 | 1.05 | 6.1 |
-| `strings` | 0.67 | 0.65 | 17.5 |
-| `temps` | 1.22 | 1.80 | 1.2 |
-| `tree_twice` | 0.31 | 0.24 | 16.9 |
+| `stream` | 0.95 | 1.03 | 6.0 |
+| `stream_names` | 0.74 | 1.11 | 9.4 |
+| `stream_search` | 0.95 | 1.03 | 6.0 |
+| `strings` | 0.68 | 0.65 | 17.6 |
+| `temps` | – | – | 6.1 |
+| `tree_twice` | 0.34 | 0.24 | 19.4 |
 
-In 20 of the 25, Fixed takes as many cycles as C or fewer (to within 1%).
+In 21 of the 25 that can be compared, Fixed takes as many cycles as C or
+fewer (to within 1%).
 
 - **The large wins are structures that are never built.** `points`,
   `pairs`, `bintrees`, `tree_twice` and `scratch_tree` describe a list or
   a tree and then read it. The compiler joins the two steps; the C version
   allocates, as its source says.
-- **Five are behind C.** `scopes`, at 1.55, is a small interpreter. Each name
+- **Four are behind C.** `scopes`, at 1.53, is a small interpreter. Each name
   it binds is a cell on the heap, since the scope outlives the call that
-  made it. `temps`, at 1.22, is a loop of a few instructions that runs for
-  about 1 ms, so each extra one shows. `fields`, at 1.12, splits lines into
-  lists that own their texts. `rbset`, at 1.08, updates the nodes of a
-  red-black tree in place, and pays for the reference counts that allow
-  it. `inversions` is at 1.05.
+  made it. `fields`, at 1.12, splits lines into lists that own their texts.
+  `rbset`, at 1.07, updates the nodes of a red-black tree in place, and
+  pays for the reference counts that allow it. `inversions` is at 1.04.
+- **`temps` has no ratio.** Clang finds a formula for the whole loop of the C
+  version, which then builds no matrix at all. Fixed builds each of its two
+  million matrices on the frame.
 - **`stream` and `stream_search`** read a `codata` stream, which the
   compiler joins with its reader. They take the time of the loop in C.
 
 The report also counts allocations, reuses and reference-count operations:
 [`runtime-2027-01-02-walks.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/runtime-2027-01-02-walks.md).
 This table and the imaging tables below were measured on 2027-01-02 on one
-AMD Ryzen AI Max+ 395, this one at `01569c92` and those at `7eaab9cd`.
+AMD Ryzen AI Max+ 395, this one at `df8a8e2a` and those at `7eaab9cd`.
 Cycles and instructions are the least of 11 runs here and of 7 runs there,
 and times are the best.
 

@@ -164,9 +164,9 @@ Purely functional does not mean slow. Our best result from each of the eight
 <div class="bench bench-card">
 <p class="bench-cat"><a href="benchmarks.html#runtime-baseline">Reuse</a></p>
 <p class="bench-title"><code>tree_twice</code> (CPU cycles vs C)</p>
-<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:31.0%"></span></span><span>0.31&times; C</span></div>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:34.0%"></span></span><span>0.34&times; C</span></div>
 <div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>1.00&times; C</span></div>
-<p class="bench-note">3.2&times; faster than C (0.24&times; instructions) via Perceus in-place cell reuse.</p>
+<p class="bench-note">2.9&times; faster than C (0.24&times; instructions) via Perceus in-place cell reuse.</p>
 </div>
 <!-- languages:hero-trees -->
 
@@ -215,9 +215,9 @@ Purely functional does not mean slow. Our best result from each of the eight
 <div class="bench bench-card">
 <p class="bench-cat"><a href="benchmarks.html#runtime-baseline">Fusion</a></p>
 <p class="bench-title"><code>records</code> (CPU cycles vs C)</p>
-<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:93.0%"></span></span><span>0.93&times; C</span></div>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:92.0%"></span></span><span>0.92&times; C</span></div>
 <div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>1.00&times; C</span></div>
-<p class="bench-note">7% faster than C with 7 heap allocations in all via flat values and fold fusion.</p>
+<p class="bench-note">8% faster than C with 7 heap allocations in all via flat values and fold fusion.</p>
 </div>
 <!-- languages:hero-compiler -->
 
