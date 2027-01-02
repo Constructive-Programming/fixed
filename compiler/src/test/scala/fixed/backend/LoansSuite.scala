@@ -151,8 +151,8 @@ class LoansSuite extends munit.FunSuite, EmitHarness:
     assertEquals(lending(p), 0)
 
   LoansSuite.benchmarks.foreach { (name, cells) =>
-    test(s"Rule MM4.2: bench/runtime/$name prints its expected result, and its cells lie where they did"):
-      val dir = Path.of("bench", "runtime")
+    test(s"Rule MM4.2: the benchmark $name prints its expected result, and its cells lie where they did"):
+      val dir = Path.of(Native.benchmarks.find(_.endsWith(s"/$name")).get).getParent
       val counts = checkFile(dir, name, Files.readString(dir.resolve(s"$name.input")))(Mode.Default)
       assertEquals(List("allocs", "frame_allocs", "dups", "drops").map(counts), cells)
   }

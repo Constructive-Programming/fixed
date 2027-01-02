@@ -178,7 +178,7 @@ code, standard output and standard error from both. A checked build for `wasm32-
 blocks of a list of large numbers; the checked runtime stops on a reference slot whose upper half
 is not zero, so the test fails if a pointer is stored into a slot without zero extension. Each test is skipped, saying what is missing, when no wasi-sdk or runner is
 configured; CI installs both and sets `FIXED_REQUIRE_WASM`, under which a missing tool fails.
-`bench/runtime/run.sh` with `WASM=1` (the default when `WASI_SDK_PATH` names a wasi-sdk) checks
+`bench/programs/run.sh` with `WASM=1` (the default when `WASI_SDK_PATH` names a wasi-sdk) checks
 that every benchmark built for `wasm32-wasip1` counts the same allocations, frees, reuses, `dup`s,
 `drop`s, witness calls and frame cells as its native build. The native suites run on the host. The emitted IR also compiles to objects for
 `x86-64`, `i386`, `aarch64`, `riscv64`, `s390x`, `ppc64`, `wasm32` and `wasm64`; only the host and

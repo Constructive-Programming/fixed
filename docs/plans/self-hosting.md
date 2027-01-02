@@ -88,7 +88,7 @@ Extend `std.io` (or add `std.sys`), the backend's runtime-call lowering (`typer/
 Build reusable stdlib modules outside [`prelude.fixed`](../../compiler/src/main/resources/stdlib/prelude.fixed) (keeping prelude check time unaffected for small user programs):
 
 1. **Persistent maps and sets (`std.collections`):**
-   - `TreeMap of (K, V)` and `TreeSet of K` via FBIP red-black trees (generalizing `bench/runtime/rbset.fixed`).
+   - `TreeMap of (K, V)` and `TreeSet of K` via FBIP red-black trees (generalizing `bench/programs/recursion/rbset.fixed`).
    - `IntMap of V` and `HashMap of (K, V)` for symbol tables, type tables, and SSA maps.
 2. **Growable buffers (`std.buf`):**
    - `ByteBuf` and `StringBuilder` backed by doubling `Array of u8` with FBIP in-place mutation when uniquely held, ensuring O(N) LLVM IR and JSON generation.

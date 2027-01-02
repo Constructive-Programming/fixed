@@ -18,7 +18,7 @@ cap BitSet:
     fn down -> Self                                    // each place one lower, 0 dropped
 ```
 
-The N-Queens of the [CI benchmarks](../../bench/comparison/bitops/queens/queens.fixed) has no mask, no `wrappingNegate` and no width:
+The N-Queens of the [CI benchmarks](../../bench/programs/recursion/queens.fixed) has no mask, no `wrappingNegate` and no width:
 
 ```fixed
 fn place(all: S is BitSet, rows: u64, cols: S, left: S, right: S, queen: S) -> Board of S =

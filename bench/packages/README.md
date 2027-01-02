@@ -8,8 +8,8 @@ Seven programs, each in up to three layouts that `layouts.py` writes:
 | `own` | the program's own functions (with the source of `std.stream`, where it has streams) | `main` |
 | `lib` | the source of `std.stream` and nothing else, compiled once for all programs | the pipeline and `main` |
 
-`numbers`, `records` and `series` are pipelines of streams (`pipelines/`). `median_filter` is from `bench/imaging`, `points`
-and `rbset` from `bench/runtime`, and `rstr` from `bench/comparison/placement`. Only `lib` is a library that knows nothing of
+`numbers`, `records` and `series` are pipelines of streams (`pipelines/`). `median_filter`, `points`,
+`rbset` and `rstr` are from [`bench/programs`](../programs). Only `lib` is a library that knows nothing of
 its clients. `own` is a package made for one pipeline, so it says nothing about fusion across packages in general.
 
 ```sh

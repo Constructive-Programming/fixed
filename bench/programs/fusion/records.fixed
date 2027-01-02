@@ -1,0 +1,43 @@
+// Records: n orders, each rebuilt by `discount` (at a lower price if it has more than 3 items),
+// then totalled; r times. `total` folds its fresh argument once and is fused with the `unfold`
+// and the `map` (Rule 7.4.b.1): no list is built, and each step allocates its `Order`, which
+// `discount` rebuilds in place. The price depends on the order, so the total is not a constant
+// clang can fold.
+// Measures record allocation (reuse, inline layout: the `Order` cell is what it would remove).
+// Size: n orders, r times; input: n (10,000), r (100)
+// guards: specialise, fusion
+use std.io.Console
+
+// The sizes: each line of standard input is a number (0 if it is not one).
+data Parsed of (E, A):
+    Ok(value: A)
+    Err(error: E)
+Parsed satisfies Result:
+    Ok as ok
+    Err as err
+fn parse(s: String) -> is Result of (ParseError, u64) = u64.parse(s)
+fn readSize() -> u64 with Console + Decode = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
+
+data Order:
+    Order(id: u64, price: f64, qty: u64, note: String)
+
+fn orders(n: u64) -> List of Order =
+    List.unfold(0, (i, build) ->
+        if i >= n:
+            List.Nil
+        else:
+            List.Cons(Order.Order(i, 1.5, i % 7, "standard"), build(i + 1))
+    )
+
+fn discount(o: Order) -> Order with Rounding =
+    Order.Order(o.id, if o.qty > 3: o.price * 0.9 else: o.price, o.qty, o.note)
+
+fn total(os: is Folding of Order) -> f64 with Rounding =
+    os.fold(0.0, (acc, o) -> acc + o.price * 2.0)
+
+fn round(n: u64) -> f64 with Rounding =
+    total(orders(n).map((o) -> discount(o)))
+
+fn main() -> () with Console + Decode + Rounding =
+    let n = readSize()
+    Console.printLine(FoldingSequence.indices(readSize()).fold(0.0, (acc, _) -> acc + round(n)).show())

@@ -86,7 +86,7 @@ because Zed's capture set differs from Neovim/Helix.
 ## Checks
 
 `editors/check.sh` is the test that keeps the grammars true to the language.
-It lexes every program of the repository (`examples/`, `bench/runtime/`, the
+It lexes every program of the repository (`examples/`, `bench/programs/`, the
 prelude, `compiler/src/test/fixed/modes/`) with the Pygments lexer and fails on
 an `Error` token (`pygments/test_lexer.py`), and with the tree-sitter CLI it
 checks that `src/` is what `grammar.js` generates, runs the corpus tests,

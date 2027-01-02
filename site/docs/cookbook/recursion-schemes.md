@@ -187,7 +187,7 @@ measurement):
   The result of the `fold` can promise a refinement too, `-> u64 is
   within(parent)`: the compiler proves it of each leaf the step returns
   and of each function of the `fold`. `root` in
-  `bench/imaging/components.fixed` is such a walk.
+  `bench/programs/arrays/components.fixed` is such a walk.
   A step that returns `build(…)` alone is fused too; one that returns a
   finished value, or looks at what `build` returns, is not.
   `unfoldN(limit, seed, end, step)` bounds the unfolding depth without

@@ -1,0 +1,55 @@
+// Folders: the disk space of a tree of folders and files, without what lies in a folder of one name, at any depth; r
+// times, each with another name. The walk carries the names of the folders above, the nearest first, a list on which
+// every folder puts its own name and which every file searches.
+// Measures a list that grows with the recursion and borrows its texts from the tree: its cells lie on the frame
+// (spec/memory_management.md Rule MM4.2, case 1).
+// Size: a tree l levels deep, r times; input: l (8), r (200)
+// guards: ownership-clones, specialise, frames, loans
+use std.io.Console
+
+// The sizes: each line of standard input is a number (0 if it is not one).
+data Parsed of (E, A):
+    Ok(value: A)
+    Err(error: E)
+Parsed satisfies Result:
+    Ok as ok
+    Err as err
+fn parse(s: String) -> is Result of (ParseError, u64) = u64.parse(s)
+fn readSize() -> u64 with Console + Decode = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
+
+data Tree:
+    File(name: String, size: u64)
+    Folder(name: String, entries: List of Tree)
+
+// The folders around an entry, the nearest first.
+data Trail:
+    Root
+    In(name: String, above: Trail)
+
+rec fn inside(trail: Trail, name: String) -> bool =
+    match trail:
+        Trail.Root => false
+        Trail.In(n, above) => n == name || inside(above, name)
+
+// A folder takes a block of 4 for itself.
+rec fn taken(t: Tree, trail: Trail, skip: String) -> u64 =
+    match t:
+        Tree.File(_, size) => if inside(trail, skip): 0 else: size
+        Tree.Folder(name, entries) =>
+            let here = Trail.In(name, trail)
+            entries.fold(0, (acc, e) -> acc.wrappingAdd(taken(e, here, skip))).wrappingAdd(4)
+
+rec fn folder(name: String, levels: u64) -> Tree =
+    if levels == 0:
+        Tree.File(name, 3)
+    else:
+        let below = levels - 1
+        let build = folder(s"build-$levels", below)
+        Tree.Folder(name, [folder("src", below), folder("test", below), build, Tree.File("notes", levels)])
+
+rec fn rounds(t: Tree, r: u64, acc: u64) -> u64 =
+    if r == 0: acc else: rounds(t, r - 1, acc.wrappingAdd(taken(t, Trail.Root, s"build-${r % 5}")))
+
+fn main() -> () with Console + Decode =
+    let t = folder("home", readSize())
+    Console.printLine(rounds(t, readSize(), 0).show())

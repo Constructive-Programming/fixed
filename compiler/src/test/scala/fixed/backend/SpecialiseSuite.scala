@@ -217,7 +217,7 @@ class SpecialiseSuite extends fixed.SlowTests:
     * exactly when it parses to the same mode; that, and that the budget changes the code, is what can fail.
     */
   test("--budget parses a budget anywhere, 0 as --no-specialise's mode, and keeps a malformed one; 0 changes the code"):
-    val src = Program(Files.readString(Path.of("bench/runtime/records.fixed")))
+    val src = Program(Files.readString(Path.of("bench/programs/fusion/records.fixed")))
     val (mode, rest) = Commands.modeOf(List("ship", "--budget", "0", "f.fixed"))
     assertEquals(rest, List("ship", "f.fixed"))
     assertEquals(mode, Commands.modeOf(List("--no-specialise"))._1)
@@ -229,7 +229,7 @@ class SpecialiseSuite extends fixed.SlowTests:
     assertNotEquals(ir(mode), ir(Mode.Default))
 
   test("issue 12: fold and unfold copies are mandatory; optional general copies keep the size flags"):
-    val unit = Native.compiled("tree_twice.fixed", Files.readString(Path.of("bench/runtime/tree_twice.fixed")))
+    val unit = Native.compiled("tree_twice.fixed", Files.readString(Path.of("bench/programs/reuse/tree_twice.fixed")))
     def copied(steps: Option[Int]) =
       Backend.analyse(unit, steps = steps).fold(ds => fail(s"$ds"), _.fns).map(_.name)
         .filter(n => n.contains("@") && !n.contains("@direct") && !n.contains("@explicit"))

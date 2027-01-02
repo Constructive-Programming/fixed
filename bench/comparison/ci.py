@@ -23,7 +23,7 @@ from typing import Any, NamedTuple
 
 import memory
 import multicore
-from run import HERE, ROOT, classpath, compile_native
+from run import HERE, PROGRAMS, ROOT, classpath, compile_native
 import scale
 
 ROUNDS = 21
@@ -144,23 +144,24 @@ def generated(source):
     return run
 
 
-def c_suite(suite, tolerance):
-    """The programs of bench/<suite>, each with its C version. Those that need measured data that is
-    not in the repository are left out."""
-    folder = ROOT / "bench" / suite
-    for source in sorted(folder.glob("*.fixed")):
-        name = source.stem
-        fixture, generator = folder / f"{name}.input", folder / f"c/{name}.gen.c"
+def c_programs():
+    """The programs of bench/programs that have a C version and a file with their answer. Those that need measured
+    data that is not in the repository are left out."""
+    for answer_file in sorted(PROGRAMS.glob("*/*.expected")):
+        path, category = answer_file.with_suffix(""), answer_file.parent.name
+        fixture, generator = path.with_suffix(".input"), path.with_suffix(".gen.c")
         if fixture.exists():
             stdin = fixture.read_bytes()
         elif generator.exists():
             stdin = generated(generator)
         else:
-            print(f"left out: {suite}/{name}, its measured data is not in the repository", flush=True)
+            print(f"left out: {category}/{path.name}, its measured data is not in the repository", flush=True)
             continue
-        expected = (folder / f"{name}.expected").read_bytes()
-        yield Case(suite, name, "fixed", Fixed(source), stdin, expected, tolerance=tolerance)
-        yield Case(suite, name, "c", clang(folder / f"c/{name}.c"), stdin, expected, True, tolerance=tolerance)
+        # The C maths library is not the same everywhere (bench/programs/run.sh).
+        tolerance = 1e-9 if category == "arrays" else 0.0
+        for impl, build in (("fixed", Fixed(path.with_suffix(".fixed"))), ("c", clang(path.with_suffix(".c")))):
+            yield Case(category, path.name, impl, build, stdin, answer_file.read_bytes(), impl == "c",
+                       tolerance=tolerance)
 
 
 def answer(n):
@@ -188,60 +189,54 @@ def number_suite(suite, module, sources, cases):
 
 
 def all_cases():
-    yield from c_suite("runtime", 0.0)
-    yield from c_suite("imaging", 1e-9)  # the C maths library is not the same everywhere (bench/runtime/run.sh)
+    yield from c_programs()
 
     # No iterations: what a process costs before it computes, which every time here includes.
     cases = [(1, "startup", 0), *((mode, *case) for mode, case in scale.CASES.items())]
-    yield from number_suite("scale", scale, scale.SOURCES, cases)
+    yield from number_suite("scalar", scale, scale.SOURCES, cases)
 
-    folder = HERE / "subset-sum"
-    for impl, build in (("fixed-direct", Fixed(folder / "direct.fixed")),
-                        ("fixed-effects", Fixed(folder / "effects.fixed")),
-                        *((language, peer(language, folder / f"main.{extension}")) for language, extension in
+    arrays, recursion = PROGRAMS / "arrays", PROGRAMS / "recursion"
+    for impl, build in (("fixed-direct", Fixed(recursion / "subset-sum-direct.fixed")),
+                        ("fixed-effects", Fixed(recursion / "subset-sum-effects.fixed")),
+                        *((language, peer(language, recursion / f"subset-sum.{extension}")) for language, extension in
                           (("rust", "rs"), ("bend", "bend"), ("goose", "goose"))),
                         ("blood", peer("blood", HERE / "blood/src/subset_sum.blood"))):
-        yield Case("effects", "subset-sum", impl, build, b"24\n", lambda: answer(subset_sums(24)),
+        yield Case("recursion", "subset-sum", impl, build, b"24\n", lambda: answer(subset_sums(24)),
                    not isinstance(build, Fixed))
 
     trees = b"".join(map(answer, memory.tree_answers()))
-    # Folds, as Fixed discourages recursion. The file starts with its first declaration, which the import precedes.
-    folds = HERE / "folds"
-    head = "data Tree:\n"
-    yield Case("memory", "trees", "fixed", Fixed(folds / "trees.fixed.inc",
-               (head, "use std.io.Console\n\n" + head)), b"", trees)
+    yield Case("recursion", "trees", "fixed", Fixed(recursion / "trees.fixed"), b"", trees)
     for kind in ("box", "arena"):
-        yield Case("memory", "trees", f"rust-{kind}", rust_trees(kind), b"", trees, True)
+        yield Case("recursion", "trees", f"rust-{kind}", rust_trees(kind), b"", trees, True)
 
-    yield Case("memory", "trees", "goose", goose_trees, b"", trees, True)
-    yield Case("memory", "trees", "bend", peer("bend", memory.DIR / "trees.bend"), b"", trees, True)
-    yield Case("memory", "trees", "blood", peer("blood", HERE / "blood/src/trees.blood"), b"", trees, True)
+    yield Case("recursion", "trees", "goose", goose_trees, b"", trees, True)
+    yield Case("recursion", "trees", "bend", peer("bend", recursion / "trees.bend"), b"", trees, True)
+    yield Case("recursion", "trees", "blood", peer("blood", HERE / "blood/src/trees.blood"), b"", trees, True)
 
-    bitops = HERE / "bitops"
     keys = answer(multicore.ANSWERS[24])
-    yield Case("bitops", "histogram", "fixed", Fixed(memory.DIR / "histogram.fixed",
+    yield Case("arrays", "histogram", "fixed", Fixed(arrays / "histogram.fixed",
                ("generate(4194304)", "generate(16777216)")), b"", keys, parallel=True)
-    yield Case("bitops", "histogram", "c", histogram_c, b"", keys, True)
+    yield Case("arrays", "histogram", "c", histogram_c, b"", keys, True)
     for language, build in (("bend", bend_histogram),
-                            ("goose", peer("goose", bitops / "histogram/histogram.goose")),
+                            ("goose", peer("goose", arrays / "histogram.goose")),
                             ("blood", peer("blood", HERE / "blood/src/histogram.blood"))):
-        yield Case("bitops", "histogram", language, build, b"", keys, True, True)
-    yield Case("bitops", "queens-13", "fixed", Fixed(bitops / "queens/queens.fixed"),
+        yield Case("arrays", "histogram", language, build, b"", keys, True, True)
+    yield Case("recursion", "queens-13", "fixed", Fixed(recursion / "queens.fixed"),
                b"13\n", b"73712\n", parallel=True)
-    yield Case("bitops", "queens-13", "rust-rayon", rayon_queens, b"13\n", b"73712\n", True, True)
-    idiomatic = HERE / "continuations/idiomatic"
-    for language, source in (("bend", idiomatic / "queens.bend"), ("goose", idiomatic / "queens.goose"),
+    yield Case("recursion", "queens-13", "rust-rayon", rayon_queens, b"13\n", b"73712\n", True, True)
+    for language, source in (("bend", recursion / "queens.bend"), ("goose", recursion / "queens.goose"),
                              ("blood", HERE / "blood/src/queens.blood")):
-        yield Case("bitops", "queens-13", language, peer(language, source), b"13\n", b"73712\n", True, True)
+        yield Case("recursion", "queens-13", language, peer(language, source), b"13\n", b"73712\n", True, True)
     # The answers on which the three implementations of the study in bitops/README.md agree.
     for name, mode, words, digest in (("set-bits-sparse", 0, 20_000_000, 318691936213),
                                       ("set-bits-dense", 1, 2_000_000, 5008711193084634028)):
-        yield Case("bitops", name, "fixed", Fixed(bitops / "fold_set_bits/foldSetBits.fixed"),
+        yield Case("arrays", name, "fixed", Fixed(arrays / "set-bits.fixed"),
                    answer(10 * words + mode), answer(digest))
     # Two reads of a short list, which the compiler places on the frame or unfolds: placement/README.md.
-    for name, stdin, total in (("rint", b"", 333294), ("pint", b"", 333294),
-                               ("rstr", b"hello\n", 333312), ("pstr", b"hello\n", 333312)):
-        yield Case("placement", name, "fixed", Fixed(HERE / f"placement/{name}.fixed"), stdin, answer(total))
+    for category, name, stdin, total in (("placement", "rint", b"", 333294), ("recursion", "pint", b"", 333294),
+                                         ("placement", "rstr", b"hello\n", 333312),
+                                         ("recursion", "pstr", b"hello\n", 333312)):
+        yield Case(category, name, "fixed", Fixed(PROGRAMS / f"{category}/{name}.fixed"), stdin, answer(total))
 
 
 # --- Measuring --------------------------------------------------------------

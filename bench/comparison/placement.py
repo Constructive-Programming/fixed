@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import tempfile
 
-from run import HERE, classpath, compile_native
+from run import PROGRAMS, classpath, compile_native
 
 
 def measure(exe, data, expected):
@@ -25,8 +25,9 @@ def main():
     cp = classpath()
     print("program   input       result        heap      frames        dups")
     with tempfile.TemporaryDirectory() as work:
-        for name in ("rint", "pint", "rstr", "pstr"):
-            src = shutil.copy(HERE / "placement" / f"{name}.fixed", work)
+        for path in ("placement/rint", "recursion/pint", "placement/rstr", "recursion/pstr"):
+            src = shutil.copy(PROGRAMS / f"{path}.fixed", work)
+            name = Path(path).name
             exe = Path(work) / name
             compile_native("fixed", src, None, exe, cp, "--stats")
             tests = [("integer", b"", 333294)] if name.endswith("int") else [

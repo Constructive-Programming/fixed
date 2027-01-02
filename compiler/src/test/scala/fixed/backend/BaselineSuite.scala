@@ -66,11 +66,11 @@ class BaselineSuite extends munit.FunSuite:
       */
     "examples/04_json" -> 13,
     "examples/05_phantom_types" -> 14,
-    "bench/runtime/bintrees" -> 4,
-    "bench/runtime/nat_loop" -> 3,
-    "bench/runtime/list_pipeline" -> 3,
-    "bench/runtime/records" -> 9,
-    "bench/runtime/fail_chain" -> 8
+    "bench/programs/placement/bintrees" -> 4,
+    "bench/programs/fusion/nat_loop" -> 3,
+    "bench/programs/fusion/list_pipeline" -> 3,
+    "bench/programs/fusion/records" -> 9,
+    "bench/programs/recursion/fail_chain" -> 8
   )
 
   test("every example and benchmark: the baseline versions reached, and no function lowered per instance"):
@@ -81,7 +81,7 @@ class BaselineSuite extends munit.FunSuite:
     }
 
   test("records folds a List of Order through the baseline foldLeft, its accumulator a slot"):
-    val records = Program("records", file("bench/runtime/records"))
+    val records = Program("records", file("bench/programs/fusion/records"))
     val folds = (fns: List[Fn]) => fns.map(f => Steps.origin(f.name)).filter(_.contains(".foldLeft[")).distinct
 
     /** Unfused, since [[Fusion]] inlines `total` and fuses it: the baseline and the clones at

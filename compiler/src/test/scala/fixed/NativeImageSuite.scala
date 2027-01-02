@@ -78,8 +78,8 @@ class NativeImageSuite extends munit.FunSuite:
       assert(found.flatten.isEmpty, found.flatten.take(5).mkString(s"${found.count(_.nonEmpty)} differ\n", "\n", ""))
     }
 
-  private val corpus = List("compiler/src/test/fixed/modes", "bench/imaging", "bench/runtime", "examples")
-    .flatMap(d => scala.util.Using.resource(Files.list(Path.of(d)))(_.iterator.asScala.toList))
+  private val corpus = List("compiler/src/test/fixed/modes", "bench/programs", "examples")
+    .flatMap(d => scala.util.Using.resource(Files.walk(Path.of(d), 2))(_.iterator.asScala.toList))
     .filter(_.toString.endsWith(".fixed")).sorted
 
   private val reports =

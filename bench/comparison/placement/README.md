@@ -19,10 +19,10 @@ recursion warnings are expected.
 
 | Program | Reader | Field | Heap on 6073fd21 | Frame | Duplications |
 |---|---|---|---:|---:|---:|
-| [rint](rint.fixed) | recursive | u64 | 1 | 2,000,000 | 0 |
-| [pint](pint.fixed) | fold | u64 | 4,000,001 | 0 | 0 |
-| [rstr](rstr.fixed) | recursive | String | 2,000,002 | 0 | 2,000,000 |
-| [pstr](pstr.fixed) | fold | String | 4,000,002 | 0 | 4,000,000 |
+| [rint](../../programs/placement/rint.fixed) | recursive | u64 | 1 | 2,000,000 | 0 |
+| [pint](../../programs/recursion/pint.fixed) | fold | u64 | 4,000,001 | 0 | 0 |
+| [rstr](../../programs/placement/rstr.fixed) | recursive | String | 2,000,002 | 0 | 2,000,000 |
+| [pstr](../../programs/recursion/pstr.fixed) | fold | String | 4,000,002 | 0 | 4,000,000 |
 
 On that revision, the two constructors in `once` in the integer fold
 build on the heap. The first fold must preserve the list for the second

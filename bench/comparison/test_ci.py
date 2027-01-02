@@ -88,14 +88,14 @@ class AnswerTests(unittest.TestCase):
         self.assertFalse(ci.correct(b"nan\n", b"1.0\n", 1e-9))
         with contextlib.redirect_stdout(io.StringIO()):
             suites = {c.suite for c in ci.all_cases() if c.tolerance}
-        self.assertEqual(suites, {"imaging"})
+        self.assertEqual(suites, {"arrays"})
 
     def test_the_programs_have_distinct_names_and_something_to_compare_with(self):
         with contextlib.redirect_stdout(io.StringIO()):
             cases = list(ci.all_cases())
         self.assertEqual(len({c[:3] for c in cases}), len(cases))
         for c in cases:
-            if c.name.startswith("set-bits") or c.suite == "placement":  # no other language has a version of it
+            if c.name.startswith("set-bits") or c.name in ("rint", "pint", "rstr", "pstr"):  # no other language has a version of it
                 continue
             self.assertTrue(any(o[:2] == c[:2] and o.reference != c.reference for o in cases), c[:3])
 

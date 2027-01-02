@@ -33,9 +33,9 @@ SLACK = 1000  # cells and counts: a loss below this many is start-up, or nothing
 ROUNDS = 11
 WARM_UPS = 4
 # What is timed as it builds: each part of the compiler, on programs of ordinary size.
-BUILT = ("runtime/strings", "runtime/rbset", "runtime/generic_sum", "imaging/filter_chain",
-         "effects/subset-sum-effects", "bitops/queens-13")
-COLD = "runtime/strings"
+BUILT = ("scalar/strings", "recursion/rbset", "generic/generic_sum", "arrays/filter_chain",
+         "recursion/subset-sum-effects", "recursion/queens-13")
+COLD = "scalar/strings"
 COLD_ROUNDS = 7
 SIDES = ("base", "head")
 

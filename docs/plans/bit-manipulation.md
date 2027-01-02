@@ -6,7 +6,7 @@ Give fixed-width integers named bit operations, width queries, bit inspection, s
 
 ## What users would write
 
-These were proposed examples. The first is the entire mixing step in the [histogram](../../bench/comparison/memory/histogram.fixed). The second can operate on any provider of the capability, with the caller choosing the representation.
+These were proposed examples. The first is the entire mixing step in the [histogram](../../bench/programs/arrays/histogram.fixed). The second can operate on any provider of the capability, with the caller choosing the representation.
 
 ```fixed
 fn mix(x: N is Bits) -> N =

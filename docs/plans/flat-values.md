@@ -8,7 +8,7 @@
 
 The compiled code cannot hold a record of more than 64 bits as plain values. Such a record is a cell, and so is every `Maybe` or `Result` of more than 64 bits, also where the compiler has proved that it has one owner, does not leave its loop and keeps its size. LLVM sees a pointer to memory and nothing of those proofs.
 
-Measured on `bench/imaging/mri_sense.fixed`, `n` = 256, one thread, million user cycles. C takes 677. Each row is the program with its LLVM IR edited by hand; the result is the same in all.
+Measured on `bench/programs/arrays/mri_sense.fixed`, `n` = 256, one thread, million user cycles. C takes 677. Each row is the program with its LLVM IR edited by hand; the result is the same in all.
 
 | Form of the two butterfly loops | Cycles |
 |---|---:|

@@ -137,7 +137,7 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
   `spec/compilation_model.md` §5.5). `peel_equiv`: if every state a round makes has a property on which the later step does
   what the step did, the split loop has the loop's result, failure or lack of an end. `add_range`, `sub_range`,
   `mul_range`, `div_range` and `rem_range`: the ranges of the pass hold. `checksum_peel` and `checksum_boundary` are
-  the loop of `bench/runtime/nat_loop` and the greatest start that does not fail. `unproved_start_differs`: the first
+  the loop of `bench/programs/fusion/nat_loop` and the greatest start that does not fail. `unproved_start_differs`: the first
   round needs its checks. Scope: the model of the change, not the Scala pass or LLVM.
 - `BitOps.lean`: fixed-width bit manipulation over `BitVec w` (`spec/stdlib.md` Rule S4.9.m,
   `docs/plans/bit-manipulation.md`). Proves poison-free safe-count shift lowering agrees with total `u64`

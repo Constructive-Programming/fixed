@@ -1,0 +1,49 @@
+// A stream of records with text: n users, those that go by both words of a query kept, the address of each taken and
+// counted; r times, each with another query. The names of a user are a list of three texts that `has` reads twice. The
+// stream fuses to one loop and makes no cell, and the texts belong to the users, which every round keeps for the next.
+// Measures short lists of borrowed texts: their cells lie on the frame (spec/memory_management.md Rule MM4.2, case 1).
+// Size: n users, r times; input: n (1,000), r (3,000)
+// guards: fusion, specialise, loans, frames
+use std.io.Console
+use std.stream.{emits, filter, map, fold}
+
+// The sizes: each line of standard input is a number (0 if it is not one).
+data Parsed of (E, A):
+    Ok(value: A)
+    Err(error: E)
+Parsed satisfies Result:
+    Ok as ok
+    Err as err
+fn parse(s: String) -> is Result of (ParseError, u64) = u64.parse(s)
+fn readSize() -> u64 with Console + Decode = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
+
+data User:
+    User(login: String, full: String, mail: String)
+
+fn users(n: u64) -> List of User =
+    List.unfold(0, (i, build) ->
+        if i >= n:
+            List.Nil
+        else:
+            List.Cons(User.User(s"u$i", s"User $i", s"u$i@example.org"), build(i + 1))
+    )
+
+fn has(names: List of String, word: String) -> bool = names.fold(false, (yes, name) -> yes || name == word)
+
+fn named(u: User, a: String, b: String) -> bool =
+    let names = [u.login, u.full, u.mail]
+    has(names, a) && has(names, b)
+
+fn hits(us: List of User, a: String, b: String) -> u64 with Diverge =
+    fold(emits(us) |> filter((u) -> named(u, a, b)) |> map((u) -> u.mail), 0, (n, mail) ->
+        n.wrappingAdd(if mail == b: 2 else: 1))
+
+rec fn rounds(us: List of User, r: u64, acc: u64) -> u64 with Diverge =
+    if r == 0: acc
+    else:
+        let b = if r % 2 == 0: s"u$r" else: s"u$r@example.org"
+        rounds(us, r - 1, acc.wrappingAdd(hits(us, s"User $r", b)))
+
+fn main() -> () with Console + Decode + Diverge =
+    let us = users(readSize())
+    Console.printLine(rounds(us, readSize(), 0).show())

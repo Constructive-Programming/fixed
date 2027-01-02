@@ -2,11 +2,11 @@ package fixed.backend
 
 import java.nio.file.{Files, Path}
 
-/** The N-Queens that CI measures (`bench/comparison/bitops/queens/queens.fixed`) on each provider of `BitSet`
+/** The N-Queens that CI measures (`bench/programs/recursion/queens.fixed`) on each provider of `BitSet`
   * (`spec/stdlib.md` Rule S4.9.n); `modes/bit_set` has the operations one by one.
   */
 class BitSetQueensSuite extends munit.FunSuite, EmitHarness:
-  private val source = Files.readString(Path.of("bench", "comparison", "bitops", "queens", "queens.fixed"))
+  private val source = Files.readString(Path.of("bench/programs/recursion/queens.fixed"))
   private val answers = List(1 -> 1, 2 -> 0, 3 -> 0, 4 -> 2, 8 -> 92, 10 -> 724, 13 -> 73712)
 
   /** What a run on a word may allocate: the array of the counts and the texts, since the search builds no tree. */

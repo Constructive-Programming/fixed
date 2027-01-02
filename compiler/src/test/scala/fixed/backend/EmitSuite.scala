@@ -21,8 +21,10 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       check(name, java.nio.file.Files.readString(Path.of("examples", s"$name.fixed")), golden("out"), golden("in"))
   }
 
-  /** Every runtime benchmark in `bench/runtime`, each against its committed result; [[LoansSuite]] has four of them. */
-  private val runtime = Path.of("bench", "runtime")
+  /** The folder of each of [[Native.benchmarks]], by name, but of the four that [[LoansSuite]] has. */
+  private val benchmarks =
+    Native.benchmarks.map(Path.of(_)).map(p => p.getFileName.toString -> p.getParent).toMap --
+      LoansSuite.benchmarks.keys
 
   /** Reuses without a test, `rc == 1` tests passed, tests failed, and witness calls. */
   private def sites(counts: Map[String, Long]): List[Long] =
@@ -228,12 +230,12 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     */
   private val digits = Map("strings" -> (5888890 + 5), "records" -> 115, "generic_sum" -> 13)
 
-  corpus(runtime).filterNot(LoansSuite.benchmarks.contains).foreach { name =>
-    test(s"$runtime/$name prints its expected result"):
-      val input = java.nio.file.Files.readString(runtime.resolve(s"$name.input"))
+  benchmarks.foreach { (name, dir) =>
+    test(s"$dir/$name prints its expected result"):
+      val input = java.nio.file.Files.readString(dir.resolve(s"$name.input"))
       val shown =
-        digits.getOrElse(name, java.nio.file.Files.readString(runtime.resolve(s"$name.expected")).count(_.isDigit))
-      val counts = unshown(checkFile(runtime, name, input), shown)
+        digits.getOrElse(name, java.nio.file.Files.readString(dir.resolve(s"$name.expected")).count(_.isDigit))
+      val counts = unshown(checkFile(dir, name, input), shown)
       val (default, plain) = reuseSites(name)
       assertEquals(sites(counts(Mode.Default)), default, "default")
       assertEquals(sites(counts(Mode.NoSpecialise)), plain, "--no-specialise")
@@ -348,9 +350,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
   }
 
   test("every benchmark has its reuse sites and allocations pinned"):
-    val bench = corpus(runtime).toSet -- LoansSuite.benchmarks.keySet
-    assertEquals(bench, reuseSites.keySet)
-    assertEquals(bench, allocations.keySet ++ placed.keySet)
+    assertEquals(benchmarks.keySet, reuseSites.keySet)
+    assertEquals(benchmarks.keySet, allocations.keySet ++ placed.keySet)
 
   test("hello world"):
     check(

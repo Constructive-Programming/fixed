@@ -124,7 +124,7 @@ class VersionSuite extends munit.FunSuite:
     * parts before its own clone was there, and nothing called this one.
     */
   test("records: the clone of map for an exclusive tail part is built and called"):
-    val src = java.nio.file.Files.readString(java.nio.file.Path.of("bench", "runtime", "records.fixed"))
+    val src = java.nio.file.Files.readString(java.nio.file.Path.of("bench/programs/fusion/records.fixed"))
     val unit = Native.compiled("records.fixed", src)
     val map = "List of A.map[R]"
     val size =

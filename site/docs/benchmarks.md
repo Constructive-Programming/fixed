@@ -320,7 +320,7 @@ and times are the best.
 ## Imaging kernels
 
 Thirteen programs over the packed array of numbers, each with a C version
-(`bench/imaging/c`), built and measured as the runtime programs are:
+(`bench/programs/arrays`), built and measured as the runtime programs are:
 
 - `phantom_fbp`: the Shepp-Logan phantom at 256 × 256, its Radon
   transform, the Ram-Lak filter as a convolution, and back-projection.
@@ -473,7 +473,9 @@ the same machine. A change that costs a program more than 1% in
 instructions or cells, or the compiler more than 5% in memory, is
 blocked. So is one that is more than 20% slower, in run time or in build
 time, than a baseline that moves every week and with every release. The
-author can accept a loss by giving its reason in the commit message. The
+author can accept a loss by giving its reason in the commit message.
+Every week each program is also built without the optimizations that it
+is there to guard, and has to get worse without each of them. The
 [limits and the way to run it](https://github.com/Constructive-Programming/fixed/blob/main/bench/comparison/README.md#the-performance-gate)
 are in the repository.
 
@@ -506,8 +508,8 @@ are described beside the runner.
 
 ```sh
 python3 bench/languages/run.py       # the six languages
-bench/runtime/run.sh [RUNS]          # runtime baseline (default 5 runs)
-SUITE=imaging bench/runtime/run.sh   # imaging kernels
+bench/programs/run.sh [RUNS]         # all programs with a C version (default 5 runs)
+CATEGORY=arrays bench/programs/run.sh   # one category: the imaging kernels
 sbt "bench/Jmh/run -prof gc"         # front-end suite
 ```
 
@@ -516,12 +518,12 @@ sbt "bench/Jmh/run -prof gc"         # front-end suite
 lists the versions and the variables that name them. It checks every
 result, measures, and writes the tables and bars of this page.
 
-`bench/runtime/run.sh` builds every `bench/runtime/<program>.fixed`
-with `sbt` twice per mode: plain (`fixed ship`, timed) and with
+`bench/programs/run.sh` builds every
+`bench/programs/<category>/<program>.fixed` that has a C version, with `sbt` twice per mode: plain (`fixed ship`, timed) and with
 `--stats` (the runtime's counters). It builds each C version
-`bench/runtime/c/<program>.c` with `clang -O2`. It runs each program
+`<program>.c`, beside it, with `clang -O2`. It runs each program
 on its `.input`, checks the output against its `.expected`, and writes
-`target/bench-runtime/runtime-<date>-<name>.md`. `REPORT_DIR` sets
+`target/bench-programs/programs-<date>-<name>.md`. `REPORT_DIR` sets
 another directory: `REPORT_DIR=docs/baselines` keeps the report as a
 milestone baseline. `MODES` lists the build modes (default
 `default no-specialise`; a mode is `default`,

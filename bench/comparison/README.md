@@ -80,7 +80,7 @@ Physical nonblank lines excluding comment-only lines, including imports, braces,
 
 ## What is kept here
 
-The Fixed programs and their versions in other languages, the runners that CI and the site use, and the text of each study. The raw data of finished studies and the scripts that only they used were deleted on 2 January 2027. Commit [`dc6e774e`](https://github.com/Constructive-Programming/fixed/tree/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison) is the last that has them, and links to them lead there. A runner writes its CSV files beside the programs, where git ignores them.
+The runners that CI and the site use, and the text of each study, with the programs that only a study uses. The programs that CI measures are in [`bench/programs`](../programs), one directory for each [category](../../docs/plans/benchmark-suite.md#categories), with their versions in other languages beside them. The Blood versions stay in `blood/` and the Rust queens in `continuations/idiomatic/`, where their build tools look for them. The raw data of finished studies and the scripts that only they used were deleted on 2 January 2027. Commit [`dc6e774e`](https://github.com/Constructive-Programming/fixed/tree/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison) is the last that has them, and links to them lead there. A runner writes its CSV files beside the programs, where git ignores them.
 
 ## The performance gate
 
@@ -103,7 +103,7 @@ A loss of fewer than 1,000 instructions, cells or counts is ignored. A time is t
 **To accept a loss**, give the reason in a commit message, in a line of its own for each program. `*` stands for any text, and a name that starts with `build/` means what the compiler spends:
 
 ```text
-Bench-accept: runtime/rbset the insertion now checks its bounds
+Bench-accept: recursion/rbset the insertion now checks its bounds
 Bench-accept: build/* the prelude has 40 more functions
 ```
 
@@ -114,10 +114,24 @@ A line counts for every comparison that spans its commit, so an accepted loss do
 ```sh
 git clone . /var/tmp/base && git -C /var/tmp/base checkout --detach bench-baseline
 python3 bench/comparison/gate.py counts /var/tmp/base target/gate
-python3 bench/comparison/gate.py times /var/tmp/base target/gate --filter '^runtime/'
+python3 bench/comparison/gate.py times /var/tmp/base target/gate --filter '^reuse/'
 ```
 
 **What it cannot see.** Instructions do not show cache misses or a lost vectorization until the time moves 20%. A program that the older compiler cannot build is named in the summary and not compared. Several changes that each stay under a limit can add up; the weekly run finds them only if they pass its wider limits.
+
+## What the programs guard
+
+A program warns of a lost optimization only if it needs that optimization. A line in the program says which ones it needs:
+
+```text
+// guards: frames, fusion
+```
+
+Built with `--no-frames`, or with `--no-fusion`, the program then runs at least 10% more instructions. Every Monday the job `guards` of [`performance.yml`](../../.github/workflows/performance.yml) runs [`guards.py`](guards.py), which builds each program with each of its switches. The job fails if a switch costs a program no more than 1%, the limit of the gate. Then the compiler no longer needs the optimization there, or the program has to change. It does not hold back the baseline. A test asks that each switch of the compiler has a program that guards it, so a new optimization brings a switch and a program. The exception is `parallel`: instructions are counted on one lane, so only the run time on all CPUs, in `performance times`, shows its gain.
+
+```sh
+python3 bench/comparison/guards.py target/guards   # needs valgrind, clang and sbt
+```
 
 ## Continuous benchmarks
 
@@ -125,7 +139,7 @@ The workflow [`benchmarks.yml`](../../.github/workflows/benchmarks.yml) measures
 
 ```sh
 gh workflow run benchmarks.yml                                     # everything, on main
-gh workflow run benchmarks.yml --ref my-branch -f filter='^bitops/' -f rounds=41
+gh workflow run benchmarks.yml --ref my-branch -f filter='^arrays/' -f rounds=41
 gh run download <run-id>                                           # results.json and summary.md of each job
 ```
 
@@ -133,15 +147,14 @@ GitHub offers the manual start, and runs the schedule, only once the workflow is
 
 | Job | Programs | Compared with |
 |---|---|---|
-| `native` | `runtime`: the 27 programs of `bench/runtime` | C, `clang -O2` |
-| | `imaging`: ten kernels of `bench/imaging` | C, `clang -O2` |
-| | `scale`: startup, recurrence, gcd, decimal text | Rust (`-O`, overflow checks), Bend, Goose, Blood |
-| | `effects/subset-sum`: a search that chooses and gives up, by effect handlers and by direct calls | direct calls in Rust, Bend, Goose and Blood |
-| | `memory/trees`: binary trees | Bend, Goose and Blood; Rust with `Box` and with an arena |
-| | `bitops/histogram`: 2^24 keys, on one CPU and on all, with [`memory/histogram.fixed`](memory/histogram.fixed) | Bend, Goose and Blood on the same CPUs; C, `clang -O3`, on one CPU |
-| | `bitops/queens-13`: all solutions for 13 queens, with `BitSet` on `u64`, on one CPU and on all | Rust with rayon, Bend, Goose and Blood, on the same CPUs |
-| | `bitops/set-bits-*`: `foldSetBits` | nothing |
-| | `placement`: [two reads of a short list](placement/README.md), by recursion and by folds | nothing |
+| `native` | `*/*`: [38 programs of `bench/programs`](../programs) with a C version beside them, eleven of them the numeric kernels of `arrays` | C, `clang -O2` |
+| | `scalar/startup`, `recurrence`, `gcd` and `decimal`: one program, [`scale.fixed`](../programs/scalar/scale.fixed) | Rust (`-O`, overflow checks), Bend, Goose, Blood |
+| | `recursion/subset-sum`: a search that chooses and gives up, by effect handlers and by direct calls | direct calls in Rust, Bend, Goose and Blood |
+| | `recursion/trees`: binary trees | Bend, Goose and Blood; Rust with `Box` and with an arena |
+| | `recursion/queens-13`: all solutions for 13 queens, with `BitSet` on `u64`, on one CPU and on all | Rust with rayon, Bend, Goose and Blood, on the same CPUs |
+| | `arrays/histogram`: 2^24 keys, on one CPU and on all, with [`histogram.fixed`](../programs/arrays/histogram.fixed) | Bend, Goose and Blood on the same CPUs; C, `clang -O3`, on one CPU |
+| | `arrays/set-bits-*`: `foldSetBits` | nothing |
+| | `placement/rint` and `rstr`, `recursion/pint` and `pstr`: [two reads of a short list](placement/README.md), by recursion and by folds | nothing |
 | `front-end` | JMH over the scanner, parser, namer and typer | nothing |
 
 **How `native` measures.** [`ci.py`](ci.py) builds everything first. It then runs one warm-up round and 21 timed rounds, each with all programs in a new order from a fixed seed. Each run is a fresh process. [`memory/measure.c`](memory/measure.c) takes its wall time, CPU time and peak memory, start-up included. A program on one CPU is pinned to it. Every run's output is checked, the warm-up's too. A program that does not build, fails or answers wrongly is named in the summary, loses all its samples, and fails the job after the others are measured. The runtime's counters (allocations, reuses, `dup`s and `drop`s) come from a separate `--stats` build that is not timed.
@@ -153,21 +166,21 @@ GitHub offers the manual start, and runs the schedule, only once the workflow is
 * Compare ratios. A hosted runner is a shared virtual machine, and the next run may get another CPU model. Milliseconds of two runs are comparable only if the metadata agree, and then only roughly.
 * A ratio is the median of the ratios of each round, with its first and third quartile. That range is a spread, not a confidence interval. Ratios can move too when the CPU model changes.
 * The counters do not depend on the machine. A change in them is a change in the compiler, the runtime or the program.
-* Some programs of `runtime` take a few milliseconds, so process start-up weighs on them. `scale/startup` shows how much. `bench/runtime/run.sh` times `main` alone.
+* Some programs take a few milliseconds, so process start-up weighs on them. `scalar/startup` shows how much. `bench/programs/run.sh` times `main` alone.
 * The CPUs of a runner are hardware threads, and may share cores. The rows on all CPUs show that programs run in parallel, not how they scale.
-* There are no instruction or cycle counts: the runners do not offer the hardware counters. Use `bench/runtime/run.sh` on a machine that has them.
+* There are no instruction or cycle counts: the runners do not offer the hardware counters. Use `bench/programs/run.sh` on a machine that has them.
 * The answers of the front-end job are not checked. The test suite does that.
 * [`peers.sh`](peers.sh) pins Bend, Goose and Blood by commit and SHA-256, and the workflow pins Rust. These are the latest versions of 29 December 2026: Bend `6dda2093` on Bun 1.5.0, Goose `939062aa`, Blood 0.0.26 and Rust 1.101.0. All but Bend are newer than in the studies above, so their numbers differ for that reason too. The pins move by hand, not on their own.
-* The ports state the same work, not the same machine steps. For the trees, the Fixed program is written with [`unfold` and `fold`](folds/trees.fixed.inc), as the language asks, and the compiler joins the two: it builds no tree at all, so its row measures the whole program and not an allocator. Goose and the Rust arena take nodes from a pool, and the [Bend](memory/trees.bend), [Blood](blood/src/trees.blood) and Rust `Box` programs are written with a cell for each node. For the histogram, Fixed, [Goose](bitops/histogram/histogram.goose) and [Blood](blood/src/histogram.blood) write the keys in parallel and count them on one thread, while the upstream Bend program does both in parallel.
-* The runtime programs and imaging kernels have C versions alone.
-* The two imaging kernels on measured data are absent, since the data is not in the repository.
+* The ports state the same work, not the same machine steps. For the trees, the Fixed program is written with [`unfold` and `fold`](../programs/recursion/trees.fixed), as the language asks, and the compiler joins the two: it builds no tree at all, so its row measures the whole program and not an allocator. Goose and the Rust arena take nodes from a pool, and the [Bend](../programs/recursion/trees.bend), [Blood](blood/src/trees.blood) and Rust `Box` programs are written with a cell for each node. For the histogram, Fixed, [Goose](../programs/arrays/histogram.goose) and [Blood](blood/src/histogram.blood) write the keys in parallel and count them on one thread, while the upstream Bend program does both in parallel.
+* The 38 programs of the first row have C versions alone.
+* The two kernels of `arrays` on measured data are absent, since the data is not in the repository.
 * Nothing here compares a run with the one before or raises an alarm. [The performance gate](#the-performance-gate) does, for Fixed alone.
 
 **On your machine.** The same runner works on any Linux machine with the build environment of Fixed, clang, Rust 1.101.0 and network access (six upstream sources are fetched and checked by SHA-256, and cargo fetches rayon). `peers.sh` installs Bend, Goose and Blood in a new directory, on x86-64, and takes a few minutes:
 
 ```sh
 bench/comparison/peers.sh /var/tmp/peers > /var/tmp/peers.env && . /var/tmp/peers.env
-python3 bench/comparison/ci.py native /var/tmp/results --rounds 5 --filter '^bitops/'
+python3 bench/comparison/ci.py native /var/tmp/results --rounds 5 --filter '^arrays/'
 (cd bench/comparison && python3 -m unittest test_ci)
 ```
 

@@ -2,7 +2,7 @@
 
 > This study is finished. Commit [`dc6e774e`](https://github.com/Constructive-Programming/fixed/tree/dc6e774e7b8a3f10ddde9674c067ea4e2ba7979d/bench/comparison/continuations) is the last with its raw data and all of its scripts. Check it out to run the commands below.
 
-CI times none of these controls, but [a search for subset sums](../subset-sum/effects.fixed), where choosing and giving up are the problem itself, with handlers and [without](../subset-sum/direct.fixed).
+CI times none of these controls, but [a search for subset sums](../../programs/recursion/subset-sum-effects.fixed), where choosing and giving up are the problem itself, with handlers and [without](../../programs/recursion/subset-sum-direct.fixed).
 
 **29 December 2026** · [Combined compiler results across five languages](integrated/README.md)
 

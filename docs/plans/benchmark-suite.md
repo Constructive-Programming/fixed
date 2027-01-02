@@ -2,11 +2,11 @@
 
 [Plans](README.md) · [The performance gate](../../bench/comparison/README.md#the-performance-gate)
 
-The benchmark programs grew study by study. They are organized by the study that added them, most of them guard the
-same optimization, and until step 1 below nothing raised an alarm. This plan puts each program in one category, says
-what it guards, and makes a loss block the change that causes it.
+The benchmark programs grew study by study. They were organized by the study that added them, most of them guarded the
+same optimization, and until step 1 below nothing raised an alarm. This plan put each program in one category, said
+what it guards, and made a loss block the change that causes it.
 
-## What the programs guard today
+## What the programs guarded before the plan
 
 Measured on 2027-01-01 with the compiler of `3f87ccf6`: 51 programs, each built with one optimization off at a time.
 They are the 43 that CI measures, the four of pull request 90 and the four of `bench/comparison/placement`. A program
@@ -79,8 +79,29 @@ One category for each program, named by the cost it guards:
 | compiler | builds in a warm and in a new JVM, links of packages, the JMH front end |
 
 The layout is `bench/programs/<category>/<name>.*`, with the versions in other languages beside the Fixed source. The
-directory is the category, so there is no manifest. A line `// guards: frames, fusion` in the header of a program names
-the switches that must make it worse.
+directory is the category, so there is no manifest. `recurrence`, `gcd`, `decimal` and `startup` are modes of
+`scalar/scale.fixed`. The Blood versions and the Rust queens stay where their build tools look for them.
+
+A line `// guards: frames, fusion` in the header of a program names the switches that must make it worse. It names those
+that made the program run at least 10% more instructions on 2027-01-02; `guards.py` fails at 1% or less. No switch costs
+`inversions` or `strings` that much, so they have no line. `parallel` has no line either. Instructions are
+counted on one lane, where a program without lanes runs fewer of them. What guards `parallel` is the run time of `histogram`
+and `queens-13` on all CPUs, in `gate.py times`.
+
+Measured on 2027-01-02 over the 53 programs that CI builds:
+
+| Switch | Over 1% worse | At least 10% worse |
+|---|---:|---:|
+| `--no-fusion` | 40 | 34 |
+| `--no-specialise` | 36 | 33 |
+| `--no-frames` | 13 | 12 |
+| `--no-flat-values` | 12 | 5 |
+| `--no-step-copies` | 11 | 5 |
+| `--no-ownership-clones` | 10 | 8 |
+| `--no-recursive-inline` | 7 | 7 |
+| `--no-loans` | 3 | 3 |
+| `--no-parallel`, on one lane | 3 | 0 |
+| `--no-scalar`, `--no-frame-reuse`, `--no-local-clauses` | 1 each | 1 each |
 
 A new optimization brings a switch, a program that gains from it, and a program that must not change.
 
@@ -90,9 +111,8 @@ A new optimization brings a switch, a program that gains from it, and a program 
    `.github/changed.sh` decides from the paths.
 2. **Fill the gaps. Done.** Programs for scalar replacement and for the reuse of frame cells in place, a `temps` that needs
    the frame, switches for the three optimizations that had none, and the four programs of `placement` in CI.
-3. **Check the guards every week.** Run the table above again, and fail if a program no longer needs what its `guards:`
-   line names.
-4. **Move the programs** into their categories, once the open branches that touch them have landed. Six test suites, CI
-   and the documentation name their paths.
+3. **Check the guards every week. Done.** The job `guards` of `performance.yml` runs `guards.py`, which fails if a program
+   no longer needs what its `guards:` line names. A unit test fails if a switch of the compiler has no program.
+4. **Move the programs. Done.** All that CI measures is in `bench/programs`. Programs that only a study uses stay with it.
 5. **Prune. Done** for raw data and one-off scripts: 213 files, 1.6 MB. Each study names the commit that still has them.
-   What is left is to join the runners that overlap, with step 4.
+   What is left is to join the runners that overlap.

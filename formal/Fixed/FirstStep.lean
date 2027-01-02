@@ -7,7 +7,7 @@
       loop as it was, and runs without end exactly where it does. The start needs no property. `peel_zero`: with no
       round it gives what it was given.
    2. The ranges the compiler computes hold: `add_range`, `sub_range`, `mul_range`, `div_range`, `rem_range`.
-   3. For the loop of `bench/runtime/nat_loop`: the property and that the checks pass on it (`checksum_agree`), the last
+   3. For the loop of `bench/programs/fusion/nat_loop`: the property and that the checks pass on it (`checksum_agree`), the last
       start that does not fail and the first that does (`checksum_boundary`).
    4. `unproved_start_differs`: without the first round apart the same change is wrong.
 

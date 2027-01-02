@@ -24,7 +24,7 @@ trait EmitHarness extends fixed.SlowTests:
     (Mode.Default.copy(scalar = false, flat = false), Mode.NoSpecialise.copy(scalar = false, flat = false))
   protected val cellModes = List(cellDefault, cellPlain)
 
-  /** The default mode without [[Fusion]]: the programs of `bench/runtime` and `modes` print the same in it. */
+  /** The default mode without [[Fusion]]: the programs of `bench/programs` and `modes` print the same in it. */
   protected val unfused = Mode.Default.copy(fusion = false)
 
   /** The LLVM IR of `source` in build mode `mode`, or the backend's diagnostics. */

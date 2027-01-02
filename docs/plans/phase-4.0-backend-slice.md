@@ -535,7 +535,7 @@ Not reached from `main`: `Maybe`'s `satisfies` bodies, `unwrap_or`, `map_optiona
 
 - **Programs** (`bench/runtime/`): `bintrees`, `nat_loop`, `list_pipeline`, `records`, `fail_chain`,
   as planned in §4.9. Each states its size in a `// Size:` line; sizes are fixed in the source.
-- **Runner:** `bench/runtime/run.sh [RUNS]` builds them into `target/bench-runtime/`, runs each
+- **Runner:** `bench/programs/run.sh [RUNS]` builds them into `target/bench-programs/`, runs each
   RUNS times (default 5), and writes `docs/baselines/runtime-<date>.md`: best wall time, peak RSS,
   allocations, frees, `dup`s and `drop`s, with commit, machine and toolchain. `WASM=1` (default
   when `WASI_SDK_PATH` names a wasi-sdk) adds a counters-only lane: each program's `--stats`

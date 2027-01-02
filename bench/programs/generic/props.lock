@@ -1,0 +1,31 @@
+{"kind":"header","format":"fixed-props-lock","version":2}
+{"kind":"goal","file":"closures.fixed","key":"033900b31a26bc3b3a1f9bb9c91035dc","status":"open","steps":62,"prover":"princess-2026-05-20+34","reason":"countermodel has uninterpreted symbols","check":"2e5311fe244a085d675b6b5600de05e6"}
+{"kind":"goal","file":"closures.fixed","key":"2552aba3dfa27e6ac9851b7a2ccd54fc","status":"refuted","steps":12,"prover":"princess-2026-05-20+34","check":"2c9c00e68ffa432f5d0486c45cbbdb07"}
+{"kind":"goal","file":"closures.fixed","key":"3cd02adfff20ae43e303c3b83bfb0ff2","status":"refuted","steps":12,"prover":"princess-2026-05-20+34","check":"ff55790b0d081583a6aad99c363549e1"}
+{"kind":"goal","file":"closures.fixed","key":"49c52c7b72d1d8f8aca7158c2ff4ea96","status":"proved","steps":1,"prover":"princess-2026-05-20+34","check":"9a399f1f1d8836240ee582e0e2b966d9"}
+{"kind":"goal","file":"closures.fixed","key":"4d58413d78022a4df25bb380aebec28b","status":"refuted","steps":14,"prover":"princess-2026-05-20+34","check":"9b53932936de7e559759090b886f1d17"}
+{"kind":"goal","file":"closures.fixed","key":"62cdf17afd8f036c26255eee08f07f97","status":"refuted","steps":12,"prover":"princess-2026-05-20+34","check":"7cd737d8f6d4707c48698e473967f8aa"}
+{"kind":"goal","file":"closures.fixed","key":"96f67101ec2a96219a1af38b0586a228","status":"proved","steps":5,"prover":"princess-2026-05-20+34","check":"e406b08b5e3114e842fa1d8fbae2c6f7"}
+{"kind":"goal","file":"closures.fixed","key":"983a530f8c31e51aec74d47699bf2dd3","status":"open","steps":60,"prover":"princess-2026-05-20+34","reason":"countermodel has uninterpreted symbols","check":"658fc000a944aaf112d51378c33f9062"}
+{"kind":"goal","file":"closures.fixed","key":"a949737acf212bacaff8fa69366c37b6","status":"proved","steps":2,"prover":"princess-2026-05-20+34","check":"d28579b4b2c432aac3b56ad813bf9268"}
+{"kind":"goal","file":"closures.fixed","key":"bc548044668fc07b10fb3a6d0f1f3823","status":"refuted","steps":22,"prover":"princess-2026-05-20+34","check":"bb629ab283ab0ae02a81b65d28f1d8ca"}
+{"kind":"goal","file":"closures.fixed","key":"fa23ac2d79a6c0db8cb160cdfc9ae5db","status":"refuted","steps":21,"prover":"princess-2026-05-20+34","check":"85fb753afe80fe9b1b16448c3a48ff8e"}
+{"kind":"goal","file":"generic_chain.fixed","key":"01a1b310868c678c8e70c5d0a26e8573","status":"proved","steps":3,"prover":"princess-2026-05-20+34","check":"2e92edd16a94a03f7142ebc5169bfff1"}
+{"kind":"goal","file":"generic_chain.fixed","key":"4d58413d78022a4df25bb380aebec28b","status":"refuted","steps":14,"prover":"princess-2026-05-20+34","check":"78f2ec9b47616d8c2206f21e2badde95"}
+{"kind":"goal","file":"generic_sum.fixed","key":"2a9aa8784b40c755cc7392de7cad9df2","status":"refuted","steps":23,"prover":"princess-2026-05-20+34","check":"75909f7225535e30dc60a213c7c6637c"}
+{"kind":"goal","file":"generic_sum.fixed","key":"3600c38ad2b698d4a89e28433389f370","status":"refuted","steps":9,"prover":"princess-2026-05-20+34","check":"c582bc2245f12adc58f87e0301a18b07"}
+{"kind":"goal","file":"generic_sum.fixed","key":"43c24c1082053ee9e10ab972b0df670c","status":"refuted","steps":12,"prover":"princess-2026-05-20+34","check":"e769cda0b4ab28496552122cf122515f"}
+{"kind":"goal","file":"generic_sum.fixed","key":"4b2f14770f340713fa12eac4be08cf0f","status":"refuted","steps":11,"prover":"princess-2026-05-20+34","check":"570b7f971f225f6163520a6f91a4b164"}
+{"kind":"goal","file":"generic_sum.fixed","key":"4d58413d78022a4df25bb380aebec28b","status":"refuted","steps":14,"prover":"princess-2026-05-20+34","check":"ccf5af28720a0cac3545715c7dcb9685"}
+{"kind":"goal","file":"generic_sum.fixed","key":"7b092b56142c1123595fa71ca83af527","status":"proved","steps":2,"prover":"princess-2026-05-20+34","check":"eb3e757cf256b36de35acc1d3e4a656f"}
+{"kind":"goal","file":"generic_sum.fixed","key":"84cb58d5799765b9ed4be48f0668efdb","status":"refuted","steps":12,"prover":"princess-2026-05-20+34","check":"78b8abc43d4fa3c43032259751b41087"}
+{"kind":"goal","file":"generic_sum.fixed","key":"85dff205c8b5a31a12bc6799f9979286","status":"refuted","steps":11,"prover":"princess-2026-05-20+34","check":"5bc7619a86c3d1cdf4bee4e1eb93618b"}
+{"kind":"goal","file":"generic_sum.fixed","key":"8b07d219baf10c031e730d3e319495f4","status":"proved","steps":1,"prover":"princess-2026-05-20+34","check":"c2e2884d701698bcc083078c576eb643"}
+{"kind":"goal","file":"generic_sum.fixed","key":"b0dc22c65ab83c07b59f8cad3182dc81","status":"proved","steps":2,"prover":"princess-2026-05-20+34","check":"b02f1f56897be12a4629bb191d0707a0"}
+{"kind":"goal","file":"generic_sum.fixed","key":"c0604498f199272469d55696f8d1d5b1","status":"refuted","steps":14,"prover":"princess-2026-05-20+34","check":"913d46ebeca3d2ef59221550e7f4b5a2"}
+{"kind":"goal","file":"generic_sum.fixed","key":"cdbcc8376abd3a3b0a8d9367a778c510","status":"refuted","steps":12,"prover":"princess-2026-05-20+34","check":"33b58475e92c4d0fbb3092aba4c0f66e"}
+{"kind":"goal","file":"generic_sum.fixed","key":"e20b91ea9c92ab39a5f5e228b52d84fd","status":"proved","steps":1,"prover":"princess-2026-05-20+34","check":"e75fd9d55f445bea3e9f51484beb96ed"}
+{"kind":"goal","file":"generic_sum.fixed","key":"f2aa64c26ad9a1792f6f4913ac1c3460","status":"refuted","steps":22,"prover":"princess-2026-05-20+34","check":"491263c995b46b47bcaf6439683ee61e"}
+{"kind":"budget","file":"closures.fixed","budget":100000,"check":"01cb322c475bf78a4b1c0f9ccb95098e"}
+{"kind":"budget","file":"generic_chain.fixed","budget":100000,"check":"3e937630f01b0abfa9e04bd0944dbe20"}
+{"kind":"budget","file":"generic_sum.fixed","budget":100000,"check":"9e294bea154272dad068180c4c47a796"}

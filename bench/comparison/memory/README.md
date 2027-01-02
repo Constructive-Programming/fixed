@@ -56,7 +56,7 @@ Fixed's linked stack allocated four million 32-byte frame cells. Packed storage 
 
 ### Bend — histogram and control
 
-[Fixed](histogram.fixed) · [Bend runtime benchmark](https://github.com/bendlang/bend/blob/6dda2093ab084e21529e1906b3d0e55b8b5ebe50/bench/runtime/histogram/main.bend)
+[Fixed](../../programs/arrays/histogram.fixed) · [Bend runtime benchmark](https://github.com/bendlang/bend/blob/6dda2093ab084e21529e1906b3d0e55b8b5ebe50/bench/runtime/histogram/main.bend)
 
 The upstream knobs are set to D=22, B=0 and R=1. One worker builds 4,194,304 u32 keys, counts 256 buckets and folds them in order. With one block, Fixed updates the final counts directly. Bend retains its single-row intermediate table and column reduction. The original key formula includes two xorshift rounds and returns checksum 2,193,965,948. The measured Fixed program implements word XOR arithmetically, because the language had no integer XOR then (`git show fb3b7c71:bench/comparison/memory/histogram.fixed`). The original workload was about 22 times slower in Fixed despite comparable RSS.
 

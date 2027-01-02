@@ -13,8 +13,8 @@ where possible. This study adds alternatives without replacing those files.
 | Language | Search and scheduling | Control flow and storage |
 |---|---|---|
 | Rust | [Bit masks and Rayon](queens.rs) split work at the first two rows, then recurse locally. | [Result propagation, successors and Rc](flow.rs) express an early exit, a lazy stream and single-threaded copy-on-write. |
-| Bend 2 | [A balanced fork tree](queens.bend) dispatches prefix searches. A decreasing fuel argument bounds recursion. | [Result matching](flow.bend) propagates failure. The [existing emit loop](../extended/main.bend) already fuses generation and reduction. |
-| Goose | [Worker-local arrays](queens.goose) retain a row's unused choices during iterative backtracking. A `par for` writes independent counters. | [Nonlocal return and a coroutine](flow.goose) provide the early exit and a producer with 128 yields and a final return value. |
+| Bend 2 | [A balanced fork tree](../../../programs/recursion/queens.bend) dispatches prefix searches. A decreasing fuel argument bounds recursion. | [Result matching](flow.bend) propagates failure. The [existing emit loop](../extended/main.bend) already fuses generation and reduction. |
+| Goose | [Worker-local arrays](../../../programs/recursion/queens.goose) retain a row's unused choices during iterative backtracking. A `par for` writes independent counters. | [Nonlocal return and a coroutine](flow.goose) provide the early exit and a producer with 128 yields and a final return value. |
 | Blood | [A task pool](../../blood/src/queens.blood) dynamically assigns prefixes, one per chunk. | [Typed failure, Iter and service layers](../../blood/src/flow.blood) use Blood's own interfaces for failure, iteration and nested calls. |
 | Fixed | [Tabulate over independent prefixes](queens.fixed.inc) with either direct or effectful search. The compiler decides whether to distribute the work. | The existing examples use `handle`, affine emission, multi-shot choice and functional array updates. See the [measured scaling](../FIXED-RESULTS.md#parallel-search). |
 
@@ -47,7 +47,7 @@ where possible. This study adds alternatives without replacing those files.
   root. The test observes the same sequence of calls but does not measure
   reinstalling two handlers per iteration.
 - **Fixed.** The [CPU lanes plan](../../../../docs/plans/parallel-lanes.md)
-  and [registration benchmark](../../../imaging/registration.fixed) motivate
+  and [registration benchmark](../../../programs/arrays/registration.fixed) motivate
   tabulation. The [13-column par version](../extended/lanes.fixed.inc) is still
   available for comparison. The current Fixed search tests individual columns
   using arithmetic. The peers peel available bits directly. That difference

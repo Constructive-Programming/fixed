@@ -1,0 +1,25 @@
+// A reuse site with nothing else to do: a two-scalar record rebuilt once per step. The second
+// field is a checksum (`(s * 31 + i) % 1000003`), not a sum: clang replaces a loop that only adds
+// by its closed form, and there would be no step left to measure.
+// Size: record rebuilt n times; input: n (2,000,000)
+// guards: fusion, flat-values
+use std.io.Console
+
+// The sizes: each line of standard input is a number (0 if it is not one).
+data Parsed of (E, A):
+    Ok(value: A)
+    Err(error: E)
+Parsed satisfies Result:
+    Ok as ok
+    Err as err
+fn parse(s: String) -> is Result of (ParseError, u64) = u64.parse(s)
+fn readSize() -> u64 with Console + Decode = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
+
+data Acc:
+    Acc(n: u64, s: u64)
+
+fn step(a: Acc, i: u64) -> Acc with Overflow = Acc.Acc(a.n + 1, (a.s * 31 + i) % 1000003)
+
+fn main() -> () with Console + Decode + Overflow =
+    let r = FoldingSequence.indices(readSize()).fold(Acc.Acc(0, 0), (a, i) -> step(a, i))
+    Console.printLine((r.n + r.s).show())
