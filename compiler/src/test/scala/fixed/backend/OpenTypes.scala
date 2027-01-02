@@ -15,7 +15,7 @@ private[fixed] object OpenTypes:
         see(shapes)
         Lower(unit, flat = true, known = shapes, firstId = first)
     )
-    made.fold(sys.error, identity)
+    made.fold(sys.error, p => (p.fns, p.lower))
 
   /** The variables whose type still has a type parameter in its name although their function is not generic. */
   def apply(parts: List[Early]): List[String] = Deep.run {

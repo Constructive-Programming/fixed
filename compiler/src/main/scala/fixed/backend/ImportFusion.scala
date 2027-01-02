@@ -22,7 +22,8 @@ private[fixed] object ImportFusion:
     val byName = e.fns.map(f => f.name -> f).toMap
     exported.toList.filter(byName.contains).flatMap { f =>
       val code = inOrder(List(f), byName)
-      Option.when(code.forall(_.exists(portable)) && code.flatten.exists(g => e.members.contains(g.name) || leads(g)))(
+      Option.when(code.forall(_.exists(f => portable(f) && !e.forwards(f))) &&
+        code.flatten.exists(g => e.members.contains(g.name) || Exports.called(g).nonEmpty))(
         f -> e.only(code.flatten)
       )
     }.toMap
@@ -38,11 +39,6 @@ private[fixed] object ImportFusion:
       case f :: rest            =>
         go(byName.get(f).toList.flatMap(f => Core.named(f.body)) ++ rest, seen + f, byName.get(f) :: done)
     go(from, Set.empty, Nil)
-
-  private def leads(f: Fn): Boolean = Core.lets(f.body).exists {
-    case (_, Rhs.Call(g, _, true)) => Exports.imported(g)
-    case _                         => false
-  }
 
   /** Whether code of `f` can stand in another program than one that a link compiles whole: what it ships does not say under
     * which border it looks a handler up ([[HandlerBorders]]).

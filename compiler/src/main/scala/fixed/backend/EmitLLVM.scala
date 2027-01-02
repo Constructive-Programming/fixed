@@ -20,7 +20,8 @@ import fixed.backend.EmitLLVM.Label
   * A checked integer operation ([[PrimOp.Checked]]) branches to `fx_panic_arith` where a check
   * fails, or, where `arithmetic` gives the ids of `Overflow` and `DivideByZero` (a package, or code
   * that `main` reaches installs a handler of one), to `fx_abort_arith`, after which the operation's result is
-  * a wrapped value that the test [[Aborts]] put after it discards.
+  * a wrapped value that the test [[Aborts]] put after it discards; where that test comes at once, the failed check
+  * branches to its way out itself ([[Aborts.exit]]).
   *
   * A hole's marker is read only by a drop on the way out of an abort before the hole is filled
   * (`spec/memory_management.md` §7.1), so a function of `unmarked`, proved unable to abort
@@ -34,7 +35,7 @@ import fixed.backend.EmitLLVM.Label
 final class EmitLLVM(
     placed: Frames,
     internal: Boolean,
-    arithmetic: Option[(Long, Long)] = None,
+    private[backend] val arithmetic: Option[(Long, Long)] = None,
     unmarked: Set[String] = Set.empty,
     diagWitnesses: Map[String, (String, CType)] = Map.empty,
     diagNames: Map[String, String] = Map.empty,
@@ -45,7 +46,7 @@ final class EmitLLVM(
     pkg: String = "",
     protected val flat: Boolean = false
 ) extends EmitSlots,
-      EmitArrays, EmitBits:
+      EmitArrays, EmitBits, EmitChecks:
   private[backend] val out = new StringBuilder
 
   /** What makes the emitter's own names differ: no variable of the program has a number with a zero before it. */
@@ -125,6 +126,7 @@ final class EmitLLVM(
     out.clear()
     aliases.clear()
     unset.clear()
+    exits.clear()
     jumps.clear()
     places.clear()
     line("entry:")
@@ -246,7 +248,8 @@ final class EmitLLVM(
           }
           ("", None)
         else
-          rhs(x, r, label, tail.filter(_ => body == Expr.Ret(x))).fold(("", None)) { next =>
+          val made = leaving(x, r, body, scope.value)(rhs(x, r, label, tail.filter(_ => body == Expr.Ret(x))))
+          made.fold(("", None)) { next =>
             if x.ctype == CType.Witness then claimed.filter(Core.witnessOf(_).contains(x)).foreach(framed)
             value(body, next, tail)
           }
@@ -256,9 +259,10 @@ final class EmitLLVM(
     */
   private def rhs(x: Var, r: Rhs, label: Label, tail: Option[Fn]): Option[Label] =
     r match
-      case _: Rhs.Needs       => Some(label)
-      case Rhs.Move(a)        => move(x, a); Some(label)
-      case Rhs.Prim(op, args) => Some(prim(x, op, args, label))
+      case _: Rhs.Needs                => Some(label)
+      case Rhs.Move(a)                 => move(x, a); Some(label)
+      case Rhs.Prim(op, args)          => Some(prim(x, op, args, label))
+      case _ if exits.contains(x.name) => Some(label)
       case c @ Rhs.Call(f, _, true) if EmitLLVM.slotted.contains(f) || Accessors.placed(f) =>
         Some(accessor(x, c, label))
       case Rhs.Call(Accessors.instance, as, true) =>
@@ -275,8 +279,9 @@ final class EmitLLVM(
       case c: Rhs.Call                               => call(x, c); Some(label)
       case Rhs.Catch(f, args)                        => call(x, Rhs.Call(f, args, runtime = false)); Some(label)
       case Rhs.If(c, t, f)                           =>
-        val n = ids.next()
-        line(s"  br i1 ${operand(c)}, label %then.$n, label %else.$n")
+        val exit = Some(c).collect { case v: Var => v.name }.flatMap(exits.get)
+        val n = exit.getOrElse(ids.next())
+        line(exit.fold(s"  br i1 ${operand(c)}, label %then.$n, label %else.$n")(_ => s"  br label %else.$n"))
         join(x, Label(s"join.$n"), List(Label(s"then.$n") -> t, Label(s"else.$n") -> f), tail)
 
       /** Never reached: a type with no variant (Rule 7.1.a), an arm a `match`'s tests exclude ([[Lower.never]]). */
@@ -411,7 +416,7 @@ final class EmitLLVM(
   /** `x = a`: an alias, or a conversion where exactly one of them is a slot (Rule CM3.3), or
     * where a value travels as an abort payload's pointer-sized field and back (`Lower.operation`).
     */
-  private def move(x: Var, a: Atom): Unit =
+  private[backend] def move(x: Var, a: Atom): Unit =
     def word(from: CType): String = slotted(operand(a), from, s"mv.${ids.next()}").stripPrefix("i64 ")
     (x.ctype, a.tpe) match
       case (_: CType.Slot, _: CType.Slot)                                   => aliases(x.name) = operand(a)
@@ -626,10 +631,10 @@ final class EmitLLVM(
     if to != x then line(s"  %${x.name} = getelementptr inbounds i8, ptr %${to.name}, i64 8")
 
   /** The variable that already holds `op(args)`, a quotient or a remainder that the loop counts ([[Rows]]). */
-  private def counted(op: PrimOp, args: List[Atom]): Option[Var] =
+  private[backend] def counted(op: PrimOp, args: List[Atom]): Option[Var] =
     rows.value.quotient(emitting.value, op, args)
 
-  private def prim(x: Var, op: PrimOp, args: List[Atom], label: Label): Label =
+  private[backend] def prim(x: Var, op: PrimOp, args: List[Atom], label: Label): Label =
     val t = args.head.tpe
     val ty = EmitLLVM.llType(t)
     val ops = args.map(operand).mkString(", ")
@@ -683,123 +688,6 @@ final class EmitLLVM(
           case to => emit(s"${Instructions.conversion(from, s, to)} $ty $ops to ${EmitLLVM.llType(to)}")
       case (PrimOp.Eq | PrimOp.Ne, CType.Unit) => emit(s"icmp ${if op == PrimOp.Eq then "eq" else "ne"} i8 0, 0")
       case _                                   => emit(s"${Instructions.instruction(op, t)} $ty $ops")
-
-  /** `x = c(args)` on integers, starting in block `label`; the block emission continues in. A checked
-    * operation has the checks `overflow` (Rule E3.6.b: the result is out of range, `MIN / -1`, a narrowing
-    * `fromI64`) and `zero` (a zero divisor); each failure branches to the abort with kind 0 or 1 and
-    * position `at` (none: the last argument's, a table entry's position, Rule CM4.6). A saturating one
-    * has no overflow check, its result out of range being the nearest bound instead (Rule E3.6.i),
-    * but a zero divisor still aborts.
-    */
-  private def checkedOp(x: Var, c: PrimOp.Checked | PrimOp.Saturating, args: List[Atom], label: Label): Label =
-    val checked: (PrimOp.Checked, Boolean) = c match
-      case c: PrimOp.Checked            => (c, false)
-      case PrimOp.Saturating(inner, at) => (PrimOp.Checked(inner, at, false, inner == PrimOp.Div), true)
-    val (PrimOp.Checked(op, at, overflow, zero), saturate) = checked
-
-    /** The integer type checked: the operands', or the result's for a float truncated to it. */
-    val CType.Int(bits, signed) = (if op == PrimOp.Truncate then x.ctype else args.head.tpe): @unchecked
-    val n = ids.next()
-    val ty = s"i$bits"
-    val (operands, where) =
-      if at.isEmpty && (overflow || zero) then (args.init, args.last) else (args, Atom.StrC(at))
-    val List(a, b) = (operands.map(operand) :+ "").take(2): @unchecked
-    val min = if signed then -(BigInt(1) << (bits - 1)) else BigInt(0)
-    val max = (BigInt(1) << (bits - 1)) - 1
-    val blocks = mutable.ListBuffer(label)
-    def guard(cond: String, kind: Int): Unit =
-      val k = ids.next()
-      line(s"  br i1 $cond, label %fail.$k, label %ok.$k")
-      line(s"fail.$k:")
-      arithmetic match
-        case None =>
-          line(s"  call void @fx_panic_arith(i32 $kind, ptr ${operand(where)})")
-          line("  unreachable")
-        case Some((o, z)) =>
-          line(s"  call void @fx_abort_arith(i64 ${if kind == 0 then o else z}, i32 $kind, ptr ${operand(where)})")
-          line(s"  br label %ok.$k")
-      line(s"ok.$k:")
-      blocks += Label(s"ok.$k")
-
-    op match
-      case PrimOp.Truncate =>
-        /** In range when `lo < a < hi` before truncation toward zero: `lo` is `-1` for an unsigned
-          * type, `-2^(bits-1) - 1` for a signed one, as the nearest float above it (`>=` `-2^(bits-1)`);
-          * `hi` is `2^bits` or `2^(bits-1)`. Both are powers of two, exact in either float type. NaN
-          * compares false (`ordered`), so it overflows.
-          */
-        val fty = EmitLLVM.llType(args.head.tpe)
-        val hi = math.pow(2, if signed then bits - 1 else bits)
-        val (loCmp, lo) = if signed then ("oge", -hi) else ("ogt", -1.0)
-        line(s"  %lo.$n = fcmp $loCmp $fty $a, ${EmitLLVM.hexDouble(lo)}")
-        line(s"  %hi.$n = fcmp olt $fty $a, ${EmitLLVM.hexDouble(hi)}")
-        line(s"  %in.$n = and i1 %lo.$n, %hi.$n")
-        line(s"  %ovf.$n = xor i1 %in.$n, true")
-        guard(s"%ovf.$n", 0)
-        line(s"  %${x.name} = ${Instructions.truncated(args.head.tpe, a, x.ctype)}")
-      case PrimOp.Add | PrimOp.Sub | PrimOp.Mul | PrimOp.Neg if saturate =>
-        /** LLVM's saturating intrinsics; a negation is `0 - a`, a product a fixed-point one of scale 0. */
-        val s = if signed then "s" else "u"
-        val (name, operands) = op match
-          case PrimOp.Mul => (s"${s}mul.fix.sat.$ty", (s"$ty $a, $ty $b, i32 0", s"$ty, $ty, i32"))
-          case PrimOp.Neg => (s"${s}sub.sat.$ty", (s"$ty 0, $ty $a", s"$ty, $ty"))
-          case _          => (s"$s${op.toString.toLowerCase}.sat.$ty", (s"$ty $a, $ty $b", s"$ty, $ty"))
-        declared(name) = s"declare $ty @llvm.$name(${operands._2})"
-        line(s"  %${x.name} = call $ty @llvm.$name(${operands._1})")
-      case PrimOp.Add | PrimOp.Sub | PrimOp.Mul if overflow =>
-        val name = s"${if signed then "s" else "u"}${op.toString.toLowerCase}.with.overflow.$ty"
-        declared(name) = s"declare { $ty, i1 } @llvm.$name($ty, $ty)"
-        line(s"  %ov.$n = call { $ty, i1 } @llvm.$name($ty $a, $ty $b)")
-        line(s"  %${x.name} = extractvalue { $ty, i1 } %ov.$n, 0")
-        line(s"  %ovf.$n = extractvalue { $ty, i1 } %ov.$n, 1")
-        guard(s"%ovf.$n", 0)
-      case PrimOp.Neg if overflow =>
-        line(s"  %ovf.$n = icmp ${if signed then "eq" else "ne"} $ty $a, $min")
-        guard(s"%ovf.$n", 0)
-        line(s"  %${x.name} = sub $ty 0, $a")
-      case PrimOp.Div | PrimOp.Rem if counted(op, args).isDefined =>
-        if zero then
-          line(s"  %zero.$n = icmp eq $ty $b, 0")
-          guard(s"%zero.$n", 1)
-        counted(op, args).foreach(move(x, _))
-      case PrimOp.Div | PrimOp.Rem =>
-        line(s"  %zero.$n = icmp eq $ty $b, 0")
-        if zero then guard(s"%zero.$n", 1)
-        if signed then
-          line(s"  %min.$n = icmp eq $ty $a, $min")
-          line(s"  %m1.$n = icmp eq $ty $b, -1")
-          line(s"  %ovf.$n = and i1 %min.$n, %m1.$n")
-        if overflow && signed then guard(s"%ovf.$n", 0)
-
-        /** Divide by 1 where `MIN / -1` is not checked (`wrappingDiv`: `MIN`), and after an abort
-          * that returns (`fx_abort_arith`), whose result is discarded.
-          */
-        val returns = arithmetic.isDefined
-        val bad = Option.when(signed && (!overflow || returns))(s"%ovf.$n").toList ++
-          Option.when(zero && returns)(s"%zero.$n")
-        val divisor = if bad.isEmpty then b else s"%d.$n"
-        if bad.nonEmpty then
-          if bad.sizeIs == 2 then line(s"  %bad.$n = or i1 ${bad.mkString(", ")}")
-          line(s"  %d.$n = select i1 ${if bad.sizeIs == 2 then s"%bad.$n" else bad.head}, $ty 1, $ty $b")
-        val name = if op == PrimOp.Div then "div" else "rem"
-        val result = if saturate && signed then s"%q.$n" else s"%${x.name}"
-        line(s"  $result = ${if signed then "s" else "u"}$name $ty $a, $divisor")
-        if saturate && signed then line(s"  %${x.name} = select i1 %ovf.$n, $ty $max, $ty $result")
-      case PrimOp.Convert if overflow =>
-        x.ctype match
-          case CType.Int(to, true) if signed =>
-            line(s"  %${x.name} = trunc $ty $a to i$to")
-            line(s"  %back.$n = sext i$to %${x.name} to $ty")
-            line(s"  %ovf.$n = icmp ne $ty %back.$n, $a")
-            guard(s"%ovf.$n", 0)
-          case CType.Int(to, toSigned) =>
-            val most = (BigInt(1) << (if toSigned then to - 1 else to)) - 1
-            line(s"  %ovf.$n = icmp ${if to >= bits && signed then s"slt $ty $a, 0" else s"ugt $ty $a, $most"}")
-            guard(s"%ovf.$n", 0)
-            blocks += prim(x, op, operands, blocks.last)
-          case _ => blocks += prim(x, op, operands, label)
-      case _ => blocks += prim(x, op, operands, label)
-    blocks.last
 
   /** The linkage of program function `fn`: external if it is part of the package's interface, else
     * `internal`, so that the optimiser may inline, specialise and delete it (its symbol stays in the
@@ -997,4 +885,4 @@ object EmitLLVM:
     if m >= (BigInt(1) << (bits - 1)) then m - (BigInt(1) << bits) else m
 
   /** LLVM's exact hexadecimal form of a floating-point constant. */
-  private def hexDouble(d: Double): String = f"0x${java.lang.Double.doubleToRawLongBits(d)}%016X"
+  private[backend] def hexDouble(d: Double): String = f"0x${java.lang.Double.doubleToRawLongBits(d)}%016X"

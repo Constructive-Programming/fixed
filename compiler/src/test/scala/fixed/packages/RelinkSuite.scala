@@ -125,6 +125,11 @@ fn main() -> () with Console + Overflow =
       assert(err.contains("fixed: panic: arithmetic overflow at "), err)
       assert(err.contains(".fixed:1:"), err)
 
+    /** The failed check goes to the way out itself, so nothing is tested after one that holds. */
+    val code = Files.readString(at.resolve("lib/package.ll")).split("\ndefine ").filter(_.contains("@fx_abort_arith"))
+    val share = code.filter(_.takeWhile(_ != '{').contains("share"))
+    assert(share.nonEmpty && !share.exists(_.contains("@fx_aborting")), share.mkString)
+
   dir.test("Rule CM8.7: a chain of packages is one program"): at =>
     compile(at, "lib", lib)()
     compile(
@@ -327,7 +332,7 @@ fn main() -> () with Console + Overflow =
     val (a, l) = (parts.head, parts.last)
     val unit =
       fixed.driver.CompilationUnit(fixed.source.SourceFile("link", ""), typing = Some(fixed.typer.TyperPhase.prelude))
-    def one(of: Early*) = Backend.fused(of.toList, unit, internal = true)
+    def one(of: Early*) = Backend.fused(of.toList, p => unit.copy(packageName = p), internal = true)
     assertEquals(one(a, l).map(_ => ()), Right(()))
     assertEquals(one(a, l), one(l, a), "in any order")
     val cut = l.copy(fns = l.fns.filterNot(_.name == "sum"))

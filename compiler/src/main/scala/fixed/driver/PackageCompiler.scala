@@ -217,6 +217,7 @@ object PackageCompiler:
   private[fixed] def fused(ps: List[PackageArtifact], internal: Boolean): Either[String, Backend.Linked] =
     val none = CompilationUnit(SourceFile("link", ""), typing = Some(TyperPhase.preludeNames))
     val parts =
-      for p <- ps; b <- p.body; f <- b.fuse; ir <- p.llvmIr if ArtifactJson.sha256(ir) == f.llvmHash yield f.early
+      for p <- ps; b <- p.body; f <- b.fuse; ir <- p.llvmIr if ArtifactJson.sha256(ir) == f.llvmHash
+      yield (f.early, f.early.pkg -> ir)
     Option.when(parts.sizeIs == ps.size)(parts).toRight("a package ships no such Core")
-      .flatMap(Backend.fused(_, none, internal))
+      .flatMap(made => Backend.fused(made.map(_._1), p => none.copy(packageName = p), internal, made.map(_._2).toMap))
