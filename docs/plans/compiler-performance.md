@@ -428,6 +428,17 @@ take 10 MB with the option and 159 MB without it, and print the same. For the th
 takes 145 ms with the option and 141 ms without it, and its `--dev` link 83 and 81 ms (medians of 28, one warm JVM on four
 cores).
 
+**Functions that a link cannot compile.** Since 2027-01-02 they stay as their package compiled them, and the rest is one
+program (Rule CM8.7). `sum(upto(5000000))`, both of a library, in a program that also calls a `fip fn` of it:
+
+| Release link | Peak memory | Run | First link, in a new JVM |
+|---|---:|---:|---:|
+| every package as compiled, as before | 163 MB | 64 ms | 1.6 s |
+| all but the `fip fn` as one program | 15 MB | 2 ms | 2.7 s |
+
+The link takes longer because it compiles the program, as for any program that it compiles as one. The code that it compiled
+is one unit for `clang` there, not one for each package, so an edit compiles all of it again.
+
 **Checks in a package linked as compiled.** Since 2027-01-02 a failed check of a package aborts, as another package may
 handle it (`spec/effects.md` §3.6, "Compilation"). At first its code asked the runtime after each check whether the program
 was aborting. Now a failed check branches straight to the way out of its function, and nothing is tested where the check
@@ -454,8 +465,9 @@ The control is up to 11% from 1, more than any difference of the new compiler, s
 only a large one. The instructions in the table of four programs are not measured again: the machine has no `perf`.
 `FusedListsSuite` has a program for each form that fuses, and for each that is still built.
 
-A program that this does not take is linked as before: one that reaches a handler which captures, a lane, a `fip fn`, or a
-value that has to be released. `FusedLinkSuite` compares each supported form with the same sources in one package, by
+A public function that this cannot compile again stays as its package compiled it: a `fip fn`, one with
+a lane, or one that calls such a private function. `PartialLinkSuite` has a program for each form. A program is linked as before where `main` itself is such a function, or where the compiled code that stays captures a
+continuation or prints a value by its witness. `FusedLinkSuite` compares each supported form with the same sources in one package, by
 output, cells, counts and reuse, and has one program for each refusal. `RelinkSuite` has programs without codata.
 
 `clang` then compiles the program in a part for each package, which inline from each other, so that a later link can use

@@ -47,6 +47,46 @@ private[backend] object LinkUnits:
           (types + numbered(all.map(i => text(i, here = of.get(i.name).forall(_ == p), abroad)).map(locals).mkString))
       }
 
+  /** What a program must not reach in code that a package compiled, if the link compiled the rest: a handler that
+    * captures a continuation, as the rest would keep none; and what prints a value by its witness or a closure by its tag,
+    * as those of the rest do not say how.
+    */
+  private val apart = Set("@fx_prompt_next", "@fx_diag_witness", "@fx_diag_closure")
+
+  private val foreign = "@\"([^\":]+)::[^\"]*\"".r
+
+  /** The modules among `compiled`, by package, that have what functions `called`, as `package::function`, reach, or why
+    * they cannot stand beside code that the link compiled. A `main` among them is another function there.
+    */
+  def beside(called: Set[String], compiled: Map[String, String]): Either[String, List[(String, String)]] =
+    val items = HashMap.empty[String, Map[String, Item]]
+    def item(pkg: String, name: String): Option[Item] =
+      items.getOrElseUpdate(pkg, compiled.get(pkg).fold(Map.empty)(parsed(_)._1.map(i => i.name -> i).toMap)).get(name)
+    def home(name: String, in: String): String = name match
+      case s"@\"$pkg::$_\"" if compiled.contains(pkg) => pkg
+      case _                                          => in
+    def next(pkg: String, name: String): List[(String, String)] =
+      val code = name match
+        case s"@\"fx.tag.$id\"" => List(s"@\"fx.code.$id\"", s"@\"fx.own.$id\"")
+        case _                  => Nil
+      (code ++ item(pkg, name).toList.flatMap(_.refs)).map(n => home(n, pkg) -> n)
+    @annotation.tailrec
+    def reach(open: Set[(String, String)], seen: Set[(String, String)]): Set[(String, String)] =
+      if open.isEmpty then seen else reach(open.flatMap(next) -- seen -- open, seen ++ open)
+    val from = called.map(f => s"@\"$f\"").map(n => home(n, "") -> n)
+    val run = reach(from, Set.empty)
+
+    /** A module is linked whole, so the ones that any code of it names are needed too. */
+    @annotation.tailrec
+    def modules(all: Set[String]): Set[String] =
+      val more = all ++ all.flatMap(p => foreign.findAllMatchIn(compiled(p)).map(_.group(1)).filter(compiled.contains))
+      if more == all then all else modules(more)
+    from.find(item(_, _).isEmpty).map(_._2).orElse(run.map(_._2).find(apart)).map(n =>
+      s"$n is in code that a package compiled"
+    ).toLeft(modules(run.map(_._1)).toList.sorted.map(p =>
+      p -> compiled(p).replace("@\"fx_u_main\"", "@\"fx_u_main.compiled\"")
+    ))
+
   /** The items of `ir` that have a name, and the lines of its types. */
   private def parsed(ir: String): (List[Item], String) =
     val lines = ir.linesWithSeparators

@@ -79,14 +79,15 @@ private[backend] object Instances:
 
   /** The functions of `fns`, whose types are `types`, that `roots` reach, with their copies; `cleanups` are the variables
     * with the evidence of a `Cleanup`. Of the functions `home`, which the compile of a package has lowered itself, none
-    * is copied, and only the calls in `roots` are of the copies.
+    * is copied, and only the calls in `roots` are of the copies. Nor is one of `whole`, which must be as it is.
     */
   def apply(
       fns: List[Fn],
       roots: List[String],
       types: Shape.Names,
       cleanups: Set[String],
-      home: Set[String] = Set.empty
+      home: Set[String] = Set.empty,
+      whole: Set[String] = Set.empty
   ): Made =
     val base = fns.map(f => f.name -> f).toMap
 
@@ -100,7 +101,7 @@ private[backend] object Instances:
       made match
         case Left(f)   => settle(whole + f)
         case Right(to) => to
-    settle(Set.empty)
+    settle(whole)
 
   /** `whole`: the functions that have no copies. */
   final private class Maker(

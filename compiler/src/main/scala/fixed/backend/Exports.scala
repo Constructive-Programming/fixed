@@ -5,6 +5,13 @@ private[backend] object Exports:
   /** Whether `f`, a function not of this module, is another package's and not the runtime's. */
   def imported(f: String): Boolean = f.contains("::")
 
+  /** The functions of other packages that `f` calls, and that of its own package's compiled code ([[Early.forwards]]). */
+  def called(f: Fn): List[String] =
+    Core.lets(f.body).map(_._2).flatMap {
+      case c: Rhs.Call if c.runtime && imported(c.fn) => Some(c.fn)
+      case _                                          => None
+    }
+
   /** `a` and `exports` with an adapter for each exported function that [[Consume]] may erase a parameter of or borrow
     * one: another package passes every parameter, and gives it away (Rule CM6.3). The adapter, which [[Consume]] leaves
     * as it is, passes on what the function takes, and [[Rc]] drops the rest.

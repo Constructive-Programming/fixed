@@ -725,7 +725,9 @@ fixed link out/app out/fares -o program
 
 Some optimizations need the code on both sides of a call. Making one loop of
 the stages of a stream is one. So `fixed link` compiles the packages again as
-one program, from the code they ship beside their object code. With `--dev` it
+one program, from the code they ship beside their object code. A public function
+that it cannot compile again, such as a `fip fn`, stays as it was compiled, and
+the rest still becomes one program. With `--dev` it
 links what was compiled, which is faster to build. A link without `--dev`
 keeps the machine code it made in `out/app/link`. After an edit of one package
 it makes again only what that edit changes. You can delete the folder at any

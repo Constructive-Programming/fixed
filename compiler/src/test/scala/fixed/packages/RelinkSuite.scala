@@ -332,7 +332,7 @@ fn main() -> () with Console + Overflow =
     val (a, l) = (parts.head, parts.last)
     val unit =
       fixed.driver.CompilationUnit(fixed.source.SourceFile("link", ""), typing = Some(fixed.typer.TyperPhase.prelude))
-    def one(of: Early*) = Backend.fused(of.toList, unit, internal = true)
+    def one(of: Early*) = Backend.fused(of.toList, p => unit.copy(packageName = p), internal = true)
     assertEquals(one(a, l).map(_ => ()), Right(()))
     assertEquals(one(a, l), one(l, a), "in any order")
     val cut = l.copy(fns = l.fns.filterNot(_.name == "sum"))

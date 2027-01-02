@@ -333,7 +333,7 @@ object LinkCli:
             identity,
             fused =>
               val units =
-                if native && cfg.sysroot.isEmpty && !cfg.saveTemps then fused.map(_.units).orElse(joined) else None
+                if native && cfg.sysroot.isEmpty && !cfg.saveTemps then fused.fold(joined)(_.units) else None
               units.flatMap(ThinLink(
                 _,
                 out,
@@ -344,8 +344,10 @@ object LinkCli:
               )) match
                 case Some(made) => if cfg.stats then Console.err.println(made.map(_.line).mkString("\n")); 0
                 case None       =>
-                  val all = fused.fold(modules)(p => List(p.ir))
-                  writeOrShipIr(all.head, out, cfg, all.tail)
+                  fused.fold(Right(modules))(_.modules).fold(
+                    linkError,
+                    all => writeOrShipIr(all.head, out, cfg, all.tail)
+                  )
           )
         case Right(List(ir)) => writeOrShipIr(ir, out, cfg)
         case Right(modules)  => linkLlvmModulesToIr(modules, out)

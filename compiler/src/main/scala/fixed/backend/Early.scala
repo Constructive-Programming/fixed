@@ -21,6 +21,9 @@ final case class Early(
     members: Map[String, LinkFusion.Member] = Map.empty
 ):
 
+  /** Whether function `f` only calls the code that its package compiled for it ([[Early.forward]]). */
+  private[backend] def forwards(f: Fn): Boolean = Exports.called(f).contains(s"$pkg::${f.name}")
+
   /** This with its functions `kept` alone, and what it says of them. */
   private[backend] def only(kept: List[Fn]): Early =
     val names = kept.map(_.name).toSet
@@ -69,15 +72,23 @@ object Early:
 
   private[backend] def variables(f: Fn): List[String] = (f.params ++ Core.lets(f.body).map(_._1)).map(_.name)
 
-  /** What a package ships of `fns`, just lowered. */
+  /** What a package ships of `fns`, just lowered: each that a link can compile, and that calls only such functions and
+    * those with a [[forward]]. A public function that is left out has one.
+    */
   def of(fns: List[Fn], lower: Lower, pkg: String): Option[Early] = Option.when(lower.flat) {
     lower.markRowVariableClosures()
     val tracked = Ownership.ownershipTracked(lower.symbols, lower.represent(_))
-    val shipped = fns.map(borderless).filter(f =>
+    def untracked(f: Fn) = !variables(f).exists(x => lower.types.get(x).exists(tracked))
+    val compiled = fns.map(borderless).filter(f =>
       !lower.fips.contains(f.name) && !lower.nestedFips.contains(f.name) && !Forks.lane(f.name) &&
-        Core.lets(f.body).forall((_, r) => alone(r)) &&
-        !variables(f).exists(x => lower.types.get(x).exists(tracked))
+        Core.lets(f.body).forall((_, r) => alone(r)) && untracked(f)
     )
+    val forwarded = fns.filter(f => f.name != "main" && lower.exported(f.name))
+      .flatMap(forward(_, lower, pkg)).filter(untracked)
+    val (home, public) = (fns.map(_.name).toSet, forwarded.map(_.name).toSet)
+    val calls = compiled.map(f => f.name -> Core.callees(f.body).intersect(home)).toMap
+    val whole = Core.fix(calls.keySet)(s => s.filter(calls(_).forall(g => s(g) || public(g))))
+    val shipped = compiled.filter(f => whole(f.name)) ++ forwarded.filterNot(f => whole(f.name))
     val all = shipped.flatMap(variables).distinct
     val sources = shipped.flatMap(f => atoms(f.body)).collect { case w: Atom.StaticWitness =>
       w.source
@@ -95,6 +106,19 @@ object Early:
       lower.shippedMembers(names, pkg)
     )
   }
+
+  /** In place of public function `f` of `pkg`: a call of the code that its package compiled, as an importer has it. None
+    * where `lower` does not know the type of its result.
+    */
+  private def forward(f: Fn, lower: Lower, pkg: String): Option[Fn] =
+    val result: Atom.Var = Atom.Var(s"forward.${f.name}", f.ret)
+    val t = Core.result(f.body) match
+      case v: Atom.Var => lower.types.get(v.name)
+      case _           => None
+    t.foreach(lower.types(result.name) = _)
+    Option.when(t.isDefined || !f.ret.counted)(
+      f.copy(body = Let(result, Rhs.Call(s"$pkg::${f.name}", f.params, runtime = true), Ret(result)))
+    )
 
   /** Runtime calls of a handler that captures, of a border, of a printer of a payload, and of a fork. */
   private val apart = List("fx_yield", "fx_prompt", "fx_kframe", "fx_ev_view", "fx_diag_", "fx_panic_", "fx_fork")
@@ -145,22 +169,33 @@ object Early:
   /** `parts` as one program, in which each function has copies for the types it is used at ([[Instances]]), and the
     * lowering `make` of what is known of its types, with the facts of all packages; or why the link cannot compile it so.
     */
-  def linked(parts: List[Early], make: (Map[String, Shape], Int) => Lower): Either[String, (List[Fn], Lower)] =
+  def linked(parts: List[Early], make: (Map[String, Shape], Int) => Lower): Either[String, Program] =
     val named = ordered(parts).zipWithIndex.map((p, i) => Named(p, i))
-    val symbols = named.flatMap(n => n.part.fns.map(f => s"${n.part.pkg}::${f.name}" -> n.fn(f.name))).toMap
+    val symbols = named.flatMap(n =>
+      n.part.fns.filterNot(n.part.forwards).map(f =>
+        s"${n.part.pkg}::${f.name}" -> n.fn(f.name)
+      )
+    ).toMap
+    val compiled = parts.flatMap(p => p.fns.filter(p.forwards).map(f => s"${p.pkg}::${f.name}")).toSet
     val program = Joined(named, symbols)
     import program.{types, fns as all}
     val byName = all.map(f => f.name -> f).toMap
     val run = Core.reach(Set("main"), byName)
-    def outside(f: Fn) = Core.lets(f.body).collectFirst { case (_, Rhs.Call(g, _, true)) if Exports.imported(g) => g }
-    val missing = run.toList.sorted.flatMap(f => byName.get(f).fold(Some(f))(outside)).headOption
+    val missing =
+      run.toList.sorted.flatMap(f => byName.get(f).fold(List(f))(Exports.called(_).filterNot(compiled))).headOption
     val failures = parts.flatMap(_.failures).distinct
     if parts.count(_.fns.exists(_.name == "main")) != 1 then Left("there is not one `main`")
     else if byName.sizeIs != all.size then Left("two functions have one name")
     else if missing.isDefined then Left(s"no Core of `${missing.get}` is shipped that a link can compile")
     else if failures.distinctBy(_._1).sizeIs != failures.size then Left("two failures have one number")
     else
-      val to = Instances(all, List("main"), types, program.marked(Cleanup))
+      val to = Instances(
+        all,
+        List("main"),
+        types,
+        program.marked(Cleanup),
+        whole = all.filter(Exports.called(_).nonEmpty).map(_.name).toSet
+      )
       val lower = make(types.shapes ++ to.shapes, 1 + to.fns.map(largest).maxOption.getOrElse(0))
       program.tell(lower, to)
       lower.types ++= (types.of.filterNot(_._1.startsWith("w.of.")) ++ to.types).view.mapValues(Type.PrimType(_))
@@ -171,7 +206,12 @@ object Early:
       val fused = lower.fuseLinked(to.fns, program.members(to))
       lower.mandatoryDerived ++= lower.derivedMembers
       lower.mandatoryDerived --= fused.filter(open).map(_.name)
-      Right((fused, lower))
+      Right(Program(fused, lower, fused.flatMap(Exports.called).toSet))
+
+  /** A program of several packages, and the functions that it calls in the code that their packages compiled, as
+    * `package::function`.
+    */
+  final case class Program(fns: List[Fn], lower: Lower, compiled: Set[String])
 
   /** Whether `f` is compiled for types that only its callers know. */
   private[backend] def open(f: Fn): Boolean = f.params.exists(p => p.ctype.slot || p.ctype == CType.Witness)

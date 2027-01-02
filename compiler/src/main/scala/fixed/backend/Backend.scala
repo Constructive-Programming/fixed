@@ -364,32 +364,58 @@ object Backend:
     }
   }
 
-  /** A program that a link compiled as one: its LLVM IR, and its packages, that of `main` first. */
-  final private[fixed] case class Linked(ir: String, packages: List[String]):
-    /** A module for each package. */
-    def units: List[(String, String)] = LinkUnits(ir, packages)
+  /** A program that a link compiled as one: its LLVM IR, and its packages, that of `main` first; and the modules
+    * `beside` it, by package, of the functions that it calls as their packages compiled them.
+    */
+  final private[fixed] case class Linked(ir: String, packages: List[String], beside: List[(String, String)] = Nil):
+    private def all = ir :: beside.map(_._2)
+
+    /** A module for each package, or one for the program where there are others `beside` it.
+      *
+      * ponytail: an edit then compiles the whole program again; divide it as well if such links are slow.
+      */
+    def units: Option[List[(String, String)]] =
+      if beside.isEmpty then Some(LinkUnits(ir, packages))
+      else
+        ClosureLink.units(all).toOption.map((own, calls) =>
+          ("fx-program" :: beside.map(_._1)).zip(own) :+ ("fx-calls" -> calls)
+        )
+
+    /** The modules for a link that makes one of all. */
+    def modules: Either[String, List[String]] = if beside.isEmpty then Right(List(ir)) else ClosureLink(all)
 
   /** The program of packages `parts` compiled as one from the Core they ship ([[Early]]), or why it is not. `unit` is a
-    * program without code.
+    * program without code, or a package of the name given. What a part has no such Core of is called in `compiled`, the
+    * LLVM IR of each package; the rest is then compiled as a package is, which does not see all that runs.
     */
-  def fused(parts: List[Early], unit: Checked, internal: Boolean): Either[String, Linked] = Deep.run {
+  def fused(
+      parts: List[Early],
+      unit: Option[String] => Checked,
+      internal: Boolean,
+      compiled: Map[String, String] = Map.empty
+  ): Either[String, Linked] = Deep.run {
     for
-      (fns, lower) <- Early.linked(parts, (shapes, first) => Lower(unit, flat = true, known = shapes, firstId = first))
-      s = Specialise.Result(lower, fns, Map.empty, Map.empty)
+      made <- Early.linked(parts, (shapes, first) => Lower(unit(None), flat = true, known = shapes, firstId = first))
+      beside <- LinkUnits.beside(made.compiled, compiled)
+      s = Specialise.Result(made.lower, made.fns, Map.empty, Map.empty)
       said = (ds: List[Diagnostic]) => ds.map(_.message).mkString("; ")
-      a <- analysed(unit, s, CodataFusion(fns, lower), Nil, Passes()).left.map(said)
+      whole = unit(Option.when(made.compiled.nonEmpty)("<link>"))
+      a <- analysed(whole, s, CodataFusion(made.fns, made.lower), Nil, Passes(captures = false)).left.map(said)
       ir <- emit(a, frames = true, internal = internal).left.map(said)
-    yield Linked(ir, Early.ordered(parts).map(_.pkg))
+    yield Linked(ir, Early.ordered(parts).map(_.pkg), beside)
   }
 
-  /** The settings of the passes after fusion, as [[analyse]] takes them. */
+  /** The settings of the passes after fusion, as [[analyse]] takes them. `captures`: whether what a package calls may
+    * capture its continuation.
+    */
   final private case class Passes(
       budget: Int = Versions.budget,
       ownership: Boolean = true,
       steps: Option[Int] = Some(Steps.defaultSize),
       owning: Boolean = true,
       recursiveInline: Boolean = true,
-      localClauses: Boolean = true
+      localClauses: Boolean = true,
+      captures: Boolean = true
   )
 
   /** [[analyse]] after lowering and fusion, which made `fused` of the functions of `s`. */
@@ -467,7 +493,7 @@ object Backend:
       val fns =
         Yields(
           cleaned,
-          unit.packageName.nonEmpty,
+          captures && unit.packageName.nonEmpty,
           lower.yieldSites.toMap,
           lower.yieldClosures.toSet,
           lower.yieldTables.toSet,
