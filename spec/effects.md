@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.89
+**Status:** Draft v0.3.90
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
-**Last revised:** 2027-01-01
+**Last revised:** 2027-01-02
+
+**Changes from v0.3.89.** §3.6, "Compilation", as built: a failed check in a package aborts to a handler that another package installs. Before, it ended the program there where the packages were linked as compiled, as by `fixed link --dev`, unless the package itself had a handler of an arithmetic effect.
 
 **Changes from v0.3.88.** (User's requests of 2027-01-01.) Rule E3.6.k, "Proved exact": the prover removes `Rounding` where it shows that a value is exact, of a conversion, of `+`, `-`, `*` and `/` on floats and decimals, of `roundTo` and of `parse` of a literal text; what is proved exact performs no `Overflow` and no `DivideByZero` either. Before, no proof removed it. What the numbers of a type are, the type says itself, by `Precision` (`spec/stdlib.md` Rule S4.9.p). Rules E3.6.e.1 and E3.6.e.4: the effect summary table covers `Rounding` as the other two; and a call in a body of a `fn` whose effect is never removable, or that has no body, has an entry, that the conditions which lead to it do not hold, as an operation performed by name has, and neither has one under no condition. Rule E3.6.d, item 2: the prover bounds a product of two variables by the constants that conditions compare them with, or that bound their types, so `a * b` performs no `Overflow` under `a < 1000 && b < 1000`. Rule E3.6.e.7: a float that may be negative and is below an integer is, truncated, at most that integer. Rule E3.6.c: a literal with a point, an exponent or more digits than an `i64` has is, at a type parameter or a data type, the call of a member of `FromDecimal` (`spec/stdlib.md` §4.9), with that call's row; at a known type no literal performs `Rounding`, as Rule E3.6.k says, which `5 is Decimal64` did, as built; and `f64.fromI64(n)` and `f32.fromI64(n)` perform no `Overflow`, which they did.
 
@@ -703,6 +705,8 @@ fn kept(a: Array of u64, i: u64) -> u64 =
 (State of the implementation: `typer/LocalCalls.scala`; the calls are those the round of typing before found, and the last round uses exactly what it finds. `matrix/fact-positions.matrix`, `modes/forks_known`.)
 
 **Compilation.** An operation that performs an arithmetic effect compiles to the checked machine operation (`llvm.sadd.with.overflow` and its kin, a compare for the divisor) and a branch to the operation's call (Rule E7.2) on the failing path. Where a clone knows the handler (§7.6), the branch goes to the handler's code directly. An operation from which Rule E3.6.d removed the effect, or whose check Rule E3.6.e.6 or E3.6.e.7 removed, compiles to the unchecked machine operation (Rule E3.6.e.8).
+
+*As built*, in a program compiled as one in which no code that `main` reaches handles an arithmetic effect, the failing path ends the program at once, with the message and the status of Rule E3.6.j. A package does not see whether another one handles the effect, so its failing path always aborts, and the runtime gives that message at the end of `main` if nothing took the failure.
 
 ## 4. Effect rows
 

@@ -16,7 +16,7 @@ import fixed.stack.Deep
   * the clone candidates of each function, on both axes, `typeClones` each clone of the type
   * axis with the function it is a clone of and its key, and `immediates` each data type lowered
   * with its layout if it is an immediate, and why (`Immediates`). `arithmetic` holds the ids of
-  * `Overflow` and `DivideByZero` where a `handle` names one, so that a failed check aborts to it
+  * `Overflow` and `DivideByZero` in a package and where a `handle` names one, so that a failed check aborts to it
   * ([[Arith]]) instead of ending the program. `described` names a variable in a diagnostic, as the
   * program wrote it ([[Lower.described]]). `nested` names the code of each nested `fip fn` and gives its position, and
   * `unlowered` says why each extra root of the `fip` check did not lower ([[Lower.roots]]), and `unevaluated` why each
@@ -507,7 +507,10 @@ object Backend:
       val candidates = Core.merge(typeAxis, versions.candidates)(_ ++ _).view.mapValues(_.sortBy(_.key)).toMap
       val all = Kept(versioned, fip, table, lanesOnly = !ownership || budget <= 0)
       val memory = Memory(all, table, spans, closures.built).run()
-      val arithmetic = Option.when(lower.arithHandled.nonEmpty && handles(all))((id("Overflow"), id("DivideByZero")))
+
+      /** A package does not see who calls it, or what a function that it calls is given: another one may handle it. */
+      val aborts = unit.packageName.nonEmpty || lower.arithHandled.nonEmpty && handles(all)
+      val arithmetic = Option.when(aborts)((id("Overflow"), id("DivideByZero")))
       Analysed(
         all,
         candidates,

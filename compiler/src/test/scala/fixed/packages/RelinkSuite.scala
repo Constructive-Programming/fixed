@@ -2,7 +2,7 @@ package fixed.packages
 
 import java.nio.file.{Files, Path}
 
-import fixed.backend.{Backend, Early}
+import fixed.backend.{Backend, Early, Native}
 
 /** Programs without codata that a release link compiles as one from the Core that the packages ship, so that frame cells
   * can borrow across them (`spec/compilation_model.md` Rules CM7.3, CM8.7), and which it links from the packages' LLVM IR
@@ -71,6 +71,59 @@ fn main() -> () with Console =
   leaves("its code", "5\n", "    let a = f(2)\n    let b = f(3)\n    a.wrappingAdd(b)")
   leaves("its fold", "1\n5\n", s"    $three.fold(0, (a, x) -> a.wrappingAdd(f(x)))")
   leaves("a list half built", "1\n5\n", s"    $three.map(f).fold(0, (a, x) -> a.wrappingAdd(x))")
+
+  dir.test(
+    "Rules E3.6.a, E3.6.j: a failed check in one package aborts to the handler in another, or to that of `main`"
+  ): at =>
+    val sources = List(
+      "lib" -> """pub fn total(xs: List of u8) -> u8 with Overflow = xs.fold(0, (a, x) -> a + x)
+
+pub fn share(a: u64, b: u64) -> u64 with DivideByZero = a / b
+
+pub fn guarded(f: u8 -> u8 with Overflow) -> u8 =
+    handle f(200):
+        Overflow.overflow() => 7
+        return(x) => x
+""",
+      "app" -> """use lib.{total, share, guarded}
+use std.io.Console
+
+fn bytes(x: u8) -> List of u8 = List.Cons(x, List.Cons(100, List.Nil))
+
+fn summed(x: u8) -> u8 =
+    handle total(bytes(x)):
+        Overflow.overflow() => 5
+        return(n) => n
+
+fn shared(b: u64) -> u64 =
+    handle share(6, b):
+        DivideByZero.divideByZero() => 9
+        return(n) => n
+
+fn main() -> () with Console =
+    Console.printLine(summed(1).show())
+    Console.printLine(summed(200).show())
+    Console.printLine(shared(2).show())
+    Console.printLine(shared(0).show())
+    Console.printLine(guarded((x) -> x + 1).show())
+    Console.printLine(guarded((x) -> x + 100).show())
+""",
+      "bare" -> """use lib.{total}
+use std.io.Console
+
+fn main() -> () with Console + Overflow =
+    Console.printLine("first")
+    Console.printLine(total(List.Cons(200, List.Cons(100, List.Nil))).show())
+"""
+    )
+    for (name, source) <- sources do compile(at, name, source, if name == "lib" then Nil else List("lib"))()
+    for flags <- List(Nil, List("--dev")) do
+      assertEquals(ran(at, List("app", "lib"), flags*)._1, "101\n5\n3\n9\n201\n7\n")
+      assertEquals(link(at, List("bare", "lib"), flags*)._1, 0)
+      val (status, out, err) = Native.run(at.resolve("exe"))
+      assertEquals((status, out), (101, "first\n"))
+      assert(err.contains("fixed: panic: arithmetic overflow at "), err)
+      assert(err.contains(".fixed:1:"), err)
 
   dir.test("Rule CM8.7: a chain of packages is one program"): at =>
     compile(at, "lib", lib)()

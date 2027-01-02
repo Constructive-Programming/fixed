@@ -38,7 +38,7 @@ object Aborts:
   private val always = Set("fx_abort", "fx_abort_owned", "fx_abort_arith", "fx_abort_decode")
 
   /** `arithmetic`: a checked integer operation aborts too, to a `handle` of an arithmetic effect
-    * that code `main` reaches installs ([[Arith]], `Backend.handles`); without one, a failed check
+    * that code `main` reaches installs, or that another package may ([[Arith]], `Backend.handles`); else a failed check
     * ends the program and needs no test. `open`: `fns` are a package, so a closure or a table that another gives it may
     * abort where no code of its own does.
     */
