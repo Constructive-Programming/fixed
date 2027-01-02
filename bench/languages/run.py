@@ -252,8 +252,22 @@ def sections():
         note=f"Fastest of all 6 on 1 thread; scales automatically to {min(wall['fixed']):.1f} ms on 16 threads "
              f"({wall['fixed'][0] / min(wall['fixed']):.1f}&times; speedup).",
     )
+    compile_rows = load("compile")
+    compile_avg = {
+        l: sum(float(r[2]) for r in compile_rows if r[0] == l) / len(PROGRAMS)
+        for l in LANGUAGES
+    }
+    hero_compiler = bar_card(
+        "Average compile time",
+        compile_avg,
+        lambda v: f"{v:.0f} ms",
+        kicker='<a href="benchmarks.html#compared-with-other-languages">Compiler</a>',
+        note="Mean release build time across kernels, search, trees &amp; queens "
+             "(native <code>fixed ship</code>, proofs + LLVM -O2).",
+    )
     return {"bars": bar_grid(WORKLOADS), "short-bars": bar_grid(SHORT),
-            "hero-trees": hero_trees, "hero-decimal": hero_decimal, "hero-threads": hero_threads,
+            "hero-trees": hero_trees, "hero-decimal": hero_decimal,
+            "hero-threads": hero_threads, "hero-compiler": hero_compiler,
             "times": times(WORKLOADS), "short": times(SHORT),
             "memory": list(memory), "parallel": list(parallel)}
 
