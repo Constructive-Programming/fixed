@@ -222,7 +222,7 @@ Peak resident memory of the whole process, its runtime included:
 
 ## Runtime baseline
 
-Twenty-five small programs that each stress one part of the runtime: lists,
+Twenty-six small programs that each stress one part of the runtime: lists,
 trees, closures, records, text, streams and failure. Each has a C version of
 the same algorithm. The table has the nineteen that there were when it was
 measured. The numbers are Fixed over C, so below 1 is faster than C:
@@ -259,7 +259,8 @@ In 14 of the 19, Fixed takes as many cycles as C or fewer (to within 1%).
   tree, updates its nodes in place and pays for the reference counts that
   allow it.
 - **`nat_loop` and `temps`** are loops of a few instructions, where each
-  extra one shows. `temps` runs for less than 2 ms.
+  extra one shows. `temps` ran for less than 2 ms. It has since been replaced:
+  its records became plain values, and the new `temps` needs a cell for each.
 
 The report also counts allocations, reuses and reference-count operations:
 [`runtime-2026-12-29-site.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/runtime-2026-12-29-site.md).

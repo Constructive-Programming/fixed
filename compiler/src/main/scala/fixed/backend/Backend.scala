@@ -81,7 +81,10 @@ final case class Analysed(
   * record or a variant is a cell and not the words of its fields ([[FlatValues]]); with `recursiveInline` off
   * (`--no-recursive-inline`, for differential testing and measurement), bounded self-inlining and dominating
   * pure-call sharing are skipped ([[RecursiveInline]]), and continuation frames are not merged ([[YieldRests]]); with
-  * `loans` off (`--dev`) no frame cell borrows ([[Loans]]). With `internal` off (the
+  * `localClauses` off (`--no-local-clauses`), no handler runs its clauses without a saved continuation
+  * ([[LocalClauses]]); with `loans` off (`--no-loans`, `--dev`) no frame cell borrows ([[Loans]]), and with `frameReuse`
+  * off (`--no-frame-reuse`) none goes to a function that rebuilds it in place ([[Frames]]), all three for measurement and
+  * differential testing. With `internal` off (the
   * `--stats` build) every function keeps external linkage ([[EmitLLVM.linkage]]), so that `perf`
   * and `objdump` see each one.
   */
@@ -97,7 +100,9 @@ final case class Mode(
     selections: Map[List[SymbolId], SymbolId] = Map.empty,
     flat: Boolean = true,
     recursiveInline: Boolean = true,
-    loans: Boolean = true
+    loans: Boolean = true,
+    frameReuse: Boolean = true,
+    localClauses: Boolean = true
 ):
 
   /** This mode for a build for `target`: a GPU runs one lane (`spec/memory_management.md` Rule MM16.4). */
@@ -150,12 +155,20 @@ object Backend:
           selections = m.selections,
           owning = owning,
           flat = m.flat,
-          recursiveInline = m.recursiveInline
+          recursiveInline = m.recursiveInline,
+          localClauses = m.localClauses
         )
       of(mode, Nil).flatMap { a =>
         val roots = declared.collect { case FipCheck.Declared(f, _, false, None) if !a.fips.contains(f) => f }
         val other =
-          mode.copy(frames = true, internal = true, parallel = true, selections = Map.empty, loans = true) != verdict
+          mode.copy(
+            frames = true,
+            internal = true,
+            parallel = true,
+            selections = Map.empty,
+            loans = true,
+            frameReuse = true
+          ) != verdict
         val asks = a.fips.nonEmpty || a.fns.exists(f => Forks.lane(f.name))
         val judged =
           if roots.nonEmpty || (asks && other) then
@@ -168,7 +181,14 @@ object Backend:
             * a `fip fn`: the code of each then tests counts, as any other function's.
             */
           val safe = if !mode.scalar && a.unowned.nonEmpty then of(mode, Nil, owning = false) else Right(a)
-          safe.flatMap(emitted(_, mode.frames, j, mode.parallel, loans = mode.loans)).map(warnings -> _).left.map(_ ++
+          safe.flatMap(emitted(
+            _,
+            mode.frames,
+            j,
+            mode.parallel,
+            loans = mode.loans,
+            frameReuse = mode.frameReuse
+          )).map(warnings -> _).left.map(_ ++
             warnings)
         }
       }
@@ -196,10 +216,11 @@ object Backend:
       internal: Boolean = true,
       judged: Option[Analysed] = None,
       exports: Map[String, String] = Map.empty,
-      parallel: Boolean = true
+      parallel: Boolean = true,
+      frameReuse: Boolean = true
   ): Either[List[Diagnostic], String] =
     val (floored, entries) = Exports.floor(a, exports)
-    emitted(floored, frames, judged, parallel, entries).map(_(internal))
+    emitted(floored, frames, judged, parallel, entries, frameReuse = frameReuse).map(_(internal))
 
   /** [[emit]] for either value of its `internal`. */
   private def emitted(
@@ -208,13 +229,14 @@ object Backend:
       judged: Option[Analysed],
       parallel: Boolean,
       exports: Map[String, String] = Map.empty,
-      loans: Boolean = true
+      loans: Boolean = true,
+      frameReuse: Boolean
   ): Either[List[Diagnostic], Boolean => String] =
     Deep.run {
       val j = judged.getOrElse(a)
       FipCheck(j) match
         case Nil =>
-          val built = Lending(a, frames, exports.keySet, loans)
+          val built = Lending(a, frames, exports.keySet, loans, frameReuse)
           val total = Aborts.total(built.placed.fns, a.arithmetic.isDefined)
           val lanes = if parallel then Lanes(built) else Map.empty
           val forks = if parallel then Forks(Reductions(built, total))
@@ -317,10 +339,11 @@ object Backend:
       checking: Boolean = false,
       owning: Boolean = true,
       flat: Boolean = true,
-      recursiveInline: Boolean = true
+      recursiveInline: Boolean = true,
+      localClauses: Boolean = true
   ): Either[List[Diagnostic], Analysed] = Deep.run {
     Specialise(unit, budget, fusion, scalar, roots, checking, selections, flat).flatMap { s =>
-      val passes = Passes(budget, ownership, steps, owning, recursiveInline)
+      val passes = Passes(budget, ownership, steps, owning, recursiveInline, localClauses)
       val early = unit.packageName.filter(_ => fusion).flatMap(Early.of(s.fns, s.lower, _))
       val fused = if fusion then CodataFusion(s.fns, s.lower) else s.fns
       analysed(unit, s, fused, roots, passes).map(_.copy(early = early))
@@ -351,7 +374,8 @@ object Backend:
       ownership: Boolean = true,
       steps: Option[Int] = Some(Steps.defaultSize),
       owning: Boolean = true,
-      recursiveInline: Boolean = true
+      recursiveInline: Boolean = true,
+      localClauses: Boolean = true
   )
 
   /** [[analyse]] after lowering and fusion, which made `fused` of the functions of `s`. */
@@ -413,7 +437,7 @@ object Backend:
       val rested = YieldRests.Mover(rebuilt, yielding, f => inFip(f) || Forks.lane(f), tracked, copyMeta).run()
       val id = (name: String) => unit.symbols.prelude(name).toInt.toLong
       val direct =
-        if yielding.isEmpty then rested
+        if yielding.isEmpty || !localClauses then rested
         else
           val (sites, checks) = (lower.yieldSites.toMap, Set("Overflow", "DivideByZero").map(e => BigInt(id(e))))
           LocalClauses(

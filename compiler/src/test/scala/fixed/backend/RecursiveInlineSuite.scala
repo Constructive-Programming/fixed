@@ -1,6 +1,6 @@
 package fixed.backend
 
-import fixed.cli.{CliParser, Command}
+import fixed.cli.{CliParser, Command, Commands}
 
 /** Positive, negative, IR and differential tests for bounded recursive inlining and dominating pure-call sharing
   * ([[RecursiveInline]], `--no-recursive-inline`).
@@ -50,6 +50,22 @@ class RecursiveInlineSuite extends munit.FunSuite, EmitHarness:
       case Right(Command.Ship(_, _, _, _, opts)) => assertEquals(opts.mode.recursiveInline, false)
       case other                                 => fail(s"unexpected: $other")
     assert(CliParser.parse(List("compile", "a.fixed", "-o", "a.ll", "--no-recursive-inline=true")).isLeft)
+
+  List[(String, Mode => Boolean)](
+    "--no-loans" -> (_.loans),
+    "--no-frame-reuse" -> (_.frameReuse),
+    "--no-local-clauses" -> (_.localClauses)
+  ).foreach { (flag, on) =>
+    test(s"$flag turns off one setting of the build mode, and takes no value"):
+      def mode(flags: String*) = CliParser.parse(List("ship", "a.fixed", "-o", "a") ++ flags).map {
+        case Command.Ship(_, _, _, _, opts) => opts.mode
+        case other                          => fail(s"unexpected: $other")
+      }
+      assertEquals(mode().map(on), Right(true))
+      assertEquals(mode(flag).map(on), Right(false))
+      assertEquals(Commands.modeOf(List(flag))._1, mode(flag).fold(e => fail(s"$e"), identity))
+      assert(mode(s"$flag=true").isLeft)
+  }
 
   test(
     "positive: ordinary binary recursion (fib) expands within budget, shares calls, preserves parallel fork and output"

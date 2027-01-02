@@ -2,13 +2,13 @@ package fixed.cli
 
 import java.nio.file.Path
 
-import fixed.backend.{Analysed, MemoryReport}
+import fixed.backend.{Analysed, MemoryReport, Mode}
 import fixed.driver.CompilationUnit
 
 /** Explicit report and command wiring points for sibling modules (no reflection or mutable registry). */
 final case class CliHandlers(
-    memoryText: (CompilationUnit, Analysed, Boolean) => String = MemoryReport.text,
-    memoryJson: (CompilationUnit, Analysed, Boolean) => String = MemoryReport.json,
+    memoryText: (CompilationUnit, Analysed, Mode) => String = MemoryReport.text,
+    memoryJson: (CompilationUnit, Analysed, Mode) => String = MemoryReport.json,
     verdictJson: Option[CompilationUnit => String] = None,
     verdictsJson: Option[Seq[CompilationUnit] => String] = None,
     effectsJson: Option[CompilationUnit => String] = None,
