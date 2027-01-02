@@ -239,6 +239,10 @@ def all_cases():
                                       ("set-bits-dense", 1, 2_000_000, 5008711193084634028)):
         yield Case("bitops", name, "fixed", Fixed(bitops / "fold_set_bits/foldSetBits.fixed"),
                    answer(10 * words + mode), answer(digest))
+    # Two reads of a short list, which the compiler places on the frame or unfolds: placement/README.md.
+    for name, stdin, total in (("rint", b"", 333294), ("pint", b"", 333294),
+                               ("rstr", b"hello\n", 333312), ("pstr", b"hello\n", 333312)):
+        yield Case("placement", name, "fixed", Fixed(HERE / f"placement/{name}.fixed"), stdin, answer(total))
 
 
 # --- Measuring --------------------------------------------------------------

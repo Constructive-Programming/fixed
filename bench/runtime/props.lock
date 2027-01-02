@@ -96,6 +96,9 @@
 {"kind":"goal","file":"pairs.fixed","key":"c0604498f199272469d55696f8d1d5b1","status":"refuted","steps":14,"prover":"princess-2026-05-20+34","check":"de2008e459542742e23fe9eebc374697"}
 {"kind":"goal","file":"pairs.fixed","key":"cdbcc8376abd3a3b0a8d9367a778c510","status":"refuted","steps":12,"prover":"princess-2026-05-20+34","check":"d10636a7fc0478a316611089ef5d9610"}
 {"kind":"goal","file":"pairs.fixed","key":"e20b91ea9c92ab39a5f5e228b52d84fd","status":"proved","steps":1,"prover":"princess-2026-05-20+34","check":"7313efd881d9e87cc4a7e3e588018495"}
+{"kind":"goal","file":"palindromes.fixed","key":"0e133289c104962a93429e32a71ee4e3","status":"proved","steps":2,"prover":"princess-2026-05-20+34","check":"039f3ea2b2a98cdff0ff02d24c2989c2"}
+{"kind":"goal","file":"palindromes.fixed","key":"4cfb1500ea591f9c2b630a117af9da1c","status":"refuted","steps":15,"prover":"princess-2026-05-20+34","check":"7d2cb6ab60a58632b3aab88293bb81fc"}
+{"kind":"goal","file":"palindromes.fixed","key":"76ed7675051b68df8a5a5ddfc62c0900","status":"proved","steps":2,"prover":"princess-2026-05-20+34","check":"968d6939b1fc831deb474bfc1daae2fd"}
 {"kind":"goal","file":"points.fixed","key":"1ab10c2256c85b76d252f4593316e185","status":"refuted","steps":11,"prover":"princess-2026-05-20+34","check":"c33129ed2094cad56176e4c90ed6e139"}
 {"kind":"goal","file":"points.fixed","key":"1c1d76eec1a2701fabc842e80192ef98","status":"refuted","steps":11,"prover":"princess-2026-05-20+34","check":"e963ea6408f36030808448577606d707"}
 {"kind":"goal","file":"points.fixed","key":"3600c38ad2b698d4a89e28433389f370","status":"refuted","steps":9,"prover":"princess-2026-05-20+34","check":"d7e0c68c4f9b1b1218b26959426b28ad"}
@@ -186,6 +189,7 @@
 {"kind":"budget","file":"list_pipeline.fixed","budget":100000,"check":"0aed58e342090bd4d1026d1c439550db"}
 {"kind":"budget","file":"nat_loop.fixed","budget":100000,"check":"ab8dee578450e78c6ac2bf9520182a3b"}
 {"kind":"budget","file":"pairs.fixed","budget":100000,"check":"f20591b2ec1797adde18349e312c1e13"}
+{"kind":"budget","file":"palindromes.fixed","budget":100000,"check":"9b43ebf7bbeb652636837ad5dd1f1f1e"}
 {"kind":"budget","file":"points.fixed","budget":100000,"check":"330e32dd75667202bcb30847ec21a7f4"}
 {"kind":"budget","file":"rbset.fixed","budget":100000,"check":"44daa326292e92d438ed374ff8590c7c"}
 {"kind":"budget","file":"records.fixed","budget":100000,"check":"250a631f45b6b3b18e85b367c6a9507d"}

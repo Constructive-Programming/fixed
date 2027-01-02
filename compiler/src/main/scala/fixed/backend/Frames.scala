@@ -91,7 +91,11 @@ final case class Frames(
       }.toMap
       val own = results ++ forks.values
       val built = large.getOrElse(f.name, Set.empty).map(x => forks.getOrElse(x, x))
-      Frames.Scope(Frames.Facts(f).group(own), Frames.pile(f, own, built, limited = false).resets)
+      Frames.Scope(
+        Frames.Facts(f).group(own),
+        Frames.pile(f, own, built, limited = false).resets,
+        Frames.untouched(f.body, own)
+      )
     }
 
   private lazy val large: Map[String, Set[String]] = Frames.large(fns, areas)
@@ -105,8 +109,9 @@ object Frames:
     * `let`s `resets`, after which it may use it again.
     *
     * @param held the variables that hold a cell of the area, a part of one or the address of a hole in one
+    * @param untouched the `let`s before which nothing was built in the area, so that it needs no reset there
     */
-  final case class Scope(held: Set[String], resets: Set[String]):
+  final case class Scope(held: Set[String], resets: Set[String], untouched: Set[String]):
 
     /** Whether the area can be reset for good before `e`, which ends the function's body: from there on no cell of it is
       * made or used.
@@ -116,6 +121,20 @@ object Frames:
       */
     def closes(e: Expr): Boolean =
       !e.freeVars.exists(v => held(v.name)) && !Core.lets(e).exists((x, _) => held(x.name))
+
+  /** The `let`s of `body` that no path reaches with one of `own` built. A name that two branches bind is none of them. */
+  private def untouched(body: Expr, own: Set[String]): Set[String] =
+    def before(e: Expr): List[String] =
+      e match
+        case Let(x, rhs, b) =>
+          val inside = Core.branches(rhs)
+          val builds = own(x.name) || inside.exists(Core.lets(_).exists((y, _) => own(y.name)))
+          x.name :: inside.flatMap(before) ++ (if builds then Nil else before(b))
+        case Expr.Dup(_, b)  => before(b)
+        case Expr.Drop(_, b) => before(b)
+        case _: Ret          => Nil
+    val names = Core.lets(body).map(_._1.name)
+    before(body).toSet -- names.diff(names.distinct)
 
   /** Per function, the calls that build in its own area a result whose size no function's text bounds: the callee passes
     * its destination on to a recursion, or is in one.
