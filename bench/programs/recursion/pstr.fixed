@@ -1,0 +1,19 @@
+// guards: specialise, recursive-inline
+use std.io.Console
+
+data Two:
+    End
+    More(v: String, k: u64, next: Two)
+
+fn sum(t: Two) -> u64 with Overflow = t.fold(() -> 0, (v, k, n) -> k + (if v == "": 1 else: 2) + n)
+fn most(t: Two) -> u64 = t.fold(() -> 0, (v, k, n) -> if k > n: k else: n)
+
+fn once(s: String, i: u64) -> u64 with Overflow =
+    let t = Two.More(s, i % 3, Two.More(s, 1, Two.End))
+    sum(t) + most(t)
+
+rec fn go(n: u64, s: String, acc: u64) -> u64 with Overflow =
+    if n == 0: acc else: go(n - 1, s, (acc + once(s, n)) % 1000003)
+
+fn main() -> () with Console + Decode + Overflow =
+    Console.printLine(go(1000000, Console.readLine(), 0).show())

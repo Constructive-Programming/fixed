@@ -919,7 +919,7 @@ def u64 : Ty n := .prim 8 (2 ^ 64)
 def string : Ty n := .cell
 /-- The prelude's `Raster`, a `Grid`: a width, a height and an array. -/
 def grid : Ty n := record [u64, u64, .cell]
-/-- `data Wave: Wave(re: Image, im: Image)` of `bench/imaging/mri_sense.fixed`. -/
+/-- `data Wave: Wave(re: Image, im: Image)` of `bench/programs/arrays/mri_sense.fixed`. -/
 def wave : Ty n := record [grid, grid]
 /-- `Pair of (A, B)`, for any two types. -/
 def pair : Ty 2 := record [.param 0, .param 1]

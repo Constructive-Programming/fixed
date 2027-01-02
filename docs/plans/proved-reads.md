@@ -5,7 +5,7 @@
 ## The problem
 
 A `+` that the prover shows in range performs no `Overflow`. A read that it shows in range has no test, but still
-performs `OutOfBounds` (`spec/stdlib.md` Rule S4.16.e). So `root` in `bench/imaging/components.fixed` declares an effect
+performs `OutOfBounds` (`spec/stdlib.md` Rule S4.16.e). So `root` in `bench/programs/arrays/components.fixed` declares an effect
 that it cannot perform, and so does each function that calls it:
 
 ```fixed

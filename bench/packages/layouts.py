@@ -25,8 +25,8 @@ for f in sorted(os.listdir(f'{here}/pipelines')):
     put(f'{n}/run-src', 'use std.io.Console\nuse pipes.{checksum}\n' + main, pkg='app', deps={'pipes': f'{n}/own'})
 
 # a program of another folder, its functions in a package of their own
-for n, f in (('median_filter', 'bench/imaging'), ('points', 'bench/runtime'), ('rbset', 'bench/runtime'), ('rstr', 'bench/comparison/placement')):
-    text = open(f'{repo}/{f}/{n}.fixed').read(); at = text.index('\nfn main()'); main = text[at:]
+for n, f in (('median_filter', 'arrays'), ('points', 'placement'), ('rbset', 'recursion'), ('rstr', 'placement')):
+    text = open(f'{repo}/bench/programs/{f}/{n}.fixed').read(); at = text.index('\nfn main()'); main = text[at:]
     kernel = text[:at].replace('use std.io.Console\n', '')
     drop = re.compile(r'^(//.*\n)*data Parsed(.*\n)+?(?=fn parse)|^fn parse.*\n|^(// The sizes?:.*\n)?fn readSize\(\).*\n', re.M); kernel = drop.sub('', kernel)
     own = '' if 'readSize' not in text else 'fn readSize() -> u64 with Console + Decode = u64.parse(Console.readLine()).fold((n) -> n, (_) -> 0)\n' 

@@ -60,7 +60,7 @@ The pass recognises `show` by its body. A program may replace the `show` of `u32
 | Wall time, ms | 61.79 | 50.48 |
 | Program text, bytes | 18,611 | 18,531 |
 
-Not done: other integer types, though `bench/runtime/strings` shows a `u64` before a `concat`, and a text that is not made
+Not done: other integer types, though `bench/programs/scalar/strings` shows a `u64` before a `concat`, and a text that is not made
 right before the `concat`.
 
 ## First round apart
@@ -92,20 +92,20 @@ It does not apply where a sum has no bound: `temps`, the direct subset sum and t
 ## Conditional increment
 
 `if y < h: c + 1 else: c` was compiled as `c` plus 0 or 1, with the same check at the same place, so that no branch
-depends on the data. On `bench/runtime/inversions` LLVM already chooses without a branch: 131,000 mispredicted branches in
+depends on the data. On `bench/programs/placement/inversions` LLVM already chooses without a branch: 131,000 mispredicted branches in
 12.5 million rounds. Instructions stayed at 76.2 million, wall time went from 17.70 to 17.27 ms. Below the gate, so it
 was removed.
 
 ## Helpers that rebuild a cell
 
-An insertion into the red-black tree of `bench/runtime/rbset` takes each node of its path apart in one function and
+An insertion into the red-black tree of `bench/programs/recursion/rbset` takes each node of its path apart in one function and
 rebuilds it in another, `balL` or `balR`. A cell that dies in one function cannot be reused in another, so each node
 was freed and allocated. `Rebuilds` puts the body of the helper in place of its call, only on the path that rebuilds, and
 only for a helper that makes more cells than it takes apart (`spec/compilation_model.md` Rule CM5.5). The passes
 that decide about reuse and counts are unchanged. `helper_equiv` in `formal/Fixed/RecursiveInline.lean` proves that the
 body gives what the call gives.
 
-| `bench/runtime/rbset`, 200,000 keys | before | prototype | as built |
+| `bench/programs/recursion/rbset`, 200,000 keys | before | prototype | as built |
 |---|---:|---:|---:|
 | Allocations | 3,607,321 | 200,002 | 200,002 |
 | Instructions, millions | 529.5 | 384.3 | 387.5 |
@@ -329,7 +329,7 @@ the same area at each call. Only reuse that is unconditional counts.
 |---|---|---|---|---|---|
 | a list of 7 cells made and folded, 1,000,000 times | 3,500,001 | 1 | -17.6% | -19% | 3.8 to 1.7 MB |
 | `modes/kept_loops` | 15,000,042 | 11,000,044 | -6.9% | -32% | 100 to 164 MB |
-| `bench/runtime/rbset` | 200,002 | 200,002 | -1.7% | -1.5% | same |
+| `bench/programs/recursion/rbset` | 200,002 | 200,002 | -1.7% | -1.5% | same |
 
 Medians of five runs on a shared machine; the instruction counts are steady, the cycles less so. Every other program of
 `bench/runtime` and `bench/imaging` has the same output, the same number of cells and instructions within 0.01%: none of
@@ -525,7 +525,7 @@ for each level than before.
 A pair of two `u32` is one word (`spec/compilation_model.md` Rule CM3.5). A loop that has such a pair as its state joins
 the fields at the end of a round and takes them apart in the next. LLVM does not remove this. A prototype gave each field
 a parameter, in a function that only reads the record and calls itself with a new one. Of the programs of `examples` and
-`bench`, 7 loops in `bench/languages/{kernels,search}.fixed` and `bench/comparison/scale/main.fixed` have this form.
+`bench`, 7 loops in `bench/languages/{kernels,search}.fixed` and `bench/programs/scalar/scale.fixed` have this form.
 
 | Program | Instructions, millions | Time, mean of placements |
 |---|---:|---:|

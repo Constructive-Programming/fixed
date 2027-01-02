@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import urllib.request
 
-from run import HERE, classpath, compile_native
+from run import HERE, PROGRAMS, classpath, compile_native
 
 DIR = HERE / "memory"
 GOOSE = "aardappel/goose/55c1b442f617f9d57e5a05b0d0d897b94e636b23/bench/"
@@ -99,9 +99,10 @@ pub fn main() -> u8 needs { std.sys.Stdio } {
     simple = replace_once(src, "U32.mod(prng(prng(((j + 1) * 2654435761 + s : U32))), 256)",
                           "U32.mod(((j + 1) * 2654435761 + s : U32), 256)")
     port("bend", "bend_simple", simple, ".bend")
-    for name in ("trees", "stack", "packed", "range", "histogram"):
-        compile_native("fixed", DIR / (name + ".fixed"), "", out / ("fixed_" + name), cp)
-    src = (DIR / "histogram.fixed").read_text()
+    for source in (*(DIR / f"{name}.fixed" for name in ("trees", "stack", "packed", "range")),
+                   PROGRAMS / "arrays/histogram.fixed"):
+        compile_native("fixed", source, "", out / ("fixed_" + source.stem), cp)
+    src = (PROGRAMS / "arrays/histogram.fixed").read_text()
     simple = replace_once(src, "prng(prng(i.wrappingAdd(1).wrappingMul(2654435761).wrappingAdd(7)))",
                           "i.wrappingAdd(1).wrappingMul(2654435761).wrappingAdd(7)")
     port("fixed", "fixed_simple", simple, ".fixed")

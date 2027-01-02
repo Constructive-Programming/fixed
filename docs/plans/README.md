@@ -17,7 +17,7 @@ The [language rules](../specification.md) can be ahead of the implementation.
 | [Results in the caller's area](result-areas.md) | Follow the separate stages for placing returned values in caller-owned storage. | [Memory rules](../../spec/memory_management.md) |
 | [Streams](streams.md) | `std.stream` in lanes (built), without chunks (decided against), and notes on resources and concurrency: what each waits for and what to decide. | [P14](../decisions/P14-codata.md) |
 | [Compiler performance](compiler-performance.md) | Changes to the compiler alone that make existing programs faster: what each had to reach, what it measured, and what was refused. | [Benchmark opportunities](benchmark-opportunities.md) |
-| [Benchmarks as early warning](benchmark-suite.md) | Categories for the benchmark programs, what each guards, and the gate that blocks losses. Step 1 is built. | [The performance gate](../../bench/comparison/README.md#the-performance-gate) |
+| [Benchmarks as early warning](benchmark-suite.md) | Categories for the benchmark programs, what each guards, and the gate that blocks losses. Built; what is left is to join runners that overlap. | [The performance gate](../../bench/comparison/README.md#the-performance-gate) |
 | [A standard library in modules](standard-library.md) | Draft: which names stay in the prelude, which go to a module, and in what order. | [Standard library](../../spec/stdlib.md) |
 | [Resource ownership](resource-ownership.md) | Design draft on responsibility for deterministic cleanup. | [Quantities](../../spec/quantities.md) |
 

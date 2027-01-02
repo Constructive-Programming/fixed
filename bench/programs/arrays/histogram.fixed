@@ -1,0 +1,29 @@
+// guards: fusion, ownership-clones, specialise
+use std.io.Console
+
+type Words = RandomAccess of (u32, u64) + Updating of (u32, u64)
+
+fn prng(x: N is Bits) -> N =
+    let a = x.xor(x.shiftLeft(13))
+    let b = a.xor(a.shiftRightLogical(17))
+    b.xor(b.shiftLeft(5))
+
+fn key(i: u32) -> u32 =
+    prng(prng(i.wrappingAdd(1).wrappingMul(2654435761).wrappingAdd(7))) % 256
+
+fn generate(n: u64) -> Words with Overflow =
+    Updating.tabulate(n, (i) -> key(i.toU32()))
+
+fn zeros() -> is Words + ofSize(256) = Updating.tabulate(256, (_) -> 0)
+
+fn count(keys: is RandomAccess of (u32, u64)) -> Words =
+    FoldingSequence.indices(keys.size()).fold(zeros(), (bins, i) ->
+        let k = keys.at(i).toU64() % 256
+        bins.set(k, bins.at(k).wrappingAdd(1))
+    )
+
+fn digest(bins: is RandomAccess of (u32, u64)) -> u32 =
+    FoldingSequence.indices(bins.size()).fold(0 is u32, (h, i) -> h.wrappingMul(2654435761).xor(bins.at(i)))
+
+fn main() -> () with Console + Overflow =
+    Console.printLine(digest(count(generate(4194304))).show())

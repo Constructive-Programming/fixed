@@ -50,8 +50,8 @@ for q in queries/*.scm ../zed/languages/fixed/*.scm; do
 done
 
 set --
-for d in examples bench/runtime compiler/src/main/resources/stdlib compiler/src/test/fixed/modes; do
-  for f in "$root/$d"/*.fixed; do
+for d in examples bench/programs/* compiler/src/main/resources/stdlib compiler/src/test/fixed/modes; do
+  for f in "$root"/$d/*.fixed; do
     [ -f "$f" ] || { echo "FAIL tree-sitter: no .fixed file in $d"; exit 1; }
     set -- "$@" "$f"
   done

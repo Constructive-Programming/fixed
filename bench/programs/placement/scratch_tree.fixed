@@ -1,0 +1,42 @@
+// A small tree built, counted, measured for height and dropped per step: depth d (6: 63 nodes),
+// r times. Two folds read it, so it must exist (a single fold of a fresh tree is fused).
+// Measures placement of a structure that does not outlive its step (frames, regions later). Each
+// node is a cell on the frame of the step (63 a step), and `Leaf` is a static value.
+// Size: tree of depth d, r times; input: d (6), r (20,000)
+// guards: fusion, specialise, frames
+use std.io.Console
+
+// The sizes: each line of standard input is a number (0 if it is not one).
+data Parsed of (E, A):
+    Ok(value: A)
+    Err(error: E)
+Parsed satisfies Result:
+    Ok as ok
+    Err as err
+fn parse(s: String) -> is Result of (ParseError, u64) = u64.parse(s)
+fn readSize() -> u64 with Console + Decode = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
+
+data Tree:
+    Leaf
+    Node(left: Tree, right: Tree)
+
+fn make(depth: u64) -> Tree =
+    Tree.unfold(depth, (d, build) ->
+        if d == 0:
+            Tree.Leaf
+        else:
+            Tree.Node(build(d - 1), build(d - 1))
+    )
+
+fn count(t: Tree) -> u64 with Overflow =
+    t.fold(() -> 1, (l, r) -> l + r + 1)
+
+fn height(t: Tree) -> u64 with Overflow =
+    t.fold(() -> 0, (l, r) -> (if l > r: l else: r) + 1)
+
+// Two folds of `t`, so the tree is built: one fold of a fresh tree would be fused.
+fn weigh(t: Tree) -> u64 with Overflow = count(t) + height(t)
+
+fn main() -> () with Console + Decode + Overflow =
+    let d = readSize()
+    Console.printLine(FoldingSequence.indices(readSize()).fold(0, (acc, _) -> acc + weigh(make(d))).show())

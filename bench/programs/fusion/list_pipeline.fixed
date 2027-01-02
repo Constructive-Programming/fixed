@@ -1,0 +1,31 @@
+// List pipeline: build 0 .. n − 1, map twice, fold to a checksum; r times. All of it is one
+// fused loop (Rule 7.4.b.1); the checksum (`(acc * 31 + x) % 1000003`, not a sum) keeps clang
+// from replacing that loop by its closed form, and starts at the round's index, so no round
+// computes what another did.
+// Measures closure calls per element and intermediate lists (fold specialisation, reuse).
+// Size: list of n, r times; input: n (10,000), r (200)
+// guards: fusion
+use std.io.Console
+
+// The sizes: each line of standard input is a number (0 if it is not one).
+data Parsed of (E, A):
+    Ok(value: A)
+    Err(error: E)
+Parsed satisfies Result:
+    Ok as ok
+    Err as err
+fn parse(s: String) -> is Result of (ParseError, u64) = u64.parse(s)
+fn readSize() -> u64 with Console + Decode = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
+
+// The `map` functions are proved in range, so they have no effect and the pipeline fuses: each
+// element is below `n` (`indices`), and the guard bounds `n`. Without it, `x * 3` could
+// overflow; with it, the program performs `Overflow` where it would, only before the first element.
+fn pipeline(n: u64, start: u64) -> u64 with Overflow =
+    if n > u64.max / 3:
+        Overflow.overflow()
+    else:
+        FoldingSequence.indices(n).map((x) -> x * 3).map((x) -> x + 1).fold(start, (acc, x) -> (acc * 31 + x) % 1000003)
+
+fn main() -> () with Console + Decode + Overflow =
+    let n = readSize()
+    Console.printLine(FoldingSequence.indices(readSize()).fold(0, (acc, i) -> acc + pipeline(n, i)).show())

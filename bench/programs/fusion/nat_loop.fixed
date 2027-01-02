@@ -1,0 +1,29 @@
+// Counted loop: a Nat of depth n unfolded and folded to a checksum, r times. The fold is a
+// checksum (`(acc * 31 + 7) % 1000003`), not a count: clang replaces a counting loop by n; it
+// starts at the round's index, so no round computes what another did.
+// Measures what guaranteed fold fusion (Rule 7.4.b.1) removes.
+// Size: Nat of depth n, r times; input: n (10,000), r (200)
+// guards: fusion
+use std.io.Console
+
+// The sizes: each line of standard input is a number (0 if it is not one).
+data Parsed of (E, A):
+    Ok(value: A)
+    Err(error: E)
+Parsed satisfies Result:
+    Ok as ok
+    Err as err
+fn parse(s: String) -> is Result of (ParseError, u64) = u64.parse(s)
+fn readSize() -> u64 with Console + Decode = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
+
+fn steps(n: u64, start: u64) -> u64 with Overflow =
+    Nat.unfold(n, (k, build) ->
+        if k == 0:
+            Nat.Zero
+        else:
+            Nat.Succ(build(k - 1))
+    ).fold(() -> start, (acc) -> (acc * 31 + 7) % 1000003)
+
+fn main() -> () with Console + Decode + Overflow =
+    let n = readSize()
+    Console.printLine(FoldingSequence.indices(readSize()).fold(0, (acc, i) -> acc + steps(n, i)).show())

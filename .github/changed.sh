@@ -40,11 +40,11 @@ expect() {
 if [ "${1:-}" = --test ]; then
   none="code=false documents=false editors=false performance=false"
   all="code=true documents=false editors=true performance=true"
-  expect "$none" site/docs/index.md site/docs/css/site.css docs/plans/streams.md README.md bench/runtime/README.md
+  expect "$none" site/docs/index.md site/docs/css/site.css docs/plans/streams.md README.md bench/comparison/README.md
   expect "$all" site/docs/index.md compiler/src/main/scala/fixed/Main.scala
   expect "$all" build.sbt
   expect "$all" a-new-directory/file
-  expect "$all" site/docs/tour.md bench/runtime/rbset.fixed
+  expect "$all" site/docs/tour.md bench/programs/recursion/rbset.fixed
   expect "code=false documents=true editors=false performance=false" site/docs/tour.md
   expect "code=false documents=true editors=true performance=false" spec/syntax_grammar.ebnf
   expect "code=true documents=false editors=true performance=false" compiler/src/test/scala/fixed/cli/CliSuite.scala

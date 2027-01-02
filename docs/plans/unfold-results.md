@@ -6,7 +6,7 @@ counted at `root(labels, i)`, a position by its type.
 
 ## The program
 
-`bench/imaging/components.fixed` found the root of a component with a `rec fn`. Written with `unfold` and `fold`:
+`bench/programs/arrays/components.fixed` found the root of a component with a `rec fn`. Written with `unfold` and `fold`:
 
 ```fixed
 data Path:

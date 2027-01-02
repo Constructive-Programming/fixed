@@ -67,7 +67,7 @@ class ConstantSuite extends SlowTests:
     assertEquals(verdicts, List(fixed.prover.PropStatus.Proved))
 
   test("the lemmas of a program with a constant prove what they prove in one without"):
-    val code = java.nio.file.Files.readString(java.nio.file.Path.of("bench/imaging/phantom_cone.fixed"))
+    val code = java.nio.file.Files.readString(java.nio.file.Path.of("bench/programs/arrays/phantom_cone.fixed"))
     assertEquals(errors(code + "\nlet unused: u64 = 1\n"), Nil)
 
   test("a constant has no effect, does not depend on itself, is no function and has one type and one value"):

@@ -9,10 +9,10 @@ import tempfile
 import time
 from pathlib import Path
 
-from run import HERE, child_us, classpath, compile_native
+from run import HERE, PROGRAMS, child_us, classpath, compile_native
 
 DIR = HERE / "scale"
-SOURCES = {name: DIR / f"main.{ext}" for name, ext in (
+SOURCES = {name: PROGRAMS / f"scalar/scale.{ext}" for name, ext in (
     ("fixed", "fixed"), ("rust", "rs"), ("bend", "bend"), ("goose", "goose")
 )}
 SOURCES["blood"] = HERE / "blood/src/scale.blood"

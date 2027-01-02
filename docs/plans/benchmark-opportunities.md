@@ -43,7 +43,7 @@ The order reflects evidence and implementation risk. Documentation, diagnostics 
 
 The [bit manipulation plan](bit-manipulation.md) specifies the proposed capabilities, shift semantics, compiler changes and experiments for histogram and Queens.
 
-**Finding.** The Fixed histogram of that time (`git show fb3b7c71:bench/comparison/memory/histogram.fixed`) builds XOR from arithmetic on progressively smaller halves. Since 2026-12-30 [the program](../../bench/comparison/memory/histogram.fixed) uses the XOR of the language. Multiplication and division by powers of two express the shifts. Bend's native code uses scalar shifts and XOR instructions. On 16,777,216 keys, replacing only the body of Fixed's XOR helper in temporary LLVM reduced one-worker elapsed time by **27.2×**. At 16 workers the time fell from 160.74 to 31.85 ms. The checksum, histogram, array operations and runtime stayed the same.
+**Finding.** The Fixed histogram of that time (`git show fb3b7c71:bench/comparison/memory/histogram.fixed`) builds XOR from arithmetic on progressively smaller halves. Since 2026-12-30 [the program](../../bench/programs/arrays/histogram.fixed) uses the XOR of the language. Multiplication and division by powers of two express the shifts. Bend's native code uses scalar shifts and XOR instructions. On 16,777,216 keys, replacing only the body of Fixed's XOR helper in temporary LLVM reduced one-worker elapsed time by **27.2×**. At 16 workers the time fell from 160.74 to 31.85 ms. The checksum, histogram, array operations and runtime stayed the same.
 
 **Language proposal.** Separate fixed-width operations into five named capabilities. Keep them independent of `Numeric` so decimal and arbitrary-precision providers need no artificial word width.
 

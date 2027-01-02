@@ -683,7 +683,7 @@ order of work, continues it for what only a kernel refuses. Independent of the c
 
 Points the owner asked to keep in view (2026-12-25). None blocks the order above.
 
-- **Done. A callee that wants to own what it only reads** (found by `bench/imaging/registration`, 2026-12-26). In
+- **Done. A callee that wants to own what it only reads** (found by `bench/programs/arrays/registration`, 2026-12-26). In
   `fn moved(p: Pose, d: f64) -> Pose = Pose.Pose(p.x + d, p.y, p.angle)` nothing of `p` is kept, but `moved` takes `p`
   as its own, to build the result in its cell. A lane that calls it with a `p` from outside counted `p`, so
   `par f(work(moved(p, 1.0)), work(moved(p, 2.0)))` was `E113`, and a `tabulate` whose steps do the same ran in order,
@@ -692,7 +692,7 @@ Points the owner asked to keep in view (2026-12-25). None blocks the order above
   from a function whose calls of itself fork. The copies are those the compiler already made for a value that its caller
   keeps; new is only for whom. Still refused: a callee that copies the value or keeps a counted part of it (Rule MM17.3), and a
   function that takes apart the tree it recurses on while it forks.
-- **Done. A tree that is only read, with leaves that are taken apart** (found by `bench/imaging/mri_sense`, 2026-12-27).
+- **Done. A tree that is only read, with leaves that are taken apart** (found by `bench/programs/arrays/mri_sense`, 2026-12-27).
   `gathered(coils)` reads a tree of coils in a `par` and gives the wave in each leaf to a function that would reuse its
   cell. `gathered` borrows the tree in any case, so it got no copy, and the count of the wave changed in a lane: `E113`.
   Now a parameter that is only read has a copy for lanes too, unless everything it reaches only reads it

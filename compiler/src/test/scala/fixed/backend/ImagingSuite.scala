@@ -2,23 +2,23 @@ package fixed.backend
 
 import java.nio.file.{Files, Path}
 
-/** The imaging benchmarks (`bench/imaging`, `docs/plans/phase-5.1-numeric-arrays.md` §6) on small inputs: in each build
+/** The imaging benchmarks (`bench/programs/arrays`, `docs/plans/phase-5.1-numeric-arrays.md` §6) on small inputs: in each build
   * mode a program prints what its C twin prints, within 1e-9 of it, frees what it allocates and copies no array.
   */
 class ImagingSuite extends munit.FunSuite, EmitHarness:
   override val munitTimeout = scala.concurrent.duration.Duration(300, "s")
 
-  /** The result of `bench/imaging/<name>` on `stdin`, and the C twin's. A failed reuse test is an array copied: a `Raster` or a
+  /** The result of `bench/programs/arrays/<name>` on `stdin`, and the C twin's. A failed reuse test is an array copied: a `Raster` or a
     * `Volume` is its words (Rule CM3.9), so none has a cell to ask for.
     */
   private def results(name: String, stdin: Array[Byte]): List[Double] =
     Files.createDirectories(dir)
     val twin = dir.resolve(s"$name-c").toAbsolutePath
-    val cc = List("clang", "-O2", "-std=c11", "-o", twin.toString, s"bench/imaging/c/$name.c", "-lm")
+    val cc = List("clang", "-O2", "-std=c11", "-o", twin.toString, s"bench/programs/arrays/$name.c", "-lm")
     assertEquals(ProcessBuilder(cc*).inheritIO().start().waitFor(), 0)
     val (_, want, _) = Native.exec(Seq(twin.toString), stdin, twin, Map.empty)
     val expected = String(want, "UTF-8").trim.toDouble
-    val source = Files.readString(Path.of(s"bench/imaging/$name.fixed"))
+    val source = Files.readString(Path.of(s"bench/programs/arrays/$name.fixed"))
     expected :: modes.map { mode =>
       val exe = Backend.ship(ir(name, source, mode), dir.resolve(s"$name-$mode"), true, true)
         .fold(d => fail(d.message), identity)
@@ -41,7 +41,7 @@ class ImagingSuite extends munit.FunSuite, EmitHarness:
 
   test("filter_grid: the same filters over a `Grid`, no pixel's neighbour with an overflow check (Rule S4.16.f)"):
     results("filter_grid", "48\n".getBytes)
-    val text = ir("filter_grid", Files.readString(Path.of("bench/imaging/filter_grid.fixed")), Mode.Default)
+    val text = ir("filter_grid", Files.readString(Path.of("bench/programs/arrays/filter_grid.fixed")), Mode.Default)
     assertEquals("@\"fx_u_(near[^\"]*)".r.findAllMatchIn(text).map(_.group(1)).toSet, Set("near!0,1"))
 
   test("components: union-find writes and reads one array in the same loop"):
@@ -87,7 +87,7 @@ class ImagingSuite extends munit.FunSuite, EmitHarness:
     assert(errors.forall(_ < 0.12), errors)
 
   test("ship --cpu=native: the reconstruction is the same to the last bit"):
-    val source = Files.readString(Path.of("bench/imaging/phantom_fbp.fixed"))
+    val source = Files.readString(Path.of("bench/programs/arrays/phantom_fbp.fixed"))
     val printed = List(None, Some("native")).map { cpu =>
       val exe = dir.resolve(s"fbp-cpu-${cpu.getOrElse("default")}")
       val built = Backend.ship(ir("phantom_fbp", source, Mode.Default), exe, cpu = cpu)
@@ -102,7 +102,7 @@ class ImagingSuite extends munit.FunSuite, EmitHarness:
   test("phantom_fbp, filter_chain and phantom_cone write their image as PGM"):
     val images = List("phantom_fbp", "filter_chain", "phantom_cone").map { name =>
       val exe = Backend.ship(
-        ir(name, Files.readString(Path.of(s"bench/imaging/$name.fixed")), Mode.Default),
+        ir(name, Files.readString(Path.of(s"bench/programs/arrays/$name.fixed")), Mode.Default),
         dir.resolve(s"$name-pgm"),
         true,
         true

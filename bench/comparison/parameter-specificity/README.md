@@ -81,7 +81,7 @@ below are milliseconds. Small variations are consistent with run-to-run noise.
 
 ### Why the five folds differ
 
-In [records](../../runtime/records.fixed), `total` receives the output of
+In [records](../../programs/fusion/records.fixed), `total` receives the output of
 `orders(n).map(discount)`. With a concrete list, even the unspecialized LLVM
 contains a second fused loop with a double accumulator. With `is Folding of Order`
 and specialization off, `total` receives a capability table and a witness.
@@ -247,7 +247,7 @@ tmp=$(mktemp -d)
 mkdir "$tmp/before" "$tmp/after"
 git show 29f2b66f:bench/comparison/memory/histogram.fixed > "$tmp/before/memory_histogram.fixed"
 git show 29f2b66f:bench/imaging/filter_chain.fixed > "$tmp/before/imaging_filter_chain.fixed"
-cp bench/imaging/filter_chain.fixed "$tmp/after/imaging_filter_chain.fixed"
+cp bench/programs/arrays/filter_chain.fixed "$tmp/after/imaging_filter_chain.fixed"
 javac -cp "$FIXED_CP" -d "$tmp" "$out/WarningCost.java"
 java -cp "$FIXED_CP:$tmp" WarningCost "$tmp/before/memory_histogram.fixed" \
   "$tmp/before/imaging_filter_chain.fixed" "$tmp/after/imaging_filter_chain.fixed"

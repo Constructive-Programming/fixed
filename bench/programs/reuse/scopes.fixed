@@ -1,0 +1,60 @@
+// Scopes: a small interpreter. An expression with `let` and `sum` over a range is evaluated in a scope, a list of the
+// names bound so far with their values, the newest first:
+//     sum i below n: let square = i * i in sum j below 4: square * j + i
+// Measures a list that only grows inwards, and what the tail call of `let` costs: its body is the last thing `eval` does,
+// so the scope outlives the frame and every binding is a cell on the heap, those of `sum` too, as `eval` gets both
+// (spec/memory_management.md Rule MM4.2).
+// Size: n rounds of the outer sum; input: n (200,000)
+// guards: specialise, ownership-clones
+use std.io.Console
+
+// The sizes: each line of standard input is a number (0 if it is not one).
+data Parsed of (E, A):
+    Ok(value: A)
+    Err(error: E)
+Parsed satisfies Result:
+    Ok as ok
+    Err as err
+fn parse(s: String) -> is Result of (ParseError, u64) = u64.parse(s)
+fn readSize() -> u64 with Console + Decode = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
+
+data Expr:
+    Num(value: u64)
+    Var(name: String)
+    Add(left: Expr, right: Expr)
+    Mul(left: Expr, right: Expr)
+    Let(name: String, value: Expr, body: Expr)
+    Sum(name: String, count: Expr, body: Expr)
+
+data Scope:
+    Empty
+    Bind(name: String, value: u64, outer: Scope)
+
+rec fn lookup(scope: Scope, name: String) -> u64 =
+    match scope:
+        Scope.Empty => 0
+        Scope.Bind(n, v, outer) => if n == name: v else: lookup(outer, name)
+
+rec fn eval(e: Expr, scope: Scope) -> u64 =
+    match e:
+        Expr.Num(v) => v
+        Expr.Var(name) => lookup(scope, name)
+        Expr.Add(l, r) => eval(l, scope).wrappingAdd(eval(r, scope))
+        Expr.Mul(l, r) => eval(l, scope).wrappingMul(eval(r, scope))
+        Expr.Let(name, value, body) => eval(body, Scope.Bind(name, eval(value, scope), scope))
+        Expr.Sum(name, count, body) => total(name, eval(count, scope), body, scope, 0)
+
+rec fn total(name: String, left: u64, body: Expr, scope: Scope, acc: u64) -> u64 =
+    if left == 0: acc
+    else:
+        let i = left - 1
+        total(name, i, body, scope, acc.wrappingAdd(eval(body, Scope.Bind(name, i, scope))))
+
+fn program(n: u64) -> Expr =
+    Expr.Sum("i", Expr.Num(n),
+        Expr.Let("square", Expr.Mul(Expr.Var("i"), Expr.Var("i")),
+            Expr.Sum("j", Expr.Num(4),
+                Expr.Add(Expr.Mul(Expr.Var("square"), Expr.Var("j")), Expr.Var("i")))))
+
+fn main() -> () with Console + Decode =
+    Console.printLine(eval(program(readSize()), Scope.Empty).show())

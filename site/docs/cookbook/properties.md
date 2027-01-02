@@ -876,7 +876,7 @@ is accepted as `left(v, x)` is.
 
 `left(w, x)` is accepted because `w` is as wide as `v`; without
 `is like(v)` it is `E107`. None of this exists at run time.
-`bench/imaging/walnut_fdk.fixed` reconstructs a volume of three sides
+`bench/programs/arrays/walnut_fdk.fixed` reconstructs a volume of three sides
 this way, without a check in the loops that do it.
 
 A value known by a bound is refined by its size, or by its sides if it
@@ -965,7 +965,7 @@ cap Updating of (A, I is Integral) extends DenseIndexed of (A, I):
 
 Each call of `set` proves its index. A function that receives an index
 can ask the same of its own callers, `i: u64 is within(a)`, and promise
-it of its result, as `root` in `bench/imaging/components.fixed` does.
+it of its result, as `root` in `bench/programs/arrays/components.fixed` does.
 `tabulate` promises its function a position at each call, and each type
 that writes a `tabulate` proves it.
 

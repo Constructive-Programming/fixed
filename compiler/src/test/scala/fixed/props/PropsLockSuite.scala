@@ -495,7 +495,12 @@ class PropsLockSuite extends fixed.SlowTests:
   /** What CI asks of the locks under version control: no recorded goal contradicts a proof made without the lock. A
     * record of an obligation the compiler no longer meets is stale, not wrong.
     */
-  List("examples", "bench/runtime").foreach { where =>
+  /** The benchmarks' locks, but that of `arrays`, whose 1,400 goals take long to prove again. */
+  private val categories =
+    scala.util.Using.resource(Files.list(Path.of("bench", "programs")))(_.toArray.toList).map(_.toString)
+      .filter(d => !d.endsWith("arrays") && Files.isDirectory(Path.of(d))).sorted
+
+  ("examples" :: categories).foreach { where =>
     test(s"Rule P7.1.b: the range goals recorded in $where/props.lock are what the prover finds"):
       val committed = records(Path.of(where, "props.lock"), "goal").groupBy(str(_, "file").get)
       assert(committed.nonEmpty)

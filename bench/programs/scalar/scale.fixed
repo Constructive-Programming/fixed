@@ -1,0 +1,43 @@
+// guards: fusion, specialise
+use std.io.Console
+
+// The first `n` numbers of a linear congruential generator, from the seed 17.
+fn randoms(n: u32) -> List of u32 =
+    List.unfoldN(n.toU64(), 17 is u32, List.Nil, (x, build) ->
+        let next = (x * 25173 + 13849) % 65521
+        List.Cons(next, build(next))
+    )
+
+// The remainders of Euclid's algorithm on `a` and `b`.
+fn remainders(a: u32, b: u32) -> List of u32 =
+    List.unfold((a, b), (pair, build) ->
+        let (x, y) = pair
+        if y == 0: List.Nil else: List.Cons(y, build((y, x % y)))
+    )
+
+fn gcd(a: u32, b: u32) -> u32 = remainders(a, b).fold(a, (_, r) -> r)
+
+fn recurrence(n: u32) -> u32 =
+    randoms(n).fold(17, (_, x) -> x)
+
+fn pairs(n: u32) -> u32 with Overflow =
+    let (_, total) = randoms(n).fold((17 is u32, 0 is u32), (state, y) ->
+        let (x, sum) = state
+        (y, (sum + gcd(x, y)) % 1000000007)
+    )
+    total
+
+fn decimal(n: u32) -> u32 with Overflow =
+    randoms(n).fold(0 is u32, (total, x) ->
+        let v = u32.parse("1".concat(x.show())).fold((a) -> a, (_) -> 0)
+        (total + v) % 1000000007
+    )
+
+fn main() -> () with Console + Decode + Overflow =
+    let input = u32.parse(Console.readLine()).fold((v) -> v, (_) -> 0)
+    let n = input / 10
+    let answer = match input % 10:
+        1 => recurrence(n)
+        2 => pairs(n)
+        _ => decimal(n)
+    Console.printLine(answer.show())

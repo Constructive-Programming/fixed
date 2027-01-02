@@ -13,13 +13,13 @@ from pygments.token import Error, Keyword, Name, Number, Operator, Punctuation, 
 
 from fixed_pygments.lexer import FixedLexer  # noqa: E402
 
-CORPUS = ["examples", "bench/runtime", "compiler/src/main/resources/stdlib", "compiler/src/test/fixed/modes"]
+CORPUS = ["examples", "bench/programs/*", "compiler/src/main/resources/stdlib", "compiler/src/test/fixed/modes"]
 
 
 def corpus():
     for d in CORPUS:
-        assert list((ROOT / d).glob("*.fixed")), f"no .fixed file in {ROOT / d}"
-    return sorted(p for d in CORPUS for p in (ROOT / d).glob("*.fixed"))
+        assert list(ROOT.glob(f"{d}/*.fixed")), f"no .fixed file in {ROOT / d}"
+    return sorted(p for d in CORPUS for p in ROOT.glob(f"{d}/*.fixed"))
 
 
 def tokens(source):

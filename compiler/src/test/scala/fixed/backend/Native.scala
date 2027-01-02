@@ -59,10 +59,10 @@ object Native:
     val code = builder.start().waitFor()
     (code, Files.readAllBytes(out), Files.readAllBytes(err))
 
-  /** The runtime benchmarks: `bench/runtime/<name>` (without `.fixed`), sorted. */
+  /** `bench/programs/<category>/<name>` of each benchmark with an answer, but the `arrays` of [[ImagingSuite]]. */
   def benchmarks: List[String] =
-    scala.util.Using.resource(java.nio.file.Files.list(Path.of("bench", "runtime")))(_.toArray.toList)
-      .map(_.toString).collect { case p if p.endsWith(".fixed") => p.stripSuffix(".fixed") }.sorted
+    scala.util.Using.resource(Files.walk(Path.of("bench", "programs")))(_.toArray.toList).map(_.toString)
+      .collect { case p if p.endsWith(".expected") && !p.contains("/arrays/") => p.stripSuffix(".expected") }.sorted
 
   /** The runtime's counters, from the standard error of a run. */
   def counters(err: String): Map[String, Long] =

@@ -5,6 +5,7 @@ name: Performance
 #
 #   counts  instructions, cells and compiler memory: this change against the commit before it
 #   times   run time and build time: this change against the stored baseline, the tag bench-baseline
+#   guards  on Mondays and on demand: each program still needs the optimizations that its `guards:` line names
 #
 # Every Monday, and for every release, both jobs compare with the baseline. If nothing is lost, the tag then moves
 # to the commit measured.
@@ -90,12 +91,33 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y valgrind
       - name: test the gate
         working-directory: bench/comparison
-        run: python3 -m unittest test_gate
+        run: python3 -m unittest test_gate test_guards
       - name: measure
         env:
           WHAT: ${{ matrix.what }}
           DRIFT: ${{ needs.changes.outputs.before == '' && '--drift' || '' }}
         run: python3 bench/comparison/gate.py "$WHAT" "$RUNNER_TEMP/base" "$RUNNER_TEMP/results" ${DRIFT:+"$DRIFT"}
+      - name: summary
+        if: always()
+        run: cat "$RUNNER_TEMP/results/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+  guards:
+    name: performance guards
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: sbt/setup-sbt@v1
+      - uses: coursier/cache-action@v9
+      - run: sudo apt-get update && sudo apt-get install -y valgrind
+      - run: python3 bench/comparison/guards.py "$RUNNER_TEMP/results"
       - name: summary
         if: always()
         run: cat "$RUNNER_TEMP/results/summary.md" >> "$GITHUB_STEP_SUMMARY"

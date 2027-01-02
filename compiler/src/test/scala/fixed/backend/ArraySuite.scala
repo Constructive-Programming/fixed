@@ -161,7 +161,7 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
 
   test("Rule S4.16.g: the kernels' reads in the neighbourhood of a pixel have no test"):
     def tested(name: String) =
-      val src = java.nio.file.Files.readString(java.nio.file.Path.of("bench", "imaging", s"$name.fixed"))
+      val src = java.nio.file.Files.readString(java.nio.file.Path.of("bench", "programs", "arrays", s"$name.fixed"))
       ir(name, src, Mode.Default).linesIterator.count(boundsAbort.matches)
     assertEquals(
       List("filter_chain", "filter_grid", "phantom_fbp").map(tested),

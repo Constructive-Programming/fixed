@@ -1332,7 +1332,7 @@ fx_array *fx_array_part(fx_array *a, uint64_t gap, uint64_t lo, uint64_t hi, int
 }
 
 /* A copy of `a` for a write, the caller's share of `a` released. Apart from `fx_array_own`, which is then small enough
-   to be inlined at each write: the call took 14% of the cycles of `bench/imaging/components`. */
+   to be inlined at each write: the call took 14% of the cycles of `bench/programs/arrays/components`. */
 static __attribute__((noinline, cold)) fx_array *array_copy(fx_array *a, int64_t element) {
     STAT(count.test_fail++);
     return fx_array_part(a, 0, 0, (uint64_t)a->len, element);

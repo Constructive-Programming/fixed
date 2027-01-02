@@ -34,14 +34,14 @@ class LimitTests(unittest.TestCase):
 
 
 class ReportTests(unittest.TestCase):
-    def is_open(self, log="", errors=CLEAN, ratio=2.0, program="build/runtime/rbset"):
+    def is_open(self, log="", errors=CLEAN, ratio=2.0, program="build/recursion/rbset"):
         return gate.report("t", [Change(program, "m", 100, 100 * ratio, 0.01)], errors, gate.accepted(log))[1]
 
     def test_a_loss_closes_the_gate_until_a_commit_gives_a_reason(self):
         self.assertFalse(self.is_open())
-        self.assertTrue(self.is_open("fix(backend): x\n\nBench-accept: build/runtime/rbset checks more\n"))
+        self.assertTrue(self.is_open("fix(backend): x\n\nBench-accept: build/recursion/rbset checks more\n"))
         self.assertTrue(self.is_open("Bench-accept: build/* the prelude grew"))
-        for log in ("Bench-accept: build/runtime/rbset\nnext line", "Bench-accept: runtime/rbset why",
+        for log in ("Bench-accept: build/recursion/rbset\nnext line", "Bench-accept: recursion/rbset why",
                     "see Bench-accept: build/* in the text"):
             self.assertFalse(self.is_open(log), log)
 

@@ -214,7 +214,7 @@ class FrameSuite extends fixed.SlowTests:
         * one size, 24 bytes.
         */
       val parsed = 1L
-      val (_, temps, _) = ran("temps", mode, checks = false, dir = "bench/runtime")
+      val (_, temps, _) = ran("temps", mode, checks = false, dir = "bench/programs/placement")
       assertEquals((temps("frame_allocs"), temps("frame_bytes")), (2000000L + parsed, 176000000L + 24 * parsed))
 
     test(s"frame cells that code not compiled for them may count keep their count word ($mode)"):
@@ -435,7 +435,7 @@ class FrameSuite extends fixed.SlowTests:
     )
 
   test("a path that builds nothing on the frame does not reset it"):
-    val folders = unit(Path.of("bench", "runtime", "folders.fixed"))
+    val folders = unit(Path.of("bench/programs/placement/folders.fixed"))
     val code = Backend.compile(folders).fold(ds => fail(s"$ds"), identity)
     val walk = Native.definitions(code).collectFirst {
       case (n, d) if n.contains("fx_u_taken#") && d._2.contains("@fx_frame_alloc") => d._2
@@ -602,7 +602,7 @@ class FrameSuite extends fixed.SlowTests:
   test("--no-frames keeps every cell on the heap"):
     val (mode, rest) = Commands.modeOf(List("ship", "--no-frames", "x.fixed"))
     assertEquals((mode.frames, rest), (false, List("ship", "x.fixed")))
-    val temps = unit(Path.of("bench", "runtime", "temps.fixed"))
+    val temps = unit(Path.of("bench/programs/placement/temps.fixed"))
     val ir =
       (m: Mode) => Backend.compile(temps, m.copy(scalar = false, flat = false)).fold(ds => fail(s"$ds"), identity)
     assert(ir(Mode.Default).contains("call ptr @fx_dest_alloc"))

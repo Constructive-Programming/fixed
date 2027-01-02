@@ -12,6 +12,7 @@ import time
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+PROGRAMS = ROOT / "bench/programs"
 CASES = {"01": "basics", "03": "result", "04": "document", "05": "units"}
 ROUNDS = 101
 
