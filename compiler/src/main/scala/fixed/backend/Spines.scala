@@ -43,18 +43,11 @@ final private[backend] class Spines(
     }
   )
 
-  /** `e` without the cells that nothing reads. `used`: what the code after `e` reads, and then what `e` does. */
-  private def swept(e: Expr, used: mutable.Set[String]): Expr = e match
-    case Let(x, rhs, b) =>
-      val after = swept(b, used)
-      rhs match
-        case _: Rhs.Con if x.ctype == CType.Boxed && !used(x.name) && !tracked(x.name) => after
-        case _                                                                         =>
-          used ++= Core.atoms(rhs).flatMap(Core.vars).map(_.name)
-          Let(x, rhs.mapBranches(swept(_, used)), after)
-    case _ =>
-      used ++= e.freeVars.map(_.name)
-      e
+  /** `e` without the cells that nothing reads. */
+  private def swept(e: Expr, used: mutable.Set[String]): Expr = without(e, used) {
+    case (x, _: Rhs.Con) => x.ctype == CType.Boxed && !tracked(x.name)
+    case _               => false
+  }
 
   /** `code`, with `rest` of what it returns in place of the return, or as it is from where it always fails. */
   private def followed(code: Expr, rest: Atom => Expr): Expr = code match

@@ -2,6 +2,8 @@ package fixed.backend
 
 import java.util.concurrent.atomic.AtomicInteger
 
+import scala.collection.mutable
+
 import fixed.backend.Atom.Var
 import fixed.backend.Expr.*
 
@@ -81,6 +83,20 @@ private[backend] object YieldRests:
       val after = now.map(f => f.name -> f).toMap
       val stay = Core.reach(running(now) ++ (after.keySet -- running(fns)), after)
       now.filter(f => stay(f.name))
+
+    /** `e` without what nothing reads of the `idle`, which do nothing but give a value. `used`: what the code after `e`
+      * reads, and then what `e` does.
+      */
+    protected def without(e: Expr, used: mutable.Set[String])(idle: (Var, Rhs) => Boolean): Expr = e match
+      case Let(x, rhs, b) =>
+        val after = without(b, used)(idle)
+        if idle(x, rhs) && !used(x.name) then after
+        else
+          used ++= Core.atoms(rhs).flatMap(Core.vars).map(_.name)
+          Let(x, rhs.mapBranches(without(_, used)(idle)), after)
+      case _ =>
+        used ++= e.freeVars.map(_.name)
+        e
 
     protected def fresh(v: Var): Var = fresh(v, v.ctype)
 

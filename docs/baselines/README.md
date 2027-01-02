@@ -8,8 +8,8 @@ records. The tables preserve the historical measurements, including runs with lo
 
 ## Where to start
 
-* [Runtime, 2026-12-29](runtime-2026-12-29-site.md) compares Fixed programs and their C counterparts.
-* [Imaging kernels, 2026-12-29](imaging-2026-12-29-site.md) is the latest imaging record.
+* [Runtime, 2027-01-02](runtime-2027-01-02-walks.md) compares Fixed programs and their C counterparts.
+* [Imaging kernels, 2027-01-02](imaging-2027-01-02-walks.md) is the latest imaging record.
 * [Image registration](imaging-2026-12-26-registration.md) follows the [numeric arrays plan](../plans/phase-5.1-numeric-arrays.md).
 * [Parallel lanes](lanes-2026-12-25.md) accompanies the [CPU execution plan](../plans/parallel-lanes.md);
   [sums and folds](sums-2026-12-30.md) are the later part.
@@ -27,7 +27,7 @@ records. The tables preserve the historical measurements, including runs with lo
 
 ## Runtime
 
-These records measure `bench/runtime` programs in default and `--no-specialise` modes, usually against C twins, with counts and reuses. The latest is round7.
+These records measure `bench/runtime` programs in default and `--no-specialise` modes, usually against C twins, with counts and reuses. The latest is [runtime-2027-01-02-walks.md](runtime-2027-01-02-walks.md).
 
 | Record | What changed |
 |---|---|
@@ -53,6 +53,8 @@ These records measure `bench/runtime` programs in default and `--no-specialise` 
 | [runtime-2026-11-26-closure-slots.md](runtime-2026-11-26-closure-slots.md) | Closure code pointers returned to payload slots 0 and 1; pointer slots zero-extended on 32-bit; [P6](../decisions/P6-resolution-round-2026-11-20.md); [compilation_model.md](../../spec/compilation_model.md) CM3.3 |
 | [runtime-2026-11-26-round6.md](runtime-2026-11-26-round6.md) | Runtime benchmarks in each mode vs C |
 | [runtime-2026-12-15-round7.md](runtime-2026-12-15-round7.md) | Equality round and `fip` work: fields moved out of decomposed cells, branch borrowing, static values uncounted, runtime skips counts to static/frame; compares with round6; [P6](../decisions/P6-resolution-round-2026-11-20.md) 2026-12-16/2026-12-22 records; [implementation-plan.md](../plans/implementation-plan.md) Phase 4.2 |
+| [recursion-2027-01-01-walks.md](recursion-2027-01-01-walks.md) | Recursive inlining through a partner and tests for a leaf: subset sum beside Goose and Rust, handlers with two resumptions; [compiler-performance.md](../plans/compiler-performance.md) |
+| [runtime-2027-01-02-walks.md](runtime-2027-01-02-walks.md) | Default mode at `eea7af72`, 27 programs (clang turns the C version of `temps` into a formula, so its ratio says nothing), for the [benchmarks page](../../site/docs/benchmarks.md) |
 | [runtime-2026-12-29-site.md](runtime-2026-12-29-site.md) | Default mode at `5469326e`, for the [benchmarks page](../../site/docs/benchmarks.md); its local changes are the site and `bench/languages`, not the compiler; compare ratios with older records, not times: another machine |
 | [streams-2026-12-31.md](streams-2026-12-31.md) | Streams of `codata` with and without fusion, beside thunks and loops written by hand; time and allocations; [P14](../decisions/P14-codata.md) |
 | [stream-lanes-2027-01-01.md](stream-lanes-2027-01-01.md) | The loops of known streams cut into runs: wall times at 1 and 16 lanes, and one thread before and after; [streams.md](../plans/streams.md) |
@@ -60,7 +62,7 @@ These records measure `bench/runtime` programs in default and `--no-specialise` 
 
 ## Imaging
 
-All imaging baselines compare `bench/imaging` kernels with C twins. The latest is [imaging-2026-12-29-site.md](imaging-2026-12-29-site.md).
+All imaging baselines compare `bench/imaging` kernels with C twins. The latest is [imaging-2027-01-02-walks.md](imaging-2027-01-02-walks.md).
 
 | Record | What changed |
 |---|---|
@@ -82,6 +84,8 @@ All imaging baselines compare `bench/imaging` kernels with C twins. The latest i
 | [imaging-2026-12-29-site-lanes16.md](imaging-2026-12-29-site-lanes16.md) | The same with `LANES=16`; [parallel-lanes.md](../plans/parallel-lanes.md) |
 | [imaging-2026-12-29-octree.md](imaging-2026-12-29-octree.md) | The first run with `octree_cast`, on the Threadripper, one thread; that program on 1 to 16 threads; [phase-5.1-numeric-arrays.md](../plans/phase-5.1-numeric-arrays.md) |
 | [imaging-2026-12-30-octree-parallel.md](imaging-2026-12-30-octree-parallel.md) | All thirteen kernels at `29388a57` on the same machine, one thread, after `unfold` got lanes; `octree_cast` on 1 to 16 threads; [phase-5.1-numeric-arrays.md](../plans/phase-5.1-numeric-arrays.md) |
+| [imaging-2027-01-02-walks.md](imaging-2027-01-02-walks.md) | Twelve kernels at `7eaab9cd` on one thread, without `walnut_fdk` (no data on this machine); for the [benchmarks page](../../site/docs/benchmarks.md) |
+| [imaging-2027-01-02-walks-lanes16.md](imaging-2027-01-02-walks-lanes16.md) | The same with `LANES=16`; [parallel-lanes.md](../plans/parallel-lanes.md) |
 
 ## Parallel lanes
 

@@ -486,8 +486,8 @@ Runtime benchmarks (`bench/runtime/`): 27 programs, each with its input, its exp
 a C version of the same algorithm (`bench/runtime/c/`). `bench/runtime/run.sh` builds and runs
 them and writes a report to `target/bench-runtime/`. `REPORT_DIR=docs/baselines` writes it to
 `docs/baselines/` instead, to keep a milestone baseline. The latest runtime report is
-[`docs/baselines/runtime-2026-12-29-site.md`](docs/baselines/runtime-2026-12-29-site.md),
-measured at commit `5469326e`; the [benchmarks guide](https://fixed.constructive.dev/benchmarks.html)
+[`docs/baselines/runtime-2027-01-02-walks.md`](docs/baselines/runtime-2027-01-02-walks.md),
+measured at commit `eea7af72`; the [benchmarks guide](https://fixed.constructive.dev/benchmarks.html)
 summarises the results.
 
 Language comparison ([`bench/languages/`](bench/languages/README.md)): nine workloads in Fixed, C, Rust,
