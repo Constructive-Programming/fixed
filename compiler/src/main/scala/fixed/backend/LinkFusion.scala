@@ -60,8 +60,23 @@ private[backend] trait LinkFusion:
   /** Fuse the lists of functions `all` of the program, whose derived members are `members`; the functions that run.
     */
   private[backend] def fuseLinked(all: List[Fn], members: Map[String, LinkFusion.Member]): List[Fn] =
+    fns ++= all.map(f => f.name -> f)
+    if fuseShipped(members) then
+      DirectEvidence.promote(fns, yieldClosures)
+      val run = Core.reach(Set("main"), fns)
+      fns.values.filter(f => run(f.name)).toList
+    else all
+
+  /** Fuse the lists of [[fns]], among them functions that a package shipped, whose derived members are `members`; whether
+    * any was. The symbol of a data type is that of `known`, by its name, if the program being compiled has one.
+    */
+  private[backend] def fuseShipped(
+      members: Map[String, LinkFusion.Member],
+      known: Map[String, SymbolId] = Map.empty
+  ): Boolean =
     val numbers =
-      members.values.map(_.of.name).toList.distinct.sorted.zipWithIndex.map((n, i) => n -> SymbolId(-1 - i)).toMap
+      members.values.map(_.of.name).toList.distinct.sorted.zipWithIndex.map((n, i) => n -> SymbolId(-1 - i)).toMap ++
+        known
     members.foreach { (f, m) =>
       val data = numbers(m.of.name)
       val self = Type.TypeRef(data, Nil)
@@ -74,14 +89,10 @@ private[backend] trait LinkFusion:
       if m.skips then skipping += f
       if m.holeless then holeless += f
     }
-    fns ++= all.map(f => f.name -> f)
     for (f, _) <- members; fn <- fns.get(f); at = fn.params.indices.filter(i => cleanupEvidenceVars(fn.params(i).name))
     do evidenceAt(f) = at.toList
-    if fuseAll(found = false, lone = false) then
-      DirectEvidence.promote(fns, yieldClosures)
-      val run = Core.reach(Set("main"), fns)
-      fns.values.filter(f => run(f.name)).toList
-    else all
+    try fuseAll(found = false, lone = false)
+    finally structures.clear()
 
 object LinkFusion:
 

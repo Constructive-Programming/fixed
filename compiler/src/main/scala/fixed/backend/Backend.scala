@@ -16,7 +16,7 @@ import fixed.stack.Deep
   * the clone candidates of each function, on both axes, `typeClones` each clone of the type
   * axis with the function it is a clone of and its key, and `immediates` each data type lowered
   * with its layout if it is an immediate, and why (`Immediates`). `arithmetic` holds the ids of
-  * `Overflow` and `DivideByZero` where a `handle` names one, so that a failed check aborts to it
+  * `Overflow` and `DivideByZero` in a package and where a `handle` names one, so that a failed check aborts to it
   * ([[Arith]]) instead of ending the program. `described` names a variable in a diagnostic, as the
   * program wrote it ([[Lower.described]]). `nested` names the code of each nested `fip fn` and gives its position, and
   * `unlowered` says why each extra root of the `fip` check did not lower ([[Lower.roots]]), and `unevaluated` why each
@@ -57,6 +57,8 @@ final case class Analysed(
     laws: Map[String, String] = Map.empty,
     /** What a package ships for a link to compile with its callers. */
     early: Option[Early] = None,
+    /** The functions of imported packages whose code this has copies of, by package. */
+    copied: Map[String, Set[String]] = Map.empty,
     infer: List[Fn] => DemandTable = Demands.untyped(_).run()
 ):
   /** Function `f` as a diagnostic names it: a nested function by its name in the source. */
@@ -84,7 +86,8 @@ final case class Analysed(
   * `localClauses` off (`--no-local-clauses`), no handler runs its clauses without a saved continuation
   * ([[LocalClauses]]); with `loans` off (`--no-loans`, `--dev`) no frame cell borrows ([[Loans]]), and with `frameReuse`
   * off (`--no-frame-reuse`) none goes to a function that rebuilds it in place ([[Frames]]), all three for measurement and
-  * differential testing. With `internal` off (the
+  * differential testing; with `fuseImports` (`--fuse-imports`) lists fuse with the code of imported packages, which a
+  * package then has copies of ([[ImportFusion]]). With `internal` off (the
   * `--stats` build) every function keeps external linkage ([[EmitLLVM.linkage]]), so that `perf`
   * and `objdump` see each one.
   */
@@ -102,7 +105,8 @@ final case class Mode(
     recursiveInline: Boolean = true,
     loans: Boolean = true,
     frameReuse: Boolean = true,
-    localClauses: Boolean = true
+    localClauses: Boolean = true,
+    fuseImports: Boolean = false
 ):
 
   /** This mode for a build for `target`: a GPU runs one lane (`spec/memory_management.md` Rule MM16.4). */
@@ -237,7 +241,7 @@ object Backend:
       FipCheck(j) match
         case Nil =>
           val built = Lending(a, frames, exports.keySet, loans, frameReuse)
-          val total = Aborts.total(built.placed.fns, a.arithmetic.isDefined)
+          val total = Aborts.total(built.placed.fns, a.arithmetic.isDefined, a.pkg.nonEmpty)
           val lanes = if parallel then Lanes(built) else Map.empty
           val forks = if parallel then Forks(Reductions(built, total))
           else Forks.Built(built.placed, built.counted, total)
@@ -304,7 +308,8 @@ object Backend:
     * versions, lends its result, nor one that builds it in its caller's area.
     */
   private[backend] def counted(p: Lending.Prepared, exported: Set[String]): Lending.Prepared =
-    val fns = Aborts(CurrentHandlers.restored(p.placed.fns, p.a.pkg.nonEmpty), p.a.arithmetic.isDefined)
+    val fns =
+      Aborts(CurrentHandlers.restored(p.placed.fns, p.a.pkg.nonEmpty), p.a.arithmetic.isDefined, p.a.pkg.nonEmpty)
     val unseen = Results.unseen(fns) ++ exported
     val owning = (f: String) =>
       unseen(f) || p.placed.takes(f) || Consume.fip(p.a, p.placed.origin(f)) || Consume.fip(p.a, p.version(f))
@@ -340,13 +345,22 @@ object Backend:
       owning: Boolean = true,
       flat: Boolean = true,
       recursiveInline: Boolean = true,
-      localClauses: Boolean = true
+      localClauses: Boolean = true,
+      imports: List[ImportFusion.Import] = Nil
   ): Either[List[Diagnostic], Analysed] = Deep.run {
     Specialise(unit, budget, fusion, scalar, roots, checking, selections, flat).flatMap { s =>
       val passes = Passes(budget, ownership, steps, owning, recursiveInline, localClauses)
       val early = unit.packageName.filter(_ => fusion).flatMap(Early.of(s.fns, s.lower, _))
-      val fused = if fusion then CodataFusion(s.fns, s.lower) else s.fns
-      analysed(unit, s, fused, roots, passes).map(_.copy(early = early))
+      val joined =
+        for
+          pkg <- unit.packageName if fusion && flat
+          made <- ImportFusion(s.fns, s.lower, pkg, imports)
+        yield made
+      val fns = joined.fold(s.fns)(_.fns)
+      val fused = if fusion then CodataFusion(fns, s.lower) else fns
+      analysed(unit, s, fused, roots, passes).map(
+        _.copy(early = early, copied = joined.fold(Map.empty[String, Set[String]])(_.copied))
+      )
     }
   }
 
@@ -360,7 +374,7 @@ object Backend:
     */
   def fused(parts: List[Early], unit: Checked, internal: Boolean): Either[String, Linked] = Deep.run {
     for
-      (fns, lower) <- Early.linked(parts, (shapes, first) => Lower(unit, flat = true, shapes = shapes, firstId = first))
+      (fns, lower) <- Early.linked(parts, (shapes, first) => Lower(unit, flat = true, known = shapes, firstId = first))
       s = Specialise.Result(lower, fns, Map.empty, Map.empty)
       said = (ds: List[Diagnostic]) => ds.map(_.message).mkString("; ")
       a <- analysed(unit, s, CodataFusion(fns, lower), Nil, Passes()).left.map(said)
@@ -493,7 +507,10 @@ object Backend:
       val candidates = Core.merge(typeAxis, versions.candidates)(_ ++ _).view.mapValues(_.sortBy(_.key)).toMap
       val all = Kept(versioned, fip, table, lanesOnly = !ownership || budget <= 0)
       val memory = Memory(all, table, spans, closures.built).run()
-      val arithmetic = Option.when(lower.arithHandled.nonEmpty && handles(all))((id("Overflow"), id("DivideByZero")))
+
+      /** A package does not see who calls it, or what a function that it calls is given: another one may handle it. */
+      val aborts = unit.packageName.nonEmpty || lower.arithHandled.nonEmpty && handles(all)
+      val arithmetic = Option.when(aborts)((id("Overflow"), id("DivideByZero")))
       Analysed(
         all,
         candidates,

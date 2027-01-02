@@ -37,6 +37,29 @@ private[packages] object EarlyCodec:
       ))
     )
 
+  /** A number by which lowering made a name its own. */
+  private val counted = "(\\.|\\$k)(\\d+)".r
+
+  /** The hash of `e`, whatever numbers lowering had come to where it made the names in it: one more variable in another
+    * function of the package changes no hash. The literals count as they are.
+    */
+  def hashOf(e: Early): String =
+    val seen = mutable.HashMap.empty[String, Int]
+    val codec = Writer()
+    val code = counted.replaceAllIn(
+      render(obj("fns" -> Value.Arr(e.fns.map(codec.encodeFn)), "types" -> Value.Arr(codec.types))),
+      m => java.util.regex.Matcher.quoteReplacement(m.group(1) + seen.getOrElseUpdate(m.group(2), seen.size))
+    )
+    val literals = e.fns.flatMap(f => Early.atoms(f.body)).collect { case a: (Atom.StrC | Atom.FloatC) => a.toString }
+    val facts = e.marks.toList.flatMap((m, names) => names.map(x => s"$m $x")) ++ e.types.of.map((x, k) => s"$x: $k") ++
+      e.types.shapes.map((k, s) => s"$k = $s") ++ e.members.map((f, m) => s"$f is $m") ++
+      e.laws.map((f, z) => s"$f from $z")
+    val told = facts.map(counted.replaceAllIn(
+      _,
+      m => java.util.regex.Matcher.quoteReplacement(m.group(1) + seen.get(m.group(2)).fold("?")(_.toString))
+    ))
+    sha256((code :: literals ++ told.sorted).mkString("\n"))
+
   def decode(pkg: String, v: Value): Option[Early] =
     for
       fs <- asObj(v)

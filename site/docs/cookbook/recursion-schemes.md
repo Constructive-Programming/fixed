@@ -205,12 +205,13 @@ measurement):
   clone for the call's types, which is built in every mode. A fold of
   a fresh structure that is left unfused is listed, with why, under
   `unfused` in `fixed compile <file> --explain-memory`.
-- The functions may be in different packages. The compile of a package
-  does not fuse with a function of another one, but a release link
-  does, where it can compile the program as one
-  ([`compilation_model.md`](../compilation_model.md) Rule CM8.7). This
-  is no guarantee: a library may ship no bodies, and the structure is
-  then built, with the same result.
+- The functions may be in different packages. A release link fuses
+  them, where it can compile the program as one
+  ([`compilation_model.md`](../compilation_model.md) Rule CM8.7). The
+  compile of a package does so only with `--fuse-imports` (Rule CM7.3.a),
+  and a `--dev` link then has the loop too. This is no guarantee: a
+  library may ship no bodies, and the structure is then built, with the
+  same result.
 - Derived `fold`, `para`, `unfold` and `map` of lists and `Nat` run in
   bounded native stack ([`type_system.md`](../type_system.md)
   Rule 7.4.b.3), with a step that gives `build(…)` as the last field,

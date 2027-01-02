@@ -50,7 +50,7 @@ final class Lower(
     private[backend] val checking: Boolean = false,
     selections: Map[List[SymbolId], SymbolId] = Map.empty,
     private[backend] val flat: Boolean = false,
-    shapes: Map[String, Shape] = Map.empty,
+    known: Map[String, Shape] = Map.empty,
     firstId: Int = 1
 ) extends Cases, RowByRow, Nested, Places, Immediates, Accessors, Methods, Handlers, HandlerBorders, Fusion, LinkFusion,
       Arith, Operators,
@@ -280,6 +280,8 @@ final class Lower(
     fns.values.toList
 
   private[backend] def functionNamed(name: String): Fn = fns(name)
+
+  private[backend] val shapes = mutable.Map.from(known)
 
   /** What is known of `t`, a type of Core that a link compiles ([[Early]]), which is its name. */
   private[backend] def shape(t: Type): Option[Shape] = t match

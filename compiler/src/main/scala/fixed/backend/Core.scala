@@ -442,15 +442,16 @@ object Core:
     out.result()
 
   /** The user functions `e` calls, closures' and tables' code included. */
-  def callees(e: Expr): Set[String] = calls(e) ++ tableEntries(e)
+  def callees(e: Expr): Set[String] = named(e).toSet
 
-  private def calls(e: Expr): Set[String] =
+  /** [[callees]] in an order that only the code decides. */
+  def named(e: Expr): List[String] =
     lets(e).flatMap {
       case (_, Rhs.Call(f, _, false))   => List(f)
       case (_, Rhs.Closure(code, _, s)) => code :: Option(s).filter(_.nonEmpty).toList
       case (_, Rhs.Catch(f, _))         => List(f)
       case _                            => Nil
-    }.toSet
+    } ++ tableEntries(e)
 
   /** The functions of `fns` that run: those `main` and `roots` reach, or all where there is no `main`. */
   def running(fns: List[Fn], roots: Iterable[String] = Nil): Set[String] =
