@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.79
+**Status:** Draft v0.3.80
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
-**Last revised:** 2027-01-01
+**Last revised:** 2027-01-02
+
+**Changes from v0.3.79.** New Rule S4.19.e (owner's decision of 2027-01-02): `Stream satisfies Concat`. Streams get no capability of their own. Rule S1.2: a satisfaction in a module.
 
 **Changes from v0.3.78.** New Rule S4.19.d (owner's decision of 2027-01-01): `parFoldMap` of a stream.
 
@@ -232,7 +234,7 @@ The prelude is the package `std.prelude`. Every declaration this document gives 
 
 **Naming (Rule S1.1).** Value-level names are written in camelCase: functions, members of capabilities and of data types, effect operations, parameters, fields, bindings and props (`fromI64`, `isEmpty`, `foldRight`, `printLine`). Type-level names are written in PascalCase: data types, variants, capabilities, effects, type variables and named satisfactions. The standard library, the examples and this specification follow the convention without exception. The grammar fixes only the case of the first letter (`spec/syntax_grammar.ebnf`); the rest is a convention, which the compiler may report as a warning and never as an error.
 
-**Modules (Rule S1.2).** A module of the standard library, `std.<name>`, holds what only some programs need. A program has its names by a `use` alone: without one they mean nothing, and a program that declares such a name hides nothing and gets no `W060`. A module's code is compiled with the program, as the prelude's is, so its functions are specialised and fused as the program's own (`spec/type_system.md` Rule 7.7.d). `std.io` declares effects (`spec/effects.md`); `std.stream` is §4.19.
+**Modules (Rule S1.2).** A module of the standard library, `std.<name>`, holds what only some programs need. A program has its names by a `use` alone: without one they mean nothing, and a program that declares such a name hides nothing and gets no `W060`. A module's code is compiled with the program, as the prelude's is, so its functions are specialised and fused as the program's own (`spec/type_system.md` Rule 7.7.d). A satisfaction in a module is no name, so it holds without a `use`, as the prelude's do. `std.io` declares effects (`spec/effects.md`); `std.stream` is §4.19.
 
 It does **not** specify:
 - The full method surface of each cap beyond the declarations shown here; the prelude source is [`compiler/src/main/resources/stdlib/prelude.fixed`](https://github.com/Constructive-Programming/fixed/blob/main/compiler/src/main/resources/stdlib/prelude.fixed).
@@ -1801,9 +1803,11 @@ codata Stream of (E, A):
 
 **Rule S4.19.b (What is read).** A stage reads nothing before an element of its own is asked for, and `take(s, n)` reads no more than `n` elements of `s`. A stream is a value and not a position in one: read twice, it runs its effects twice.
 
-**Rule S4.19.c (Consumers).** The last five rows of the table are functions with `E + Diverge`. All but `head` read `s` to its end. They are functions and no satisfaction of `Folding` or `Functor`, whose members have no row for what a read performs. They are called as `s |> fold(z, f)`.
+**Rule S4.19.c (Consumers).** The last five rows of the table are functions with `E + Diverge`. All but `head` read `s` to its end. They are functions and no satisfaction of `Folding` or `Sequencing`, whose members have no row for what a read performs. They are called as `s |> fold(z, f)`.
 
-**Rule S4.19.d (`parFoldMap`).** `s |> parFoldMap(f)` gives what `s |> fold(M.zero, (acc, a) -> acc.combine(f(a)))` gives, aborts included, for a type `M` that is a `Monoid`. It runs in lanes, or it is `E113` at the call with the reason (`spec/quantities.md` Rule Q5.13.e.3), as it is written with `par fold(…)`, which a program may write too: the elements need positions that are known before one is read, as those of `range(0, n) |> map(g) |> take(k)`. A plain `fold` of such a stream with an operation that is known to be associative may run in lanes too, without the promise. It is a function for now, and becomes a member when streams get a capability of their own (`docs/plans/streams.md`).
+**Rule S4.19.d (`parFoldMap`).** `s |> parFoldMap(f)` gives what `s |> fold(M.zero, (acc, a) -> acc.combine(f(a)))` gives, aborts included, for a type `M` that is a `Monoid`. It runs in lanes, or it is `E113` at the call with the reason (`spec/quantities.md` Rule Q5.13.e.3), as it is written with `par fold(…)`, which a program may write too: the elements need positions that are known before one is read, as those of `range(0, n) |> map(g) |> take(k)`. A plain `fold` of such a stream with an operation that is known to be associative may run in lanes too, without the promise.
+
+**Rule S4.19.e (`Concat`).** `Stream` satisfies `Concat`: `s.concat(t)` is `append(s, t)`, for two streams of one row and one type of element, and reads nothing. It satisfies no other capability of the prelude; `docs/plans/streams.md` says what each would need.
 
 ### 4.20 `data Decimal64`
 

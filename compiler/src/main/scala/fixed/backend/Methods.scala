@@ -102,6 +102,7 @@ private[backend] trait Methods:
 
     /** Whether the receiver is a scalar, a `String`/`Bytes` or a data value, whose `show` and `compare` the backend builds. */
     lazy val known = Scalars.scalar(recvType).isDefined || isByteBuffer(recvType) || dataOf(recvType).isDefined
+    def withArg(arg: fixed.ast.Tree)(f: (Atom, Atom) => Expr) = expr(m.receiver, sc)(r => expr(arg, sc)(f(r, _)))
     unit.resolutionOf(m) match
       case Some(Resolution.Field(variant, index)) =>
         dataOf(recvType) match
@@ -141,16 +142,14 @@ private[backend] trait Methods:
                 Arrays.positional(c) =>
             arrayMember(m, recvType, name, sc)(k)
               .getOrElse(noMember(m, s"$c.$name", recvType, sc, k))
-          case ("Concat", "concat", List(arg)) =>
-            expr(m.receiver, sc)(r =>
-              expr(arg, sc)(a => bind(Rhs.Call("fx_str_concat", List(r, a), runtime = true), m, sc)(k))
-            )
+          case ("Concat", "concat", List(arg)) if isByteBuffer(recvType) =>
+            withArg(arg)((r, a) => bind(Rhs.Call("fx_str_concat", List(r, a), runtime = true), m, sc)(k))
           case ("Show", "show", Nil) if known =>
             val gen = if sc.fields.nonEmpty then derivedShowTo else derivedShow
             expr(m.receiver, sc)(r => showValue(recvType, r, gen)(k))
           case ("Clone", "clone", Nil) if known       => expr(m.receiver, sc)(k)
           case ("Ord", "compare", List(arg)) if known =>
-            expr(m.receiver, sc)(r => expr(arg, sc)(a => compareValues(recvType, r, a)(k)))
+            withArg(arg)((r, a) => compareValues(recvType, r, a)(k))
           case ("Eq", "eq", List(arg)) if dataOf(recvType).isDefined || isByteBuffer(recvType) =>
             expr(m.receiver, sc)(r =>
               expr(arg, sc)(a =>

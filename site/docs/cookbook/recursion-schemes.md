@@ -722,6 +722,9 @@ reason. See the
 
 A stream made of known stages takes the time of the same loop in C.
 
+`s.concat(t)` is `append(s, t)`, since `Stream` satisfies `Concat`, so a function
+that takes an `is Concat` takes a stream too.
+
 **On several threads.** A `fold` of such a stream runs in parallel by itself
 where its operation is associative, as `wrappingAdd` is, and where the
 positions of the elements are known before they are read: `range`, `map`,
