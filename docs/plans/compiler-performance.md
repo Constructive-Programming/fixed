@@ -429,11 +429,17 @@ takes 145 ms with the option and 141 ms without it, and its `--dev` link 83 and 
 cores).
 
 **Checks in a package linked as compiled.** Since 2027-01-02 a failed check of a package aborts, as another package may
-handle it (`spec/effects.md` §3.6, "Compilation"), so its code tests for an abort after each check. A library that only
-sums 3,000,000 numbers of a list and loops 100,000,000 times over a checked sum takes 421 ms and not 302 ms in a `--dev`
-link (medians of 30 runs on a noisy machine; the fastest runs are 400 and 213 ms). That is close to the worst case. A
-release link that compiles the program as one has no such test unless the program handles an arithmetic effect, and is no
-slower. Not done: a branch from the failed check straight to the way out, with no test on the other path.
+handle it (`spec/effects.md` §3.6, "Compilation"). At first its code asked the runtime after each check whether the program
+was aborting. Now a failed check branches straight to the way out of its function, and nothing is tested where the check
+holds ([`backend/EmitChecks.scala`](../../compiler/src/main/scala/fixed/backend/EmitChecks.scala)). A library that only
+sums 3,000,000 numbers of a list and loops 100,000,000 times over a checked sum, in a `--dev` link (25 runs of each in
+turn, on a noisy machine):
+
+| Compiler | Median | Fastest |
+|---|---|---|
+| before failed checks aborted | 303 ms | 214 ms |
+| with a test after each check | 580 ms | 424 ms |
+| with the branch | 299 ms | 218 ms |
 
 Time to compile and link `numbers` (`bench/packages/times.py`, 10 rounds, median of each step, mean over the steps, on a
 busy machine), as a ratio to the compiler before. The control is a second copy of the compiler before:

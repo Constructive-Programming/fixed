@@ -141,6 +141,17 @@ object Aborts:
       Let(out, Rhs.If(flag, Expr.Ret(Atom.UnitC), rest), Expr.Ret(out))
     )
 
+  /** The flag and the branch of the test that comes right after the checked operation `x = rhs` in `x = rhs; body`, if nothing else
+    * reads it or needs `x` on the way out. No abort is pending before the operation, as a test would have left the
+    * function, so the flag is set exactly where a check of `rhs` fails.
+    */
+  def exit(x: Atom.Var, rhs: Rhs, body: Expr): Option[(Atom.Var, Atom.Var)] =
+    (rhs, body) match
+      case (Rhs.Prim(op, _), Let(flag, Rhs.Call(`test`, _, true), Let(y, Rhs.If(c, out, on), rest)))
+          if c == flag && checks(op) && !out.freeVars(x) && !List(out, on, rest).exists(_.freeVars(flag)) =>
+        Some((flag, y))
+      case _ => None
+
   /** Whether `x = rhs` is returned as it is and needs no test: on abort a user function, a closure,
     * a table entry or a branch already returns a zero, which is then returned unchanged; a runtime
     * call (`fx_abort`) keeps its test. Without the test a call stays in tail position, where
