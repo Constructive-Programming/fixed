@@ -44,11 +44,15 @@ def exported_classpath(log):
     raise RuntimeError("sbt did not export a compiler classpath containing fixed/Main.class")
 
 
-def classpath():
-    return os.getenv("FIXED_CP") or exported_classpath(subprocess.check_output(
+def compiled_classpath(root):
+    return exported_classpath(subprocess.check_output(
         ["sbt", "-Dsbt.supershell=false", "-Dsbt.log.noformat=true", "compiler/compile",
-         "export compiler/Compile/fullClasspath"], cwd=ROOT, text=True
+         "export compiler/Compile/fullClasspath"], cwd=root, text=True
     ))
+
+
+def classpath():
+    return os.getenv("FIXED_CP") or compiled_classpath(ROOT)
 
 
 def compile_native(lang, source, module, exe, cp, *flags):
