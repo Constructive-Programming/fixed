@@ -217,8 +217,8 @@ final class EmitLLVM(
         ("", None)
 
       /** The scope closes here, and what follows returns by itself. */
-      case _: Expr.Let if tail.isDefined && scope.value.exists(_.closes(e)) =>
-        reset()
+      case Expr.Let(x, _, _) if tail.isDefined && scope.value.exists(_.closes(e)) =>
+        if !scope.value.exists(_.untouched(x.name)) then reset()
         scope.withValue(None):
           val (result, end) = value(e, label, tail)
           tail.filter(_ => end.nonEmpty).foreach(leave(_, result, Core.result(e)))

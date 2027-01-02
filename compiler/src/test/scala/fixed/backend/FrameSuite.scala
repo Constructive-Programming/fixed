@@ -434,6 +434,14 @@ class FrameSuite extends fixed.SlowTests:
       List(4, 3, 1, 1, 1, 1, 0, 2, 1)
     )
 
+  test("a path that builds nothing on the frame does not reset it"):
+    val folders = unit(Path.of("bench", "runtime", "folders.fixed"))
+    val code = Backend.compile(folders).fold(ds => fail(s"$ds"), identity)
+    val walk = Native.definitions(code).collectFirst {
+      case (n, d) if n.contains("fx_u_taken#") && d._2.contains("@fx_frame_alloc") => d._2
+    }.getOrElse(fail("no walk builds its trail on the frame"))
+    assertEquals("call void @fx_frame_reset\\(".r.findAllIn(walk).size, 1, walk)
+
   /** The builds with frames are `ModesSuite`'s. */
   test("lists and trees with holes, every cell on the heap: output and balance"):
     val (out, counts, _) = ran("frame_holes", Mode.Default.copy(frames = false), checks = true)

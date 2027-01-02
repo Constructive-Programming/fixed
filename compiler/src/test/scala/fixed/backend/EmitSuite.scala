@@ -89,6 +89,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "points" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 1000000L, 0L)),
     "temps" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "determinant" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
+    "palindromes" -> (List(2888889L, 0L, 0L, 0L), List(0L, 2888889L, 0L, 0L)),
     "scratch_tree" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "closures" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 16L + 200000L * 16)),
     "generic_sum" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
@@ -133,7 +134,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * CM3.9). Fully fused ([[Fusion]]): `nat_loop`, `list_pipeline`, `fail_chain`, `fresh_map`, `generic_chain`,
     * `acc_loop` and `records` allocate nothing else: no list, no layer, no closure, and a record is its words
     * (`Acc`, `Order`). `determinant`'s matrices are only read, so none is built ([[ScalarReplace]]); `temps` builds one
-    * per step, on the frame. A tree that is kept costs one cell per `Node` (a `Leaf` is static): its
+    * per step, on the frame. `palindromes` has 2,888,889 digits, each a layer and a cell in two lists. A tree that is kept costs one cell per `Node` (a `Leaf` is static): its
     * `unfold`'s step is inlined and builds no layer ([[Fusion]]): `bintrees` 2^20 − 1, and its line
     * of two numbers, 2 `show`s and 2 `concat`s; `scratch_tree` 20,000 × 63. A list built by
     * `FoldingSequence.indices(n)` and kept costs per element the `Cons` layer and the cell, 2n (the known step passes
@@ -177,7 +178,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "strings" -> (2L * 1000000 + 2),
     "tree_twice" -> (1000000L + 1000000 + 4),
     "temps" -> (2000000L + 2),
-    "determinant" -> 2L
+    "determinant" -> 2L,
+    "palindromes" -> (4L * 2888889 + 2)
   )
 
   /** Allocations a benchmark adds with `--no-specialise`: the callbacks of `generic_sum`'s
@@ -216,7 +218,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "bintrees" -> ((1L << 20) - 1, (1L << 20) - 1),
     "scratch_tree" -> (20000L * 63, 20000L * 63),
     "tree_twice" -> (2L * 1000000, 0L),
-    "temps" -> (2000000L, 2000000L)
+    "temps" -> (2000000L, 2000000L),
+    "palindromes" -> (4L * 2888889, 3888887L)
   )
 
   /** The digits of integers shown, where they are not those printed: `strings` shows each number below 1,000,000, and
