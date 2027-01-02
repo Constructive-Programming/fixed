@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.104
+**Status:** Draft v0.5.105
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
-**Last revised:** 2027-01-01
+**Last revised:** 2027-01-02
+
+**Changes from v0.5.104.** Rule MM5.1, "As built": a path that built nothing in the scope does not reset it.
 
 **Changes from v0.5.103.** Rule MM4.2: a cell that borrows may go to a call in tail position, unless calls in tail position alone lead back to the function; and a text read through `bytes` is the text itself, and has not left. No program changes its result. Such a call keeps its caller's frame, in a recursion that kept one for each round before.
 
@@ -363,7 +365,7 @@ fn step(n: u64, f: u64 -> u64) -> u64 with Overflow =
     f(s)                    // the scope of step closes before f runs
 ```
 
-*As built:* a function's scope closes as soon as nothing that follows on the way to its result uses a cell of the scope, so before a tail call that is given none. It stays open to the end of a branch whose value is used afterwards. A cell of the scope is never given to a tail call that may lead back to the function: a cell given so is in the destination (Rule MM7.1), or on the heap. Given to any other tail call, it keeps the scope open until that call returns, so the stack it holds is bounded by the program's text. A result whose callee may pass its destination on to another call, as recursion does, has a size that no function's text bounds. It is not placed in the scope of a function to which a call not in tail position may lead back, as each level would hold its own until the last one returns: it is on the heap. A closure that another package made may call any function this package exports. Where a result that a recursion built is in the scope and nothing that follows uses a cell of the scope, it is reset at once, also where the function goes on to build more there: ten lists used one after another take the room of the largest. Results whose lives overlap stay until none is used any more. So that they do not pile up, such a result is built on the heap where another one in the scope is not used any more but the scope cannot be reset yet: when a recursion's result is built in a scope, all those already there are still in use. Functions that a `fip fn` reaches are exempt, so that this cannot change a verdict.
+*As built:* a function's scope closes as soon as nothing that follows on the way to its result uses a cell of the scope, so before a tail call that is given none. A path on which nothing was built in the scope before that point closes it with no reset. It stays open to the end of a branch whose value is used afterwards. A cell of the scope is never given to a tail call that may lead back to the function: a cell given so is in the destination (Rule MM7.1), or on the heap. Given to any other tail call, it keeps the scope open until that call returns, so the stack it holds is bounded by the program's text. A result whose callee may pass its destination on to another call, as recursion does, has a size that no function's text bounds. It is not placed in the scope of a function to which a call not in tail position may lead back, as each level would hold its own until the last one returns: it is on the heap. A closure that another package made may call any function this package exports. Where a result that a recursion built is in the scope and nothing that follows uses a cell of the scope, it is reset at once, also where the function goes on to build more there: ten lists used one after another take the room of the largest. Results whose lives overlap stay until none is used any more. So that they do not pile up, such a result is built on the heap where another one in the scope is not used any more but the scope cannot be reset yet: when a recursion's result is built in a scope, all those already there are still in use. Functions that a `fip fn` reaches are exempt, so that this cannot change a verdict.
 
 ### 5.2 Long-lived values (Rule MM5.2)
 

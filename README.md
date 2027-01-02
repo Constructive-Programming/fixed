@@ -482,7 +482,7 @@ reports the changes no test notices. It runs on demand, for the files and suites
 Benchmarks (JMH, `bench/`): `sbt "bench/Jmh/run -prof gc fixed.bench.FrontEndBench"` —
 time of the scanner, the parser, the namer and the typer over `examples/`, with allocation per op.
 
-Runtime benchmarks (`bench/runtime/`): 26 programs, each with its input, its expected output and
+Runtime benchmarks (`bench/runtime/`): 27 programs, each with its input, its expected output and
 a C version of the same algorithm (`bench/runtime/c/`). `bench/runtime/run.sh` builds and runs
 them and writes a report to `target/bench-runtime/`. `REPORT_DIR=docs/baselines` writes it to
 `docs/baselines/` instead, to keep a milestone baseline. The latest runtime report is

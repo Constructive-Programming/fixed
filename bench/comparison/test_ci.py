@@ -95,7 +95,7 @@ class AnswerTests(unittest.TestCase):
             cases = list(ci.all_cases())
         self.assertEqual(len({c[:3] for c in cases}), len(cases))
         for c in cases:
-            if c.name.startswith("set-bits"):  # no other language has a version of it
+            if c.name.startswith("set-bits") or c.suite == "placement":  # no other language has a version of it
                 continue
             self.assertTrue(any(o[:2] == c[:2] and o.reference != c.reference for o in cases), c[:3])
 

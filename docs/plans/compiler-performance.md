@@ -467,6 +467,9 @@ that is the noise.
 - **`folders`** walks a tree and carries the names of the folders above. Nothing is counted any more, yet the program
   runs more instructions: a heap cell comes from the free list in a few, while the walk now saves and restores the frame
   at each entry, for the files too, which build no cell.
+  **Gone since (2027-01-02):** a path that built nothing on the frame does not reset it, and the files are such paths. The
+  program runs 250.5 M instructions, 22% fewer than in the table and 16% fewer than without the pass, and 16% fewer
+  cycles than without it (25 runs in random order). No other program of CI outside imaging changed.
 - **`scopes`**, an interpreter, is refused. Its `let` evaluates the body in tail position, and a frame cell would have to
   outlive that call. The bindings of its `sum` are in no tail call, but go to the same parameter of `eval`, which the
   `let` stores in a cell on the heap, so they are refused too.
