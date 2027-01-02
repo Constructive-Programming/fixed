@@ -935,4 +935,7 @@ class MeasuresSuite extends munit.FunSuite:
   test("Rule 7.4.i: the `unfold`s of the prelude end"):
     val items = Stdlib.prelude.filter { case f: Trees.FnDecl => !Unfolding.plainCall(f.name); case _ => true }
     val prelude = Trees.CompilationUnit(items, Span.NoSpan)
-    assertEquals(Unfolding.revised(Unfolding.Choices(), prelude, TyperPhase.prelude).endless, Set.empty)
+
+    /** With goals of its own: the lowerings of other suites read those of the shared state meanwhile. */
+    val typed = TyperPhase.prelude.copy(goals = RangeGoals(recorded = Stdlib.goals))
+    assertEquals(Unfolding.revised(Unfolding.Choices(), prelude, typed).endless, Set.empty)
