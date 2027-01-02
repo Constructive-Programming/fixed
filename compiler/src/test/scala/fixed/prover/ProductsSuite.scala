@@ -120,7 +120,8 @@ class ProductsSuite extends fixed.SlowTests:
   test("the recorded results of the prelude's goals are the prover's, each cheap (write them with FIXED_REGEN=1)"):
     val path = Path.of("compiler", "src", "main", "resources", "stdlib", "prelude.goals")
     val prelude = fixed.typer.TyperPhase.prelude(Map.empty)
-    val _ = fixed.typer.Totality.check(Trees.CompilationUnit(Nil, Span.NoSpan), prelude.copy(inPrelude = true))
+    val wrong = fixed.typer.Totality.check(Trees.CompilationUnit(Nil, Span.NoSpan), prelude.copy(inPrelude = true))
+    assertEquals(wrong, Nil, "no compile of a program judges the prelude's own recursion again")
     val goals = prelude.goals.all
     assert(goals.nonEmpty)
     goals.foreach((k, r) => assert(r.steps < 1000, s"$k: $r"))
@@ -128,6 +129,20 @@ class ProductsSuite extends fixed.SlowTests:
     if sys.env.contains("FIXED_REGEN") then
       val _ = Files.writeString(path, found)
     assert(found == Files.readString(path), "prelude.goals is stale")
+
+  test("the prelude declares a function before its callers, where a call reads what was found of it"):
+    val s = fixed.typer.TyperPhase.prelude
+    val fns = fixed.typer.Stdlib.prelude.collect { case d: Trees.FnDecl => d }
+    val place = fns.map(_.name).zipWithIndex.toMap
+    val late =
+      for
+        d <- fns
+        case Trees.Ident(callee, _) <- d.body.toList.flatMap(Trees.subtrees).distinct
+        if place.get(callee).exists(_ > place(d.name))
+        (from, to) = (s.symbols.prelude(d.name), s.symbols.prelude(callee))
+        if s.known.tables.contains(to) && !s.known.reaches(to, from)
+      yield s"${d.name} calls $callee"
+    assertEquals(late, Nil, "each level of such calls types the whole prelude once more, in every cold compile")
 
   /** A random obligation over `names`: sums, products and comparisons of them, and equalities that define some, one of
     * them often as a constant.

@@ -1,5 +1,6 @@
 package fixed.typer
 
+import fixed.core.render
 import fixed.diagnostics.DiagCode
 
 /** The effect summary table (`spec/effects.md` Rule E3.6.e.4): a call whose callee's entries the caller proves does
@@ -349,6 +350,16 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
     val public = "pub fn f(n: u64) -> u64 with DivideByZero = n / 2\nfn g(n: u64) -> u64 = f(n)\n"
     assertEquals(diags(public).filter(_._1 == DiagCode.E080), List(undeclared("DivideByZero", "g")), "a pub row stays")
 
+  test("a program typed again for its anonymous results keeps the effects that were removed"):
+    List("Overflow", "DivideByZero").foreach { row =>
+      val unit = fixed.compileCode(
+        s"fn half(n: u64) -> u64 with $row = if n < 9: n + 1 else: 0\nfn shown(n: u64) -> is Show = half(n)\n"
+      )
+      assertEquals(unit.diagnostics.map(_.code), List(DiagCode.W081))
+      assertEquals(unit.symbols(unit.symbols.scope("half")).info.row, Nil)
+      assertEquals(unit.symbols.render(unit.symbols(unit.symbols.scope("shown")).info), "u64 -> u64")
+    }
+
   test("a fold in a fold is typed as often as one alone"):
     def folds(n: Int): String =
       if n == 0 then "if x < 9: x + 1 else: 0"
@@ -380,3 +391,11 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(table("two").flatMap(_.entries(overflow)).map(_.map(_.at.start).sorted), Some(sites.sorted))
     assertEquals(table("mixed").map(_.entries(overflow)), Some(None))
     assertEquals(table("held").map(_.entries(overflow)), Some(None), "a refinement is no condition that a call fails")
+
+  test("what a round learns of a recursive function reaches the callers after it in the same round"):
+    def unit(depth: Int) =
+      "rec fn down(n: u32) -> u32 with Overflow = if n == 0: 0 else: down(n - 1) + 1\n" +
+        "fn f0(n: u32) -> u32 with Overflow = if n < 9: down(n) else: 0\n" +
+        (1 to depth).map(i => s"fn f$i(n: u32) -> u32 with Overflow = if n < 9: f${i - 1}(n) else: 0\n").mkString
+    val more = (1 to 8).map(n => asked(unit(n))).sliding(2).map(p => p(1) - p(0)).toSet
+    assertEquals(more.size, 1, "each function more asks for as many goals: none adds a round")

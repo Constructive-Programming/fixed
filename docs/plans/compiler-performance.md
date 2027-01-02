@@ -40,6 +40,7 @@ cause of noise, the alignment of the code, and not over others, such as the orde
 | [One store of proofs per compile](#one-store-of-proofs-per-compile) | a check after an edit at least 20% faster, a first check no slower | kept: 31.8% faster on `mri_sense` |
 | [One visit of each function for its depth](#one-visit-of-each-function-for-its-depth) | the two packages that did not finish compile, no other code changes | kept: over 600 s to 15 s, and over 45 s to 20 s |
 | [Proofs kept between compiles](#one-store-of-proofs-per-compile) | the same | not built: no process lives longer than a compile |
+| [Work on the prelude done once](#work-on-the-prelude-done-once) | build time in a warm process within 3% of `d8ae99c0` on average, none above 10%, LLVM code unchanged | kept: 14.4% to 2.0% above on `main` at `fbca6f18`, or 5.8% without `mri_sense`, which became a third faster; two programs are still above 10%, by 26.0% and 16.2% |
 | [Recursion through a partner](#recursion-through-a-partner) | one subset sum at least 15% faster with fewer instructions, a second program that gains or stays, text and build time within 5% and 3% on average | kept: 56.9% and 56.4% faster, 41% fewer instructions; `fork` of the continuations 23% faster |
 
 ## Digits at the end of a text
@@ -678,6 +679,93 @@ Changes that could affect each other were also built with one of them switched o
   one place, and the large programs keep their continuations.
 - Vector kernels, `queens` and `histogram_native` on one and four lanes: no difference above 2%, but for `queens` with
   handlers, which takes 45% and 46% less time.
+
+## Work on the prelude done once
+
+Between `d8ae99c0` and `3f87ccf6` the build of 12 programs in a warm process became about 7% slower. Allocation by the
+JVM, which is steady, was compared merge by merge. Two merges account for nearly all of it: #74 (`std.stream`, about 17
+MB for each compile) and #77 (`Decimal64` and `Rounding`, 26 to 40 MB for a small program). Neither feature is slow. The
+compiler did work in proportion to the whole prelude where once was enough, and typed in more rounds than it needed.
+
+What changed, with no feature removed:
+
+- `Ownership` takes the walks of the prelude's functions from one analysis for each process (`Ownership.prelude`). A
+  program in which a data type has a release still walks the prelude, since a release may change what the walks find.
+  A bound in the prelude, such as `is Result of (ParseError, N)`, can stand for a type of the program's. The functions in
+  which one does, or that call such a function, are walked again (`Analysis.again`).
+- `Totality` does not prove again that the prelude's functions that call themselves end. `ProductsSuite` proves it.
+- `OwnerReads.erased` builds no new type where a type has no read of an owner.
+- When a program is typed again for its anonymous results, the effects removed from rows stay removed. Without that the
+  rounds that remove them ran twice. If it gives an error, the program is typed as before.
+- A round that removes an effect also takes it from the tables of the next round, which saves a round.
+- The functions of `prelude.fixed` stand before their callers. Each level of calls to a later function cost one more
+  round over the whole prelude: `Decimal64` had raised these from 3 to 7. A test in `ProductsSuite` names such a call.
+- Rounds end when one solves no type that the round before had not, as `spec/effects.md` Rule E3.6.e has it. The compiler
+  asked that both solve the same types, and so typed the prelude a third time after a round that solved fewer. It is 2 now.
+- A call takes the effect summary table that this round found for its callee, as the same rule has it, and that of the
+  round before only where there is none yet (`TyperState.tableOf`). It was the other way round, so what a round learnt
+  of a recursive function went up one level of calls in each round. `continuations/extended/effects` took 5 rounds and
+  takes 2. A test in `EffectTableSuite` has such a chain.
+- A range goal that a later round asks for again is looked up as it is, and not numbered, printed and hashed first.
+
+Medians of 15 rounds in random order (7 for `filter_chain` and `queens`, 3 for `mri_sense`), on four fixed processors of
+a shared machine that others used at the time. Base is `main` at `fbca6f18`, and "after" is this work merged with it. The
+sources are those of each commit. Changes are the medians of the ratios to `d8ae99c0` in each round.
+
+| Program | Base, time | After, time | `d8ae99c0`, MB | Base, MB | After, MB |
+|---|---:|---:|---:|---:|---:|
+| `runtime/rbset` | +3.7% | +0.6% | 187 | 236 | 183 |
+| `runtime/nat_loop` | +8.2% | +3.7% | 103 | 172 | 120 |
+| `runtime/generic_sum` | +16.5% | +5.5% | 186 | 288 | 215 |
+| `runtime/strings` | +11.1% | +2.5% | 103 | 168 | 111 |
+| `runtime/tree_twice` | +14.4% | +4.9% | 148 | 231 | 163 |
+| `languages/kernels` | +14.5% | +8.2% | 118 | 191 | 139 |
+| `comparison/subset-sum/effects` | +16.0% | +4.0% | 108 | 184 | 132 |
+| `comparison/continuations/effects` | +44.6% | +26.0% | 129 | 235 | 155 |
+| `comparison/continuations/extended/effects` | +33.7% | +16.2% | 196 | 351 | 237 |
+| `imaging/filter_chain` | +11.6% | -5.7% | 575 | 810 | 578 |
+| `queens_lowbit_handlers_tabulate` | -3.2% | +0.6% | 5,264 | 5,279 | 5,408 |
+| `imaging/mri_sense` | +9.0% | -31.5% | 14,699 | 16,157 | 8,551 |
+| Geometric mean | +14.4% | +2.0% | | | |
+| The same without `mri_sense` | | +5.8% | | | |
+
+**What is left.** `continuations/effects` was 5.6% above `d8ae99c0` on `main` at `dc6e774e`, and the mean 0.6%. Then
+[recursion through a partner](#recursion-through-a-partner) came, which makes the program faster and its LLVM code 1.8
+times as long (1,349 to 2,434 lines), and clang needs 68% more instructions for it. A second run on a busier machine gave
+22.3% for it, and 26.2% for `continuations/extended/effects`.
+
+`continuations/extended/effects` was 14.7% above before that. Since #89 (decimal literals) a call that
+performs `Overflow` or another arithmetic effect under a condition has an entry in the table of its function, which each
+caller tries to prove (`EffectTables.call`). The prover decides each goal once in a compile, and the first time is most
+of the cost that is left there.
+
+The LLVM code and the messages of 375 programs of `bench`, `examples` and the test corpus are those of the base, but for
+line numbers of the prelude in seven of them. The binaries of the 55 benchmark cases are the same to the byte.
+
+**A first compile** in a new process types the prelude too, unless the compiler is the native image, which has the typed
+prelude in it ([step 2](incremental-compilation.md#step-2-the-compiler-as-a-native-image-with-the-typed-prelude-in-it)).
+At `580ad190` typing it allocated 1,063 MB, with this work 412, and in `d8ae99c0` 420. Medians of `fixed ship`, 7 runs on
+the JVM at `dc6e774e`, and 15 of the native image, which was measured at `580ad190` only:
+
+| Compiler, program | `d8ae99c0`, 10^9 instructions | Base | After | Time, base | Time, after |
+|---|---:|---:|---:|---:|---:|
+| JVM, `runtime/nat_loop` | 79.1 | +74.9% | +19.7% | +54.7% | +25.2% |
+| JVM, `imaging/filter_chain` | 118.1 | +53.2% | +16.5% | +42.4% | +20.9% |
+| Native image, `runtime/nat_loop` | 2.1 | +26.7% | +7.7% | +15.7% | +2.3% |
+| Native image, `imaging/filter_chain` | 8.3 | +29.9% | +9.3% | +25.6% | +8.4% |
+
+**CI compares allocation** of each build, and of the first one in a JVM, with the commit before the change, and blocks
+more than 5% ([the performance gate](../../bench/comparison/README.md#the-performance-gate)).
+
+**Long lists in one function.** Build time in a warm process at `dc6e774e`, ms, for 50, 100, 200 and 400 cells:
+
+| Form | `d8ae99c0` | Base | After |
+|---|---|---|---|
+| `[0, 1, ...]` | 196, 238, 294, 436 | 223, 262, 310, 473 | 200, 241, 286, 446 |
+| constructors written one in another | 207, 252, 361, 805 | 247, 311, 455, 1,009 | 227, 286, 416, 920 |
+
+The second form doubles or more from 200 to 400 cells in all three compilers. At 400 cells it is 25% slower in the base
+than in `d8ae99c0`, and 14% after this work; the cause was not looked for.
 
 ## Hosted comparison after the merge
 

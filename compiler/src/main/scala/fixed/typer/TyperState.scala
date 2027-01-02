@@ -108,6 +108,11 @@ final case class TyperState(
 
   def record(tree: Tree, t: Type): TyperState = copy(types = types.updated(tree, t))
 
+  /** The table of the function or member body `id`: the one this round found, else the one of the round before
+    * (`spec/effects.md` Rule E3.6.e), so that what a round learns reaches every caller after it in the same round.
+    */
+  def tableOf(id: SymbolId): Option[EffectTable] = tables.get(id).orElse(known.tables.get(id))
+
   /** The errors but the `unproved` refinements (`E107`): a refinement a member's arguments do not prove does not
     * make that member the wrong candidate.
     */

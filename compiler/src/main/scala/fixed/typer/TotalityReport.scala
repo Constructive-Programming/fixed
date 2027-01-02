@@ -75,6 +75,13 @@ final private[typer] class TotalityReport(
     val inCycle = cycle.map(_.node).toSet
     cycle.flatMap(c => edges(c.node).filter(e => e.call && inCycle(e.to)).map(c -> _))
 
+  /** Whether `cycle` is a function of the prelude that calls itself by name. It is in every program alike, so a test of
+    * the compiler judges it (`ProductsSuite`, where the state is the prelude's own), and no compile does again.
+    */
+  private def shipped(cycle: List[Code]): Boolean = !s.inPrelude && cycle.match
+    case List(c) => c.prelude && c.at.isEmpty && edges(c.node).forall(e => e.to != c.node || !e.open)
+    case _       => false
+
   def report: List[Diagnostic] =
     val reaches = codes.map(c => c.node -> reach(c.node)).toMap
     val done = scala.collection.mutable.Set.empty[Node]
@@ -91,7 +98,7 @@ final private[typer] class TotalityReport(
         val throughSelf = cycle.exists(o => edges(o.node).exists(e => e.table && inCycle(e.to)))
         if cycle.forall(o => copied(o).isDefined && defaultOf(o).forall(d => reaches.get(d).exists(_(d)))) then Nil
         else if throughSelf then List(selfCycle(cycle, inCycle))
-        else if cycle.forall(diverges) || ranking.ends(inside(cycle)) then marks(cycle)
+        else if cycle.forall(diverges) || shipped(cycle) || ranking.ends(inside(cycle)) then marks(cycle)
         else
           val calls = edges(c.node).filter(e => inCycle(e.to))
           val at = calls.find(_.call).getOrElse(calls.head).span
