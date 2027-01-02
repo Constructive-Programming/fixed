@@ -129,7 +129,7 @@ GitHub offers the manual start, and runs the schedule, only once the workflow is
 
 | Job | Programs | Compared with |
 |---|---|---|
-| `native` | `runtime`: the 25 programs of `bench/runtime` | C, `clang -O2` |
+| `native` | `runtime`: the 26 programs of `bench/runtime` | C, `clang -O2` |
 | | `imaging`: ten kernels of `bench/imaging` | C, `clang -O2` |
 | | `scale`: startup, recurrence, gcd, decimal text | Rust (`-O`, overflow checks), Bend, Goose, Blood |
 | | `effects/subset-sum`: a search that chooses and gives up, by effect handlers and by direct calls | direct calls in Rust, Bend, Goose and Blood |

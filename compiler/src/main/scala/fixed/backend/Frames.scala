@@ -283,17 +283,20 @@ object Frames:
   /** Every cell on the heap (`--no-frames`). */
   def none(fns: List[Fn]): Frames = Frames(fns, Map.empty, Map.empty, Map.empty, Map.empty, Set.empty, Map.empty)
 
-  /** `exported`: the functions other packages call; `fips`: the `fip fn`s. */
+  /** `exported`: the functions other packages call; `fips`: the `fip fn`s; `reuse`: whether a cell may go to a
+    * function that rebuilds it in place ([[inPlace]]).
+    */
   def apply(
       fns: List[Fn],
       memory: MemoryTable,
       exported: Set[String] = Set.empty,
-      fips: Set[String] = Set.empty
+      fips: Set[String] = Set.empty,
+      reuse: Boolean = true
   ): Frames =
     val facts = fns.map(f => f.name -> Facts(f)).toMap
     val indirect = Core.indirectEntries(fns)
     val (areas, frame, framed) =
-      place(facts, memory, indirect, exported, Core.reach(fips, fns.map(f => f.name -> f).toMap))
+      place(facts, memory, indirect, exported, Core.reach(fips, fns.map(f => f.name -> f).toMap), reuse)
     val own = areas.map((f, in) => f -> owned(in))
     val bareParams = bareParameters(facts, Results.unseen(fns))
     val bareRoots = bareCells(facts, own, frame, bareParams)
@@ -543,7 +546,8 @@ object Frames:
       memory: MemoryTable,
       indirect: Set[String],
       exported: Set[String],
-      judged: Set[String]
+      judged: Set[String],
+      reuse: Boolean
   ): (Map[String, Map[String, Area]], Map[String, Set[String]], Set[(String, Int)]) =
     val keeps = kept(facts)
     val heap = indirect ++ facts.collect { case (f, fs) if crowded(fs.fn) => f } + "main"
@@ -570,7 +574,7 @@ object Frames:
 
     val inResult = returned(facts)
     val lent = (g: String, i: Int) => facts.contains(g) && !keeps((g, i))
-    val rebuilding = inPlace(facts, keeps, judged)
+    val rebuilding = if reuse then inPlace(facts, keeps, judged) else Map.empty
     val candidates = facts.map { (f, fs) =>
       val framed = memory.framed.getOrElse(f, Set.empty)
       val dest = if heap(f) then Set.empty else inResult(f) -- framed

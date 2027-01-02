@@ -62,20 +62,7 @@ object Commands:
 
   /** The build mode `args` ask for, and the other arguments (preserved for unit-test compatibility). */
   private[fixed] def modeOf(args: List[String]): (Mode, List[String]) =
-    val (flags, passed) =
-      args.partition(a =>
-        Set(
-          "--no-specialise",
-          "--no-ownership-clones",
-          "--no-frames",
-          "--no-fusion",
-          "--no-scalar",
-          "--no-step-copies",
-          "--no-parallel",
-          "--no-flat-values",
-          "--no-recursive-inline"
-        )(a)
-      )
+    val (flags, passed) = args.partition(CliParser.boolModeFlags)
     val sizeFlag = "--max-step-inline-size="
     val size = passed.find(a => a.startsWith(sizeFlag) && a.stripPrefix(sizeFlag).toIntOption.exists(_ >= 0))
     val others = passed.filterNot(size.contains)
@@ -94,6 +81,9 @@ object Commands:
         parallel = !flags.contains("--no-parallel"),
         flat = !flags.contains("--no-flat-values"),
         recursiveInline = !flags.contains("--no-recursive-inline"),
+        loans = !flags.contains("--no-loans"),
+        frameReuse = !flags.contains("--no-frame-reuse"),
+        localClauses = !flags.contains("--no-local-clauses"),
         steps = steps
       ),
       rest
@@ -292,14 +282,15 @@ object Commands:
         mode.scalar,
         mode.steps,
         flat = mode.flat,
-        recursiveInline = mode.recursiveInline
+        recursiveInline = mode.recursiveInline,
+        localClauses = mode.localClauses
       )
     ) match
       case Some(Right(a)) =>
         CliOutput.diagnostics(unit)
         val rendered = format match
-          case OutputFormat.Json => handlers.memoryJson(unit, a, mode.frames)
-          case OutputFormat.Text => handlers.memoryText(unit, a, mode.frames)
+          case OutputFormat.Json => handlers.memoryJson(unit, a, mode)
+          case OutputFormat.Text => handlers.memoryText(unit, a, mode)
         println(rendered)
         0
       case Some(Left(ds)) =>
