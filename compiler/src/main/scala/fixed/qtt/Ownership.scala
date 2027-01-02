@@ -147,6 +147,12 @@ object Ownership:
       if all == from then all else reached(all)
     tops.transform((s, _) => reached(Set(s)).flatMap(own))
 
+  /** What each of [[preludeBounds]] means in an empty program, found once: the tables of [[prelude]]'s analysis are not for
+    * compiles that run at once to write.
+    */
+  private[qtt] lazy val preludeMeant: Map[Type, (Type, List[Type])] =
+    preludeBounds.values.flatten.toSet.map(t => t -> prelude.analysis.meant(t)).toMap
+
   /** What `Cleanup of t` stands for: the concrete effects of the releases it runs, and the type parameters whose own
     * `Cleanup of T` it still needs.
     */
@@ -262,6 +268,11 @@ final private[qtt] class Analysis(
       case _ => List(t)
   )
 
+  /** The type that stands for `t`, and those that a value of it may have. */
+  def meant(t: Type): (Type, List[Type]) =
+    val one = represent(t)
+    one -> standing(one)
+
   /** Whether satisfaction `s` is of `Resource` or of a capability extending it (`cap Closeable extends Resource of E`). */
   private def releasing(s: Trees.SatisfiesDecl): Boolean =
     (capName(s.capRef).flatMap(symbols.scope.get) zip fixed.typer.Resources.resourceCap(symbols)).exists(
@@ -282,10 +293,8 @@ final private[qtt] class Analysis(
   val walked: Option[Round] = Option.when(!alone && !types.anyRelease)(Ownership.prelude)
 
   /** The prelude's functions in which a bound is of another type than in an empty program: they are walked again. */
-  val again: Set[SymbolId] = walked.fold(Set.empty) { p =>
-    def meant(a: Analysis, t: Type) = (a.represent(t), a.standing(a.represent(t)))
-    val changed = Ownership.preludeBounds.values.flatten.toSet
-      .filter(t => meant(this, t) != meant(p.analysis, t))
+  val again: Set[SymbolId] = walked.fold(Set.empty) { _ =>
+    val changed = Ownership.preludeMeant.collect { case (t, alone) if meant(t) != alone => t }.toSet
     if changed.isEmpty then Set.empty
     else Ownership.preludeBounds.collect { case (s, bounds) if bounds.exists(changed) => s }.toSet
   }

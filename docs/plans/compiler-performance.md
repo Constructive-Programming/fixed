@@ -709,8 +709,8 @@ What changed, with no feature removed:
 - A range goal that a later round asks for again is looked up as it is, and not numbered, printed and hashed first.
 
 Medians of 15 rounds in random order (7 for `filter_chain` and `queens`, 3 for `mri_sense`), on four fixed processors of
-a shared machine that others used at the time. Base is `main` at `fbca6f18`, and "after" is this work merged with it. The sources are those of each
-commit. Changes are the medians of the ratios to `d8ae99c0` in each round.
+a shared machine that others used at the time. Base is `main` at `fbca6f18`, and "after" is this work merged with it. The
+sources are those of each commit. Changes are the medians of the ratios to `d8ae99c0` in each round.
 
 | Program | Base, time | After, time | `d8ae99c0`, MB | Base, MB | After, MB |
 |---|---:|---:|---:|---:|---:|
